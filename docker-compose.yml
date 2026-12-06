@@ -1,0 +1,101 @@
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: careerpilot-backend:local
+  init: true
+  environment: &backend-env
+    APP_NAME: ${APP_NAME:-CareerPilot AI}
+    APP_ENV: ${APP_ENV:-production}
+    APP_BASE_URL: ${APP_BASE_URL:?Set the public frontend origin}
+    APP_SECRET_KEY: ${APP_SECRET_KEY:?Generate a random session secret}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Generate a Fernet key}
+    DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Berlin}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    DATABASE_URL: ${DATABASE_URL:-}
+    REDIS_URL: ${REDIS_URL:-}
+    CELERY_BROKER_URL: ${CELERY_BROKER_URL:-}
+    CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-}
+    INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+    INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+    STORAGE_ROOT: ${STORAGE_ROOT:-/app/storage}
+    MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-20}
+    SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
+    TASK_RETRY_LIMIT: ${TASK_RETRY_LIMIT:-2}
+    TASK_RETRY_DELAY_SECONDS: ${TASK_RETRY_DELAY_SECONDS:-5}
+    TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-30}
+  stop_grace_period: 45s
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    init: true
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+    expose:
+      - "3000"
+    depends_on:
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - files:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=8)"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *backend
+    restart: unless-stopped
+    command: ["celery", "-A", "app.operations", "worker", "--concurrency=${WORKER_CONCURRENCY:-1}", "--loglevel=${LOG_LEVEL:-INFO}"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - files:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.db import redis; raise SystemExit(0 if redis.exists('careerpilot:worker') else 1)"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+      start_period: 25s
+
+  scheduler:
+    <<: *backend
+    restart: on-failure
+    command: ["python", "-m", "app.beat"]
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.db import config,redis; raise SystemExit(0 if not config.scheduler_enabled or redis.exists('careerpilot:scheduler') else 1)"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  files:

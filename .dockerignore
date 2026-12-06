@@ -1,0 +1,13 @@
+.git
+.env*
+**/.venv
+**/__pycache__
+**/.next
+**/node_modules
+**/test-results
+**/playwright-report
+**/.pytest_cache
+storage
+frontend/tests
+backend/tests
+frontend/playwright.config.ts

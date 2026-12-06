@@ -1,0 +1,33 @@
+# CareerPilot AI
+
+Private, self-hosted career workspace. Phase 01 provides secure account onboarding, candidate profiles, settings, private PDF storage, an encrypted credential vault, and manual and scheduled system diagnostics.
+
+## Start a standalone instance
+
+Requires Docker Engine and Docker Compose v2. Copy `.env.example` to `.env` and set:
+
+- `APP_ENV=development` and `APP_BASE_URL=http://localhost:3000`.
+- Random application and encryption keys. See [key generation](docs/DEPLOYMENT_COOLIFY.md#generate-secrets).
+- Random URL-safe `POSTGRES_PASSWORD` and `REDIS_PASSWORD`.
+- `INITIAL_ADMIN_EMAIL` and a temporary `INITIAL_ADMIN_PASSWORD` of 12–128 characters.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.standalone.yml up --build -d --wait
+curl -fsS http://localhost:3000/health
+curl -fsS http://localhost:3000/api/v1/health/ready
+```
+
+For a generated local configuration, run `python3 scripts/init-local-env.py --admin-email you@example.com` before starting Compose.
+
+Open `http://localhost:3000`, sign in, and change the temporary password. In Administration, run a diagnostic and view its result in Execution History. The standalone frontend port binds only to loopback. The Compose project reuses named data volumes on redeploy. Avoid deleting them during normal operation.
+
+For production with external PostgreSQL and Redis follow [Coolify deployment](docs/DEPLOYMENT_COOLIFY.md).
+
+## Development and testing
+
+- `frontend/` contains the Next.js application and browser tests. Use Node.js 22, `npm ci`, `npm run dev`, `npm run lint`, `npm run typecheck`, and `npm run build`.
+- `backend/` contains the API, schema, Celery tasks, storage and migrations. Use Python 3.12 and uv, run `uv sync --locked` from `backend/`, export the settings from `.env.example` with service URLs reachable from the host, then run `uv run alembic upgrade head` and `uv run uvicorn app.main:app --port 8004 --no-access-log`. Create a writable `STORAGE_ROOT` first. The frontend defaults to this backend address. Run worker and scheduler separately from `backend/` using `uv run celery -A app.operations worker --concurrency=1` and `uv run python -m app.beat`.
+- Backend tests require a **disposable** PostgreSQL database and dedicated Redis database. Set `APP_ENV=test`, a writable empty storage directory, and the required configuration. Run `uv run ruff check app alembic tests` and `uv run pytest -q`. Tests exercise a fresh Alembic upgrade and write records to the configured test services.
+- Browser tests require a running disposable standalone stack with a fresh temporary administrator. Export `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD` and a distinct random `CAREERPILOT_TEST_NEW_PASSWORD`. Set `CAREERPILOT_TEST_ORIGIN` if the origin differs from `http://localhost:3000`. Use `npx playwright install chromium` or set `CHROMIUM_EXECUTABLE` to an installed compatible binary, then run `npm test` from `frontend/`. The suite rotates the temporary password and enables a diagnostic schedule in the test stack.
+
+See [implementation status](docs/IMPLEMENTATION_STATUS.md) for verified scope and [requirements](docs/REQUIREMENTS.md) for the phase baseline.

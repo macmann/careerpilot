@@ -1,0 +1,122 @@
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+import sqlalchemy as sa
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from redis.exceptions import RedisError
+from starlette.exceptions import HTTPException as StarletteError
+
+from app.auth import router as auth
+from app.db import config
+from app.logging_config import service_logger
+from app.resources import router as resources
+from app.security import bootstrap
+
+logger = service_logger("backend")
+
+
+@asynccontextmanager
+async def lifespan(_):
+    bootstrap()
+    yield
+
+
+public_docs = config.app_env != "production"
+app = FastAPI(
+    title=config.app_name,
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/api/v1/docs" if public_docs else None,
+    redoc_url=None,
+    openapi_url="/api/v1/openapi.json" if public_docs else None,
+)
+
+
+def error(request, status, code, message, headers=None, fields=None):
+    correlation = getattr(request.state, "correlation", uuid4())
+    payload = {"code": code, "message": message, "correlation_id": str(correlation)}
+    if fields:
+        payload["fields"] = fields
+    return JSONResponse({"error": payload}, status_code=status, headers=headers)
+
+
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    request.state.correlation = uuid4()
+    try:
+        response = await call_next(request)
+    except (RedisError, sa.exc.OperationalError, sa.exc.TimeoutError, OSError) as exc:
+        logger.warning(
+            "dependency.unavailable",
+            extra={
+                "error_category": type(exc).__name__,
+                "correlation_id": request.state.correlation,
+            },
+        )
+        response = error(
+            request, 503, "service_unavailable", "A required service is unavailable. Try again."
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error(
+            "request.failed",
+            extra={
+                "error_category": type(exc).__name__,
+                "correlation_id": request.state.correlation,
+            },
+        )
+        response = error(request, 500, "internal_error", "The request could not be completed.")
+    response.headers["X-Correlation-ID"] = str(request.state.correlation)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    return response
+
+
+@app.exception_handler(StarletteError)
+async def http_error(request, exc):
+    return error(request, exc.status_code, f"http_{exc.status_code}", exc.detail, exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    return error(
+        request,
+        422,
+        "validation_error",
+        "Check the highlighted values.",
+        fields=[
+            {"field": ".".join(map(str, item["loc"][1:])), "message": item["msg"]}
+            for item in exc.errors()
+            if item["type"] not in {"extra_forbidden"}
+        ],
+    )
+
+
+class LimitBody:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        total = 0
+        limit = (
+            config.max_upload_size_mb * 1024**2 + 65536
+            if scope.get("path") == "/api/v1/files"
+            else 65536
+        )
+
+        async def limited_receive():
+            nonlocal total
+            message = await receive()
+            total += len(message.get("body", b""))
+            if total > limit:
+                raise HTTPException(413, "Request exceeds the upload limit")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+app.add_middleware(LimitBody)
+app.include_router(auth, prefix="/api/v1")
+app.include_router(resources, prefix="/api/v1")

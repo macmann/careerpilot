@@ -1,0 +1,51 @@
+x-local-env: &local-env
+  DATABASE_URL: postgresql+psycopg://careerpilot:${POSTGRES_PASSWORD:?Set a URL-safe PostgreSQL password}@postgres:5432/careerpilot
+  REDIS_URL: redis://:${REDIS_PASSWORD:?Set a URL-safe Redis password}@redis:6379/0
+
+services:
+  frontend:
+    ports:
+      - "127.0.0.1:${LOCAL_PORT:-3000}:3000"
+  migrate:
+    environment: *local-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  backend:
+    environment: *local-env
+  worker:
+    environment: *local-env
+  scheduler:
+    environment: *local-env
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: careerpilot
+      POSTGRES_USER: careerpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a PostgreSQL password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "careerpilot", "-d", "careerpilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set a Redis password}
+    command: ["sh", "-ec", "exec redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  postgres:
+  redis:

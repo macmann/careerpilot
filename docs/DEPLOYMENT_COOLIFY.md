@@ -1,0 +1,51 @@
+# Deploy on Coolify
+
+## Prerequisites
+Use a Coolify-managed Docker host, a GitHub branch containing this repository, DNS pointing to the Coolify reverse proxy, and reachable PostgreSQL 17 and Redis 7 services with credentials. PostgreSQL hosts the durable state. Provision a dedicated database and an account permitted to migrate its schema. Use a dedicated Redis service or logical database for this deployment to isolate queue and heartbeat keys.
+
+## Generate secrets
+
+Generate each value on a trusted machine and enter it securely in Coolify:
+
+```sh
+openssl rand -hex 32    # APP_SECRET_KEY
+openssl rand -base64 32 | tr '+/' '-_'    # ENCRYPTION_KEY (retain trailing padding)
+openssl rand -hex 24    # example INITIAL_ADMIN_PASSWORD or standalone service passwords
+```
+
+Keep these values out of Git and retain encrypted backups of the encryption key.
+
+## Configure and deploy
+
+1. Connect the GitHub repository to Coolify. Create a project and select a Docker Compose application for the desired branch. Use `/` as the base directory and `/docker-compose.yml` as the Compose file.
+2. Connect PostgreSQL and Redis to an internal Docker network reachable from the application. In Coolify, use its existing/predefined-network option where available and verify DNS aliases from the backend terminal. If needed, use a deployment-specific Compose override that joins the already-existing network. Preserve the Compose default network for frontend-to-backend connectivity. Keep the database and Redis ports private.
+3. Set `DATABASE_URL=postgresql+psycopg://careerpilot:URL_ENCODED_PASSWORD@POSTGRES_ALIAS:5432/careerpilot` and `REDIS_URL=redis://:URL_ENCODED_PASSWORD@REDIS_ALIAS:6379/0`. Use `rediss://` when Redis is configured for TLS. For PostgreSQL across hosts use a trusted CA and connection options such as `sslmode=verify-full`. `CELERY_BROKER_URL` defaults to Redis and execution results live in PostgreSQL.
+4. Set `APP_ENV=production`, `APP_BASE_URL=https://career.example.com` without a trailing slash, and the generated `APP_SECRET_KEY` and `ENCRYPTION_KEY`. Pin `STORAGE_ROOT=/app/storage` to the named `files` volume. Adjust upload limits, log level and the default IANA timezone as needed. Leave `WORKER_CONCURRENCY=1` and run one scheduler service.
+5. Set `INITIAL_ADMIN_EMAIL` and the temporary password before first deployment. Assign the HTTPS domain to **frontend**, target port **3000**, and enable certificate issuance and HTTP-to-HTTPS redirection in Coolify. Arrange for HSTS at the edge according to your domain policy. Only the frontend receives traffic from the reverse proxy.
+6. Deploy. Confirm the `migrate` container exited successfully and backend readiness succeeds before testing login. The worker and scheduler should become healthy. Use `docker compose ps -a` or Coolify’s service view. Check migration state using `docker compose exec backend alembic current`.
+7. Sign in, change the temporary password, and remove the bootstrap values on the next configuration update. Run an Administrator diagnostic and check the successful result in Execution History. Enable a one-minute diagnostic schedule, verify a scheduled result, then set the desired interval or disable it. Upload and download a test PDF. Redeploy and confirm the same profile, file and execution history remain accessible.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Migration exits early | Check database DNS, TLS, credentials and schema permissions from the deployment network. Review `migrate` logs, then retry deployment. |
+| Readiness is unavailable | Check that the migration reached head, Redis is reachable and the mounted volume is writable by UID/GID 10001. |
+| Invalid request origin | Compare the browser origin to `APP_BASE_URL` exactly, including HTTPS and any non-default port. Check domain routing to port 3000. |
+| Diagnostic stays queued | Check worker heartbeat and broker credentials. When enabled, Beat replays durable queued records. Check scheduler logs if the poller stops. |
+| Scheduler restarts | Confirm only one intended scheduler and verify the database advisory lock connection. Look for an existing Beat process on the same database. |
+| Image package fetch fails on an enterprise CA | Mount the appropriate trusted PEM bundle as the Docker build secret `dependency_ca` for both builds. Keep TLS verification enabled. |
+| Upload rejected by the proxy | Check the edge body limit and backend `MAX_UPLOAD_SIZE_MB`. The current document workflow accepts PDFs. |
+
+## Backups, recovery and rollback
+
+- Back up PostgreSQL with `pg_dump -Fc` using authorized database tooling. Back up the `files` volume at the same consistency point. Pause writes, including worker and scheduler, for a coordinated backup.
+- Separately back up the encryption key, application secret and deployment settings in a password manager or secret store. The encryption key is required to recover credentials. Redis persistence helps retain queued messages, while the database retains the execution history and queued records.
+- To restore, stop writers, restore PostgreSQL with `pg_restore` into an empty database, restore the file volume with UID/GID 10001 ownership, restore matching keys, then start with the corresponding app version. Validate migration state, login, file access and diagnostics.
+- Take a verified backup before deploying migrations. To retry a failed migration, correct the underlying problem and rerun `docker compose run --rm migrate`. Use a previous application image only when it supports the current schema. Otherwise restore a matched snapshot and app version. Alembic supports downgrade commands, but downgrading the initial revision drops its tables and is for disposable databases only.
+
+## Sizing and validation
+
+The intended initial size is 4 vCPU and 8 GB RAM with a single worker, one Beat instance, and a small PostgreSQL connection pool. A planning estimate is 1–3 GB steady-state app and service memory combined, with additional headroom for Coolify and image builds. This is an estimate, and target host load and data growth will determine actual usage.
+
+See [implementation status](IMPLEMENTATION_STATUS.md) for local evidence. Coolify network attachment, domain setup, TLS interception rules, backup restoration and the actual Contabo resource budget require target-host verification.

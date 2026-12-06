@@ -1,0 +1,19 @@
+import { Activity, BadgeCheck, BriefcaseBusiness, ChartNoAxesCombined, FileText, Inbox,
+  LayoutDashboard, ListChecks, Plug, ScanSearch, Settings2, Shield, SquareTerminal, UserRound } from "lucide-react";
+
+export const navigation = [
+  { path: "/", label: "Dashboard", icon: LayoutDashboard, group: "Overview" },
+  { path: "/executions", label: "Execution History", icon: Activity, group: "Overview" },
+  { path: "/profile", label: "Candidate Profile", icon: UserRound, group: "Workspace" },
+  { path: "/documents", label: "Documents", icon: FileText, group: "Workspace" },
+  { path: "/settings", label: "Agent Settings", icon: Settings2, group: "Workspace" },
+  { path: "/integrations", label: "Integrations", icon: Plug, group: "Workspace" },
+  { path: "/administration", label: "Administration", icon: Shield, group: "Workspace", admin: true },
+  { path: "/jobs", label: "Discovered Jobs", icon: ScanSearch, group: "Planned", planned: true },
+  { path: "/applications", label: "Applications", icon: BriefcaseBusiness, group: "Planned", planned: true },
+  { path: "/approvals", label: "Approval Queue", icon: ListChecks, group: "Planned", planned: true },
+  { path: "/browser", label: "Live Browser", icon: SquareTerminal, group: "Planned", planned: true },
+  { path: "/mailbox", label: "Mailbox", icon: Inbox, group: "Planned", planned: true },
+  { path: "/analytics", label: "Analytics", icon: ChartNoAxesCombined, group: "Planned", planned: true },
+  { path: "/account", label: "Account Security", icon: BadgeCheck, group: "Account" },
+];
