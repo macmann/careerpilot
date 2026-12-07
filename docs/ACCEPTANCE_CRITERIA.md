@@ -43,3 +43,7 @@
 - MCP correlates requests and rejects non-allowlisted tools. Gmail OAuth consumes state once and binds the expected mailbox.
 - Five direct job links from a controlled alert persist once. Gmail history polling reuses the message marker. Country and city plan expansion preserves remote review behavior.
 - Validate live employer feeds, provider contracts and Google token refresh separately on the target deployment.
+
+## Phase 05 application documents
+
+Acceptance requires qualification freshness, evidence rejection and bounded repair, valid extractable PDF and DOCX output, exact-copy original mode, immutable revisions, selective cache hits, and refusal of stale or unapproved handoff. See [quality gate](DOCUMENT_QUALITY_GATE.md).

@@ -55,3 +55,7 @@ See [assessment architecture](docs/ASSESSMENT_ENGINE.md) and [provider usage](do
 Configure authorized job APIs, employer feeds, remote MCP, or Gmail in **Integrations**. Set countries, cities and remote eligibility in **Agent Settings → Search geography**. Manual and scheduled retrieval share the existing vacancy pipeline and only complete employer content can enter Phase 04 assessment.
 
 See [API-first discovery](docs/API_FIRST_DISCOVERY.md), [Gmail setup](docs/GMAIL_JOB_ALERTS.md), and [MCP setup](docs/REMOTE_MCP_DISCOVERY.md).
+
+## Application documents
+
+Phase 05 prepares vacancy-specific CVs and cover letters for qualified vacancies. Open **Documents** to review packages, evidence, downloads, approvals and batch runs. Configure document preferences in **Agent Settings**. See [Document generation](docs/DOCUMENT_GENERATION.md).

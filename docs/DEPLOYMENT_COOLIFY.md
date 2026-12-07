@@ -69,3 +69,7 @@ The existing migration service applies `0004_assessment`. No new dependencies, e
 ## Phase 04.1 rollout
 
 Apply `0005_integrations` through the existing migration service. Provider credentials and settings are configured in the app. No provider-specific environment variables, paid geocoding service or new containers are required. The existing Beat and worker processes handle discovery and Gmail polling. Allow only the outbound domains required by enabled integrations. Verify OAuth with the exact public callback URL, current access permissions, provider pagination, rate limits and data-retention terms on the target host.
+
+## Phase 05 rollout
+
+Back up PostgreSQL and private storage, then deploy the existing Compose services together. The migrate service upgrades to `0006_documents` before the application starts. Keep backend and worker on the shared persistent file volume. ReportLab, python-docx and the embedded PDF font are included in the backend image. No new environment variables are required. Validate migrate, backend, worker, scheduler and frontend health before accepting document workloads.

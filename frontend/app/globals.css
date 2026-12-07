@@ -217,3 +217,16 @@ textarea { resize: vertical; }
 .job-card p { margin: 4px 0; }
 .job-card small { color: var(--muted); }
 .job-description { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 76ch; line-height: 1.65; }
+
+.document-master-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.document-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

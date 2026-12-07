@@ -31,3 +31,7 @@ Assessment requires candidate authorization to send relevant data to the configu
 ## Phase 04.1
 
 Custom remote endpoints require administrator configuration. The backend accepts public HTTPS, checks every resolved address, pins the connection while verifying the original TLS hostname and refuses redirects. Provider queries, OAuth tokens and API credential material are excluded from logs and browser responses. Google callback state expires, is consumed once and is bound to the initiating browser and active account. The granted mailbox must match the configured address. OAuth uses the Gmail read-only scope and supports explicit disconnect and token revocation. Untrusted email content enters only the vacancy parser, and partial JD content cannot enter assessment.
+
+## Prepared document security
+
+Document artifacts are candidate-private and SHA-256 verified before download and handoff. PDF active content, external DOCX relationships and unsafe archive entries fail validation. Provider payloads treat all inputs as untrusted evidence. Dedicated identity, contact, and screening fields are excluded from model evidence. Candidate-entered writing instructions can be sent with consent.

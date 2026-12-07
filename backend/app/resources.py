@@ -216,7 +216,14 @@ def delete_credential(provider: str, request: Request, actor: Actor, db: DB):
 def list_files(
     actor: Actor, db: DB, limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0)
 ):
-    return listing(db, files, owned(files, actor, "owner_user_id"), limit, offset, ("storage_key",))
+    return listing(
+        db,
+        files,
+        sa.and_(owned(files, actor, "owner_user_id"), files.c.category != "prepared_document"),
+        limit,
+        offset,
+        ("storage_key",),
+    )
 
 
 @router.post("/files", status_code=201, response_model=ResourceId)
@@ -251,6 +258,8 @@ def file_record(db, actor, file_id, lock=False):
 @router.get("/files/{file_id}")
 def download(file_id: UUID, actor: Actor, db: DB):
     row = file_record(db, actor, file_id)
+    if row.category == "prepared_document":
+        raise HTTPException(404, "Use the prepared document version download")
     return storage.download(row.storage_key, row.original_filename, row.mime_type)
 
 
@@ -258,6 +267,8 @@ def download(file_id: UUID, actor: Actor, db: DB):
 def delete_file(file_id: UUID, request: Request, actor: Actor):
     with engine.begin() as db:
         row = file_record(db, actor, file_id, lock=True)
+        if row.category == "prepared_document":
+            raise HTTPException(409, "Prepared document versions are immutable")
         if row.category == "master_cv":
             raise HTTPException(409, "Manage master CVs from Candidate Profile")
         db.execute(files.delete().where(files.c.id == file_id))

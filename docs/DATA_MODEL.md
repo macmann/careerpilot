@@ -53,3 +53,7 @@ Qualifications read the current decision and validate its inputs without copying
 ## Phase 04.1
 
 `external_integrations` stores candidate-owned versioned settings and lifecycle state. `external_integration_requests` stores request reservations, outcomes, estimated cost and optional execution reference. `gmail_mailboxes` holds mailbox identity and incremental discovery checkpoints. `gmail_processed_messages` stores minimal message IDs and normalized import receipts. Credentials and refresh tokens reuse the existing encrypted vault. Geography reuses candidate version history. Source listing details retain provider provenance and JD metadata records completeness.
+
+## Phase 05
+
+Migration `0006_documents` adds `prepared_document_contents`, `prepared_document_versions`, `prepared_document_approvals`, `application_document_packages` and `document_preparation_runs`. Prepared bytes use the existing private file store. A partial unique index allows one current package per candidate and vacancy.

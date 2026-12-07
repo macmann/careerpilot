@@ -329,3 +329,7 @@ def process(identifier):
         )
         if changed:
             audit(db, run.correlation_id, f"assessment.{status}", "execution", run, identifier)
+    if status in {"completed", "partially_completed"}:
+        from app.document_worker import auto_prepare
+
+        auto_prepare(run, row.candidate_id, report["items"])

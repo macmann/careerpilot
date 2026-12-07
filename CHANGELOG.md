@@ -30,3 +30,9 @@
 - Added authorized API and MCP integration instances, encrypted provider settings, request accounting and geographic query planning.
 - Added read-only Gmail OAuth, incremental native alert ingestion and candidate-facing source coverage.
 - Preserved complete JDs when aggregators supply snippets and kept geographic eligibility independent from professional scoring.
+
+## Phase 05
+
+- Added verified-evidence CV and cover letter preparation with bounded background runs.
+- Added private, immutable PDF and DOCX artifacts with validation, approval history, and a freshness-checked Phase 06 handoff.
+- Added migration `0006_documents` and separate text, rendering and package caches.
