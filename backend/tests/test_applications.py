@@ -1,0 +1,447 @@
+"""Application boundaries exercised through real qualification and document preparation."""
+
+# ruff: noqa: F811
+from datetime import timedelta
+from hashlib import sha256
+from os import getenv
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from test_assessment import OPTIONAL, ROOT, SKILL, provider_fixture, run_job, setup_candidate
+from test_documents import BLOCKS, prepare
+from test_foundation import account, client, login, migrated  # noqa: F401
+
+from app.application_adapters import ADAPTERS, fixture_reference
+from app.application_models import applications
+from app.application_rules import normalize_destination, provider_for
+from app.cv_text import DOCX
+from app.db import config, engine, now
+from app.document_render import TEMPLATES, render_docx
+
+MANUAL = "https://boards.greenhouse.io/example/jobs/123"
+FIXTURE = "https://applications.careerpilot.test/jobs/finance"
+
+
+def ready_package(client, account, monkeypatch, destination=MANUAL):
+    headers, skill, _ = setup_candidate(client, account)
+    provider_fixture(monkeypatch, skill, OPTIONAL)
+    result = client.post(
+        ROOT + "/jobs/import-url",
+        headers=headers,
+        json={
+            "title": "Finance analyst",
+            "employer": "Example AG",
+            "source_url": "https://www.linkedin.com/jobs/view/15480",
+            "application_url": destination,
+            "description": f"{SKILL}\n{OPTIONAL}",
+        },
+    )
+    assert result.is_success, result.text
+    job = result.json()["job_id"]
+    _, detail = run_job(client, headers, job)
+    assert detail["state"] == "qualified", detail
+    original = render_docx(BLOCKS, TEMPLATES["classic"], "de")
+    upload = client.post(
+        ROOT + "/profile/cv", headers=headers, files={"file": ("profile.docx", original, DOCX)}
+    )
+    assert upload.is_success, upload.text
+    profile = client.post(
+        ROOT + "/profile/knowledge/personal",
+        headers=headers,
+        json={
+            "value": {"full_name": "Léonie Müller", "email": "leonie@example.com"},
+        },
+    )
+    assert profile.is_success, profile.text
+    preferences = client.put(
+        ROOT + "/preferences/documents",
+        headers=headers,
+        json={
+            "cv_level": "disabled",
+            "formats": ["docx"],
+            "require_cv_review": False,
+            "attest_original_cv": True,
+        },
+    )
+    assert preferences.is_success, preferences.text
+    monkeypatch.setattr("app.document_api.publish", lambda _: True)
+    package = prepare(client, headers, job)["items"][0]
+    assert package["state"] == "ready", package
+    return headers, job, package["package_id"], original
+
+
+def prepare_application(client, headers, job, package, url=MANUAL, **params):
+    response = client.post(
+        f"{ROOT}/jobs/{job}/applications/prepare",
+        headers=headers,
+        json={
+            "package_id": package,
+            "destination": url,
+            **params,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def action(client, headers, entry, name, data=None):
+    if data is None and name in {"approve", "submit"}:
+        data = {"manifest_key": entry["manifest_key"], "authorize": True}
+    return client.post(
+        f"{ROOT}/application-executions/{entry['id']}/{name}", headers=headers, json=data
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://127.0.0.1/jobs",
+        "https://[::1]/jobs",
+        "http://example.org/jobs",
+        "https://user@example.com/jobs",
+        "https://example.com:444/jobs",
+        "https://evil.local/jobs",
+        "https://example.com/%0Aentry",
+        "https://example.com/%5cjob",
+    ],
+)
+def test_destination_restrictions(value):
+    assert normalize_destination(value) is None
+    assert provider_for("greenhouse.io.example.com") == "external"
+
+
+def test_manual_approval_ownership_and_duplicate_prevention(client, account, monkeypatch):
+    headers, job, package, _ = ready_package(client, account, monkeypatch)
+    options = client.get(f"{ROOT}/application-packages/{package}/destinations").json()
+    assert {
+        "url": MANUAL,
+        "provider": "greenhouse",
+        "methods": ["manual"],
+        "source": "application_link",
+    } in options
+    entry = prepare_application(client, headers, job, package)
+    assert prepare_application(client, headers, job, package)["id"] == entry["id"]
+    assert entry["state"] == "prepared"
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert action(client, headers, entry, "approve").json()["authorization_current"]
+    assert action(client, headers, entry, "submit").json()["state"] == "manual_handoff"
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert action(client, headers, entry, "cancel").status_code == 409
+    confirmed = action(
+        client, headers, entry, "resolve", {"submitted": True, "reference": "candidate receipt"}
+    )
+    assert confirmed.json()["receipt"]["source"] == "candidate_attested"
+    assert client.get(f"{ROOT}/jobs/{job}").json()["state"] == "applied"
+    assert (
+        client.post(
+            f"{ROOT}/jobs/{job}/applications/prepare",
+            headers=headers,
+            json={"package_id": package, "destination": MANUAL},
+        ).status_code
+        == 409
+    )
+    path = f"{ROOT}/application-executions/{entry['id']}"
+    assert [item["event"] for item in client.get(path + "/events").json()] == [
+        "prepared",
+        "approved",
+        "manual_handoff",
+        "submitted",
+    ]
+    login(client, account()[0])
+    assert client.get(path).status_code == 404
+    assert client.get(path + "/events").status_code == 404
+
+
+def test_stale_package_or_expired_approval_blocks_manual_claim(client, account, monkeypatch):
+    headers, job, package, _ = ready_package(client, account, monkeypatch)
+    entry = prepare_application(client, headers, job, package)
+    assert action(client, headers, entry, "approve").is_success
+    with engine.begin() as db:
+        approval = dict(
+            db.scalar(sa.select(applications.c.approval).where(applications.c.id == entry["id"]))
+        )
+        approval["expires_at"] = (now() - timedelta(seconds=1)).isoformat()
+        db.execute(
+            applications.update().where(applications.c.id == entry["id"]).values(approval=approval)
+        )
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert action(client, headers, entry, "approve").is_success
+    assert client.put(
+        ROOT + "/preferences/professional-threshold", headers=headers, json={"minimum": 99}
+    ).is_success
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert client.get(f"{ROOT}/application-executions/{entry['id']}").json()["attempted_at"] is None
+    assert action(client, headers, entry, "cancel").is_success
+
+
+def test_fixture_approval_uses_exact_artifact_and_reconciles_without_resubmitting(
+    client, account, monkeypatch
+):
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    headers, job, package, original = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(client, headers, job, package, FIXTURE, method="fixture_playwright")
+    assert entry["state"] == "needs_input"
+    assert action(client, headers, entry, "approve").status_code == 409
+    entry = action(client, headers, entry, "answer", {"answer": False}).json()
+    assert entry["manifest"]["screening"]["answer"] == {"value": False, "source": "candidate"}
+    assert action(client, headers, entry, "approve").is_success
+    revised = action(client, headers, entry, "answer", {"answer": True}).json()
+    assert revised["manifest_key"] != entry["manifest_key"]
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert action(client, headers, revised, "approve").is_success
+    confirmation = str(uuid4())
+    submitted = []
+
+    class LostResponse:
+        def submit(self, run_id, manifest, documents):
+            submitted.append(run_id)
+            assert manifest["screening"]["answer"]["value"] is True
+            assert [(kind, upload[1]) for kind, upload in documents] == [("cv", original)]
+            raise httpx.ReadTimeout("Lost response after the fixture accepted the application")
+
+        def lookup(self, run_id, manifest):
+            assert submitted == [run_id]
+            return confirmation
+
+    monkeypatch.setitem(ADAPTERS, "fixture_playwright", LostResponse())
+    from app.application_worker import execute
+
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    assert action(client, headers, revised, "submit").status_code == 202
+    assert action(client, headers, revised, "submit").status_code == 202
+    assert not submitted
+    execute.run(revised["id"])
+    execute.run(revised["id"])
+    assert len(submitted) == 1
+    assert action(client, headers, revised, "submit").status_code == 409
+    assert action(client, headers, revised, "resolve", {"submitted": False}).status_code == 409
+    result = action(client, headers, revised, "reconcile").json()
+    assert result["receipt"]["reference"] == confirmation
+    assert result["receipt"]["artifacts"][0]["sha256"] == sha256(original).hexdigest()
+
+
+def test_unapproved_channel_upgrade_is_blocked(client, account, monkeypatch):
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    headers, job, package, _ = ready_package(client, account, monkeypatch)
+    path = f"{ROOT}/jobs/{job}/applications/prepare"
+    for destination in [MANUAL, FIXTURE]:
+        result = client.post(
+            path,
+            headers=headers,
+            json={
+                "package_id": package,
+                "method": "fixture_api",
+                "destination": destination,
+            },
+        )
+        assert result.status_code == 409
+
+
+def test_fixture_confirmation_checks_execution_and_hashes():
+    run_id = uuid4()
+    manifest = {
+        "destination": {"url": FIXTURE},
+        "documents": {
+            "cv": {
+                "upload_file_id": "file1",
+                "artifacts": [{"file_id": "file1", "filename": "CV.pdf", "sha256": "checksum"}],
+            }
+        },
+    }
+    body = {
+        "execution_id": str(run_id),
+        "vacancy": "finance",
+        "confirmation": str(uuid4()),
+        "artifact_sha256": ["checksum"],
+    }
+    assert fixture_reference(body, run_id, manifest) == body["confirmation"]
+    with pytest.raises(ValueError, match="does not match"):
+        fixture_reference({**body, "artifact_sha256": ["altered"]}, run_id, manifest)
+
+
+def test_browser_tickets_are_owner_and_session_bound(client, account, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    calls = []
+
+    def fixture(method, path, data=None):
+        calls.append((method, path, data))
+        return SimpleNamespace(content=b"synthetic-image")
+
+    monkeypatch.setattr("app.browser_api.runtime", fixture)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_playwright", answer=True
+    )
+    created = client.post(
+        ROOT + "/browser/sessions", headers=headers, json={"application_id": entry["id"]}
+    )
+    assert created.status_code == 201, created.text
+    path = f"{ROOT}/browser/sessions/{created.json()['id']}"
+    assert client.get(path + "/frame").status_code == 403
+    ticket = client.post(path + "/access-ticket", headers=headers).json()["ticket"]
+    ticket_header = {**headers, "x-browser-ticket": ticket}
+    assert client.get(path + "/frame", headers=ticket_header).content == b"synthetic-image"
+    assert (
+        client.post(path + "/input", headers=ticket_header, json={"key": "Tab"}).status_code == 409
+    )
+    assert client.post(path + "/takeover", headers=headers).is_success
+    assert client.post(path + "/input", headers=ticket_header, json={"key": "Tab"}).is_success
+    assert client.post(path + "/pause", headers=headers).is_success
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert client.post(path + "/stop", headers=headers).is_success
+    assert client.post(path + "/restart", headers=headers).is_success
+    assert client.get(path + "/frame", headers=ticket_header).status_code == 403
+    assert client.post(path + "/stop", headers=headers).is_success
+    assert client.delete(path + "/profile", headers=headers).is_success
+    assert client.get(path + "/frame", headers=ticket_header).status_code == 409
+    login(client, account()[0])
+    assert client.get(path + "/frame", headers=ticket_header).status_code == 404
+    assert any(runtime_path.endswith("/input") for _, runtime_path, _ in calls)
+
+
+@pytest.mark.skipif(
+    getenv("CAREERPILOT_LIVE_FIXTURE_TEST") != "1",
+    reason="Requires the private fixture Compose overlay",
+)
+@pytest.mark.parametrize("method", ["fixture_api", "fixture_playwright"])
+def test_real_private_portal_roundtrip(client, account, monkeypatch, method):
+    assert config.application_fixture_enabled
+    headers, job, package, original = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(client, headers, job, package, FIXTURE, method=method, answer=False)
+    if method == "fixture_playwright":
+        opened = client.post(
+            ROOT + "/browser/sessions", headers=headers, json={"application_id": entry["id"]}
+        )
+        assert opened.is_success, opened.text
+        session = f"{ROOT}/browser/sessions/{opened.json()['id']}"
+        ticket = client.post(session + "/access-ticket", headers=headers).json()["ticket"]
+        frame = client.get(session + "/frame", headers={"x-browser-ticket": ticket})
+        assert frame.content.startswith(b"\x89PNG"), frame.text
+        assert client.post(session + "/takeover", headers=headers).is_success
+        assert client.post(
+            session + "/input", headers={**headers, "x-browser-ticket": ticket}, json={"key": "Tab"}
+        ).is_success
+        assert client.post(session + "/pause", headers=headers).is_success
+        assert client.post(session + "/resume", headers=headers).is_success
+        assert client.post(session + "/stop", headers=headers).is_success
+        assert client.post(session + "/restart", headers=headers).is_success
+        assert (
+            client.get(session + "/frame", headers={"x-browser-ticket": ticket}).status_code == 403
+        )
+        assert client.post(session + "/stop", headers=headers).is_success
+        assert client.delete(session + "/profile", headers=headers).is_success
+    assert action(client, headers, entry, "approve").is_success
+    from app.application_worker import execute
+
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    queued = action(client, headers, entry, "submit")
+    assert queued.status_code == 202, queued.text
+    execute.run(entry["id"])
+    result = client.get(f"{ROOT}/application-executions/{entry['id']}")
+    assert result.is_success, result.text
+    assert result.json()["state"] == "submitted", result.text
+    assert result.json()["receipt"]["source"] == method
+    assert result.json()["receipt"]["artifacts"][0]["sha256"] == sha256(original).hexdigest()
+    assert action(client, headers, entry, "submit").status_code == 409
+
+
+def test_queue_recovery_rechecks_approval_and_never_republishes_uncertain(
+    client, account, monkeypatch
+):
+    from app.application_worker import execute, outbox
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_api", answer=True
+    )
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+    published = []
+    monkeypatch.setattr("app.application_worker.publish", published.append)
+    outbox()
+    assert str(entry["id"]) in list(map(str, published))
+    identifier = UUID(entry["id"])
+    with engine.begin() as db:
+        approval = db.scalar(
+            sa.select(applications.c.approval).where(applications.c.id == identifier)
+        )
+        approval["expires_at"] = (now() - timedelta(seconds=1)).isoformat()
+        db.execute(
+            applications.update().where(applications.c.id == identifier).values(approval=approval)
+        )
+    execute.run(entry["id"])
+    path = f"{ROOT}/application-executions/{identifier}"
+    assert client.get(path).json()["state"] == "blocked"
+    assert client.get(path).json()["attempted_at"] is None
+    with engine.begin() as db:
+        db.execute(
+            applications.update()
+            .where(applications.c.id == identifier)
+            .values(
+                state="submitting",
+                attempted_at=now() - timedelta(minutes=5),
+            )
+        )
+    published.clear()
+    outbox()
+    assert identifier not in published
+    execute.run(entry["id"])
+    assert client.get(path).json()["state"] == "submission_uncertain"
+
+
+def test_real_celery_delivery_completes_after_http_returns(client, account, monkeypatch):
+    from threading import Event
+    from time import monotonic, sleep
+
+    from celery.contrib.testing.worker import start_worker
+
+    from app.application_worker import execute
+    from app.operations import app
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_api", answer=True
+    )
+    assert action(client, headers, entry, "approve").is_success
+    allow_receipt = Event()
+    calls = []
+
+    class WaitingPortal:
+        def submit(self, run_id, manifest, documents):
+            calls.append(run_id)
+            if not allow_receipt.wait(8):
+                raise AssertionError("The HTTP request did not return independently of the worker")
+            return str(uuid4())
+
+    monkeypatch.setitem(ADAPTERS, "fixture_api", WaitingPortal())
+    test_queue = f"application-test-{uuid4()}"
+    send = execute.apply_async
+
+    def send_to_test_queue(*args, **kwargs):
+        return send(*args, **{**kwargs, "queue": test_queue})
+
+    monkeypatch.setattr(execute, "apply_async", send_to_test_queue)
+    with start_worker(app, queues=[test_queue], perform_ping_check=False, shutdown_timeout=15):
+        try:
+            queued = action(client, headers, entry, "submit")
+            assert queued.status_code == 202, queued.text
+            assert queued.json()["state"] == "queued"
+        finally:
+            allow_receipt.set()
+        deadline = monotonic() + 8
+        path = f"{ROOT}/application-executions/{entry['id']}"
+        while monotonic() < deadline:
+            result = client.get(path).json()
+            if result["state"] == "submitted":
+                break
+            sleep(0.1)
+        assert result["state"] == "submitted", result
+        assert calls == [UUID(entry["id"])]

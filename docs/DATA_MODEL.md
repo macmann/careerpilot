@@ -57,3 +57,7 @@ Qualifications read the current decision and validate its inputs without copying
 ## Phase 05
 
 Migration `0006_documents` adds `prepared_document_contents`, `prepared_document_versions`, `prepared_document_approvals`, `application_document_packages` and `document_preparation_runs`. Prepared bytes use the existing private file store. A partial unique index allows one current package per candidate and vacancy.
+
+## Phase 06
+
+Migration `0007_applications` adds application executions and append-only execution events. Migration `0008_browser_sessions` adds candidate-scoped review sessions and one active browser lease per application. The existing document store preserves exact file versions.

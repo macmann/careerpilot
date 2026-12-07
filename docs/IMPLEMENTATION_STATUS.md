@@ -109,3 +109,13 @@ Implemented protected-fact selection, PDF and DOCX outputs, persistent review, p
 Validation in the disposable Cloud environment covered clean installation and upgrade from `0005_integrations` with a seeded workspace. ReportLab PDF and python-docx outputs retained the expected searchable text, including German accents and multi-page PDF content. The synthetic German CV and English cover letter PDFs were inspected visually. Individual fixture renders took 5–29 ms.
 
 The load fixture prepared 100 qualified vacancies in five batches of 20 using simulated AI and real renders. Cold processing took 32.8 seconds and 100 document-provider calls in total. The same 100 packages were reused in 7.4 seconds with zero calls. The backend regression suite and inline worker subprocess used 223 MiB peak RSS and 61.7 CPU seconds. These timings exclude live-provider latency and do not measure throughput on the production VPS. The production Coolify deployment and word-processor rendering remain unverified.
+
+## Phase 06 application execution
+
+Implemented candidate-scoped plans, destination classification, exact manifest approval, manual external handoff, fixture API and Playwright submission, confirmed and uncertain outcomes, and private controlled browser review and takeover. Production adapters, adaptive Browser Use, live ATS login, noVNC, and durable asynchronous application queuing remain open. No live external application submissions are used in verification.
+
+Verification in Cloud passed 69 backend regression tests, nine Chromium UI tests and both fixture-backed CareerPilot round trips. The browser image completed the 100-submission fixture workload in headless mode and a separate headed Xvfb smoke test. Both application migrations preserved a seeded Phase 05 workspace on upgrade. See [Fixture benchmarks](APPLICATION_EXECUTION_BENCHMARKS.md).
+
+## Phase 06.1 progress
+
+Implemented asynchronous controlled submission and same-profile fixture browser reopening. Adaptive Browser Use, secure noVNC, third-party authentication, and live ATS routes remain open. See [Phase 06.1 implementation](PHASE_06_1_EXECUTION.md).

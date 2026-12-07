@@ -1,0 +1,105 @@
+"""Execution adapters. Only fixed, controlled test services are enabled here."""
+
+from hashlib import sha256
+from typing import Protocol
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import httpx
+from fastapi import HTTPException
+
+from app.db import config
+from app.document_store import file_integrity, file_row
+from app.storage import storage
+
+FIXTURE_ENDPOINT = "http://application-browser:8090"
+
+
+def selected_artifacts(manifest):
+    for kind in ("cv", "letter"):
+        if document := manifest["documents"].get(kind):
+            yield (
+                kind,
+                next(
+                    artifact
+                    for artifact in document["artifacts"]
+                    if artifact["file_id"] == document["upload_file_id"]
+                ),
+            )
+
+
+def sent_files(manifest):
+    return [
+        {"kind": kind, "filename": item["filename"], "sha256": item["sha256"]}
+        for kind, item in selected_artifacts(manifest)
+    ]
+
+
+def fixture_reference(body, run_id, manifest):
+    vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
+    expected = [file["sha256"] for file in sent_files(manifest)]
+    if (
+        body.get("execution_id") != str(run_id)
+        or body.get("vacancy") != vacancy
+        or body.get("artifact_sha256") != expected
+    ):
+        raise ValueError("Receipt does not match the execution")
+    return str(UUID(body["confirmation"]))
+
+
+class Adapter(Protocol):
+    def submit(self, run_id, manifest, documents) -> str: ...
+    def lookup(self, run_id, manifest) -> str | None: ...
+
+
+class ControlledPortal:
+    def __init__(self, path):
+        self.path = path
+
+    def submit(self, run_id, manifest, documents):
+        vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
+        with httpx.Client(timeout=30, follow_redirects=False, trust_env=False) as client:
+            response = client.post(
+                FIXTURE_ENDPOINT + self.path,
+                data={
+                    "execution_id": str(run_id),
+                    "vacancy": vacancy,
+                    **manifest["identity"],
+                    "interview_available": str(manifest["screening"]["answer"]["value"]).lower(),
+                },
+                files=documents,
+                headers={"Authorization": f"Bearer {config.app_secret_key.get_secret_value()}"},
+            )
+            response.raise_for_status()
+            return fixture_reference(response.json(), run_id, manifest)
+
+    def lookup(self, run_id, manifest):
+        with httpx.Client(timeout=5, follow_redirects=False, trust_env=False) as client:
+            response = client.get(
+                f"{FIXTURE_ENDPOINT}/v1/receipts/{run_id}",
+                headers={"Authorization": f"Bearer {config.app_secret_key.get_secret_value()}"},
+            )
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            return fixture_reference(response.json(), run_id, manifest)
+
+
+ADAPTERS: dict[str, Adapter] = {
+    "fixture_api": ControlledPortal("/v1/apply"),
+    "fixture_playwright": ControlledPortal("/v1/browser-apply"),
+}
+
+
+def approved_uploads(db, actor, manifest):
+    documents = []
+    for kind, item in selected_artifacts(manifest):
+        row = file_row(db, actor, UUID(item["file_id"]))
+        if not file_integrity(row, item):
+            raise HTTPException(409, "An approved artifact no longer matches its checksum")
+        with storage.open(row.storage_key) as source:
+            data = source.read(item["size"] + 1)
+        if len(data) != item["size"] or sha256(data).hexdigest() != item["sha256"]:
+            raise HTTPException(409, "The approved artifact changed")
+        documents.append((kind, (item["filename"], data, row.mime_type)))
+    return documents

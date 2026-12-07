@@ -12,6 +12,8 @@ import { IntegrationHub, LocationPreferences } from "./integrations";
 import { DiscoveredJobs, DiscoverySummary } from "./jobs";
 import { useIdentity } from "./shell";
 import { PreparedDocuments } from "./documents";
+import { ApplicationsPage } from "./applications";
+import { LiveBrowserPage } from "./browser";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
 type Settings = { timezone: string; locale: string; execution_enabled: boolean; notifications_enabled: boolean; diagnostic_interval_minutes: number };
@@ -430,6 +432,8 @@ export function Section({ section }: { section: string }) {
     case "assessments": return <AssessmentsPage />;
     case "settings": return <><SettingsPage /><LocationPreferences /><CandidateSettings /></>;
     case "documents": return <DocumentsPage />;
+    case "applications": return <ApplicationsPage />;
+    case "browser": return <LiveBrowserPage />;
     case "integrations": return <IntegrationsPage />;
     case "executions": return <ExecutionsPage />;
     case "administration": return <Administration />;

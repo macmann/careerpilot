@@ -1,0 +1,30 @@
+services:
+  backend:
+    networks: [default, application-fixture]
+    environment:
+      APPLICATION_FIXTURE_ENABLED: "true"
+  application-browser:
+    build:
+      context: .
+      dockerfile: browser/Dockerfile
+    environment:
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set the disposable stack session secret}
+      APPLICATION_BROWSER_HEADED: ${APPLICATION_BROWSER_HEADED:-false}
+    init: true
+    mem_limit: 1g
+    cpus: 1.5
+    shm_size: 256mb
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [application-fixture]
+    volumes: [fixture-receipts:/data]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+networks:
+  application-fixture:
+    internal: true
+volumes:
+  fixture-receipts:

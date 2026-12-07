@@ -106,3 +106,11 @@ Paths retain candidate authorization and the `/api/v1` prefix.
 ## Prepared documents
 
 Authenticated routes under `/api/v1` include `POST /jobs/{id}/documents/prepare`, `POST /documents/batch-prepare`, `GET /documents/runs`, run detail and cancellation, `GET /documents/statistics`, `GET /documents/templates` and `GET|PUT /documents/writing-style`. Document versions expose detail, comparison, download, edit, approval and rejection under `/documents/versions`. Package list, detail and handoff live under `/application-packages`. Mutations use the usual CSRF header.
+
+## Applications and controlled browser
+
+Authenticated endpoints include provider capabilities, package destinations, and `POST /jobs/{id}/applications/prepare`. The `/application-executions` collection provides list, detail, screening response, validation, approval, cancellation, submission, confirmation recovery and event history. `/browser/settings` and `/browser/sessions` expose the fixture review lifecycle, ticket issuance, frame, input and profile deletion. Existing authorization and CSRF requirements apply. Frames and input additionally require a short-lived access ticket.
+
+## Phase 06.1
+
+`POST /application-executions/{id}/submit` returns HTTP 202 and the execution ID for controlled submissions. Poll the existing execution endpoint for progress. The cancel endpoint can cancel queued work before an attempt. `POST /browser/sessions/{id}/restart` reopens a stopped or expired fixture profile for its owner. Clients must request a new access ticket.

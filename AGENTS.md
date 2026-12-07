@@ -14,3 +14,7 @@ For Phase 04.1, configure providers through candidate-private integration settin
 ### Application document integrity
 
 Every personalized document originates from verified candidate facts. Preserve the immutable master CV and immutable approved artifacts. AI-generated text must never change protected candidate facts or become a verified fact automatically. Revalidate each document and its qualification before handoff. Reject stale packages. Keep document approval separate from submission authorization and preserve the exact files actually submitted in Phase 06. Keep provider configuration and credentials application-managed. Provider-specific environment variables must remain optional.
+
+### Application execution integrity
+
+Require a current Phase 05 package, professional qualification and passing mandatory eligibility gates. Prefer official authorized APIs, then deterministic Playwright and policy-bounded Browser Use. Keep integrations app-managed and honor provider restrictions. Do not invent sensitive screening answers. Keep browser infrastructure private and authenticated and allow only one controller at a time. Bind application authorization independently to the exact action and artifacts. Persist attempts before irreversible operations and preserve actual submitted artifacts. Never blindly retry uncertain attempts. Prevent duplicates even when merging vacancy records. Keep throughput subordinate to eligibility and authorization. Bind future email and Telegram reply approvals to exact authorized actions.

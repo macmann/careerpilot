@@ -36,3 +36,8 @@
 - Added verified-evidence CV and cover letter preparation with bounded background runs.
 - Added private, immutable PDF and DOCX artifacts with validation, approval history, and a freshness-checked Phase 06 handoff.
 - Added migration `0006_documents` and separate text, rendering and package caches.
+
+## Phase 06
+
+- Added candidate-owned application plans, exact manifest approval, manual handoff, history and confirmation recovery.
+- Added controlled API and Chromium execution, a private fixture browser with short-lived access tickets, and additive migrations `0007_applications` and `0008_browser_sessions`.

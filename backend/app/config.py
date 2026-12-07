@@ -23,6 +23,7 @@ class Config(BaseSettings):
     storage_root: str = "/app/storage"
     max_upload_size_mb: int = 20
     scheduler_enabled: bool = True
+    application_fixture_enabled: bool = False
     log_level: str = "INFO"
     task_retry_limit: int = Field(default=2, ge=0, le=10)
     task_retry_delay_seconds: int = Field(default=5, ge=1, le=300)
@@ -31,6 +32,8 @@ class Config(BaseSettings):
     @model_validator(mode="after")
     def validate_deployment(self):
         origin = urlsplit(self.app_base_url)
+        if self.application_fixture_enabled and self.app_env == "production":
+            raise ValueError("Application fixtures are restricted to test and development")
         if self.app_env not in {"development", "production", "test"}:
             raise ValueError("APP_ENV must be development, test or production")
         if (

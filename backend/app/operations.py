@@ -25,7 +25,13 @@ app = Celery(
 )
 app.conf.update(
     task_ignore_result=True,
-    imports=("app.candidate_jobs", "app.discovery", "app.assessment_worker", "app.document_worker"),
+    imports=(
+        "app.candidate_jobs",
+        "app.discovery",
+        "app.assessment_worker",
+        "app.document_worker",
+        "app.application_worker",
+    ),
     timezone="UTC",
     task_serializer="json",
     accept_content=["json"],
@@ -35,7 +41,7 @@ app.conf.update(
     task_soft_time_limit=config.task_timeout_seconds - 5,
     task_time_limit=config.task_timeout_seconds,
     broker_connection_retry_on_startup=True,
-    broker_transport_options={"visibility_timeout": config.task_timeout_seconds + 30},
+    broker_transport_options={"visibility_timeout": max(120, config.task_timeout_seconds + 30)},
     beat_schedule={"diagnostic-dispatch": {"task": "careerpilot.dispatch", "schedule": 10.0}}
     if config.scheduler_enabled
     else {},
@@ -276,3 +282,6 @@ def dispatch():
     from app.document_worker import outbox as document_outbox
 
     document_outbox()
+    from app.application_worker import outbox as application_outbox
+
+    application_outbox()
