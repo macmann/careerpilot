@@ -123,3 +123,7 @@ Implemented asynchronous controlled submission and same-profile fixture browser 
 ## Phase 06.2 controlled adaptation
 
 Browser Use now participates in the existing application worker for controlled fixtures. The agent validates unfamiliar field mappings and advances a bilingual fixture to an unknown question without submission. The single-page case reuses the controlled API for exact approved file submission. See [Browser Use integration](PHASE_06_2_ADAPTIVE_EXECUTION.md).
+
+## Phase 06.3 graphical browser
+
+The controlled browser service supports same-origin noVNC streaming, server-enforced view-only mode, single-use stream tickets, exclusive graphical control, and persisted Chromium sign-in for the fixture portal. The durable workflow pauses for fixture authentication and requires fresh submission approval after revalidation. Live agent observation, in-flight takeover and real employer sign-in remain open. See [Live Browser transport](NOVNC_SECURITY.md).

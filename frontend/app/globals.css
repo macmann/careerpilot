@@ -242,3 +242,12 @@ textarea { resize: vertical; }
 }
 .browser-frame:disabled { cursor: default; opacity: 1; }
 .browser-frame img { display: block; width: 100%; height: auto; }
+
+.remote-browser {
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  min-height: 12rem;
+  overflow: hidden;
+  background: #10141b;
+}
+.remote-browser:fullscreen { aspect-ratio: auto; height: 100%; }

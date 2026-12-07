@@ -630,3 +630,182 @@ def test_configured_adaptive_model_reuses_vault_and_records_usage(client, accoun
             and row.usage["total_tokens"] == 12
             for row in calls
         )
+
+
+def test_stream_ticket_is_owner_bound_mode_bound_and_single_use(client, account, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    from app.browser_api import authorize_stream
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    monkeypatch.setattr("app.browser_api.runtime", lambda *_args, **_kwargs: None)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_playwright", answer=True
+    )
+    opened = client.post(
+        ROOT + "/browser/sessions", headers=headers, json={"application_id": entry["id"]}
+    )
+    assert opened.status_code == 201, opened.text
+    identifier = UUID(opened.json()["id"])
+    path = f"{ROOT}/browser/sessions/{identifier}"
+    assert (
+        client.post(path + "/stream-ticket", headers=headers, json={"mode": "control"}).status_code
+        == 409
+    )
+    ticket = client.post(path + "/stream-ticket", headers=headers, json={"mode": "observe"}).json()[
+        "ticket"
+    ]
+    with (
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect(
+            path + "/stream/observe",
+            headers={"Origin": "https://example.invalid"},
+            subprotocols=["binary", f"cp-ticket.{ticket}"],
+        ),
+    ):
+        pytest.fail("A foreign origin was allowed")
+    cookie = client.cookies.get("cp_session")
+    assert authorize_stream(cookie, identifier, "observe", ticket)
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException, match="already used"):
+        authorize_stream(cookie, identifier, "observe", ticket)
+    ticket = client.post(path + "/stream-ticket", headers=headers, json={"mode": "observe"}).json()[
+        "ticket"
+    ]
+    assert client.post(path + "/takeover", headers=headers).is_success
+    assert client.post(path + "/resume", headers=headers).is_success
+    with pytest.raises(HTTPException, match="already used"):
+        authorize_stream(cookie, identifier, "observe", ticket)
+
+
+def test_fixture_authentication_pauses_without_transmitting(client, account, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.application_worker import execute
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    monkeypatch.setattr(
+        "app.browser_api.runtime",
+        lambda *_args, **_kwargs: SimpleNamespace(json=lambda: {"authenticated": True}),
+    )
+    url = "https://applications.careerpilot.test/jobs/auth-finance"
+    headers, job, package, _ = ready_package(client, account, monkeypatch, url)
+    entry = prepare_application(
+        client, headers, job, package, url, method="fixture_playwright", answer=True
+    )
+    path = f"{ROOT}/application-executions/{entry['id']}"
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+    execute.run(entry["id"])
+    blocked = client.get(path).json()
+    assert blocked["state"] == "auth_required"
+    assert blocked["attempted_at"] is None
+    opened = client.post(
+        ROOT + "/browser/sessions", headers=headers, json={"application_id": entry["id"]}
+    )
+    assert opened.is_success, opened.text
+    session = f"{ROOT}/browser/sessions/{opened.json()['id']}"
+    assert client.post(session + "/resume", headers=headers).is_success
+    assert client.get(path).json()["state"] == "prepared"
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert client.post(session + "/stop", headers=headers).is_success
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+
+    class VerifiedPortal:
+        def submit(self, run_id, manifest, documents):
+            assert manifest["_fixture_profile"] == opened.json()["id"]
+            return str(uuid4())
+
+    monkeypatch.setitem(ADAPTERS, "fixture_playwright", VerifiedPortal())
+    execute.run(entry["id"])
+    assert client.get(path).json()["state"] == "submitted"
+
+
+def rfb_handshake(socket):
+    pending = bytearray()
+
+    def read(length):
+        while len(pending) < length:
+            pending.extend(socket.recv(timeout=8))
+        data = bytes(pending[:length])
+        del pending[:length]
+        return data
+
+    assert read(12) == b"RFB 003.008\n"
+    socket.send(b"RFB 003.008\n")
+    assert 1 in read(read(1)[0])
+    socket.send(b"\x01")
+    assert read(4) == bytes(4)
+    socket.send(b"\x01")
+    initial = read(24)
+    assert int.from_bytes(initial[:2]) == 1280
+    assert int.from_bytes(initial[2:4]) == 800
+    read(int.from_bytes(initial[20:24]))
+
+
+@pytest.mark.skipif(
+    getenv("CAREERPILOT_GRAPHICAL_FIXTURE") is None, reason="Requires the Docker graphical fixture"
+)
+def test_graphical_fixture_signin_survives_restart(client, account, monkeypatch):
+    from struct import pack
+    from time import sleep
+
+    from websockets.sync.client import connect
+
+    from app.application_worker import execute
+
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    url = "https://applications.careerpilot.test/jobs/auth-graphical"
+    headers, job, package, original = ready_package(client, account, monkeypatch, url)
+    entry = prepare_application(
+        client, headers, job, package, url, method="fixture_playwright", answer=True
+    )
+    application = f"{ROOT}/application-executions/{entry['id']}"
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+    execute.run(entry["id"])
+    assert client.get(application).json()["state"] == "auth_required"
+    response = client.post(
+        ROOT + "/browser/sessions", headers=headers, json={"application_id": entry["id"]}
+    )
+    assert response.is_success, response.text
+    session = f"{ROOT}/browser/sessions/{response.json()['id']}"
+
+    def send_password(mode):
+        response = client.post(session + "/stream-ticket", headers=headers, json={"mode": mode})
+        assert response.is_success, response.text
+        with connect(
+            f"{getenv('CAREERPILOT_GRAPHICAL_FIXTURE')}{session}/stream/{mode}",
+            proxy=None,
+            origin=config.app_base_url,
+            subprotocols=["binary", f"cp-ticket.{response.json()['ticket']}"],
+            additional_headers={"Cookie": f"cp_session={client.cookies.get('cp_session')}"},
+        ) as wire:
+            rfb_handshake(wire)
+            wire.send(pack("!BBHH", 5, 1, 180, 225) + pack("!BBHH", 5, 0, 180, 225))
+            sleep(0.25)
+            for key in [*map(ord, "fixture-demo"), 0xFF0D]:
+                wire.send(pack("!BBHI", 4, 1, 0, key))
+                sleep(0.03)
+                wire.send(pack("!BBHI", 4, 0, 0, key))
+            sleep(1)
+            assert client.post(session + "/resume", headers=headers).is_success
+
+    send_password("observe")
+    assert client.get(application).json()["state"] == "auth_required"
+    assert client.post(session + "/takeover", headers=headers).is_success
+    send_password("control")
+    assert client.get(application).json()["state"] == "prepared"
+    assert client.post(session + "/stop", headers=headers).is_success
+    assert client.post(session + "/restart", headers=headers).is_success
+    assert client.post(session + "/stop", headers=headers).is_success
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+    execute.run(entry["id"])
+    outcome = client.get(application).json()
+    assert outcome["state"] == "submitted", outcome
+    assert outcome["receipt"]["artifacts"][0]["sha256"] == sha256(original).hexdigest()

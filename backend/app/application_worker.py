@@ -1,6 +1,8 @@
 """Durable application dispatch. Redelivery never repeats an irreversible attempt."""
 
+from datetime import timedelta
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
@@ -9,7 +11,13 @@ from kombu.exceptions import OperationalError
 from redis.exceptions import RedisError
 
 from app.adaptive_model import model_access
-from app.application_adapters import ADAPTERS, approved_uploads, prepare_adaptive, sent_files
+from app.application_adapters import (
+    ADAPTERS,
+    FixtureAuthenticationRequired,
+    approved_uploads,
+    prepare_adaptive,
+    sent_files,
+)
 from app.application_api import (
     UNCERTAIN_AFTER,
     finish,
@@ -18,7 +26,7 @@ from app.application_api import (
     validate_execution_method,
     verify_current,
 )
-from app.application_models import applications
+from app.application_models import applications, browser_sessions
 from app.db import engine, now, redis
 from app.models import memberships, profiles, users, workspaces
 from app.operations import app
@@ -148,6 +156,22 @@ def execute(identifier):
                 raise HTTPException(409, "The candidate owner changed after approval")
             manifest = verify_current(db, actor, row)
             validate_execution_method(db, actor, row)
+            if urlsplit(manifest["destination"]["url"]).path.startswith("/jobs/auth-"):
+                profile = db.scalar(
+                    sa.select(browser_sessions.c.id)
+                    .where(
+                        browser_sessions.c.candidate_id == row.candidate_id,
+                        browser_sessions.c.application_id == row.id,
+                        browser_sessions.c.state.in_(("stopped", "expired")),
+                        browser_sessions.c.authenticated_at > now() - timedelta(minutes=45),
+                    )
+                    .order_by(browser_sessions.c.authenticated_at.desc())
+                    .limit(1)
+                )
+                if not profile:
+                    request_authentication(db, request, actor, row)
+                    return
+                manifest["_fixture_profile"] = str(profile)
             uploads = approved_uploads(db, actor, manifest)
         except HTTPException as error:
             transition(db, request, actor, row, "blocked", detail={"reason": str(error.detail)})
@@ -180,6 +204,20 @@ def execute(identifier):
 
     try:
         confirmation = ADAPTERS[method].submit(identifier, manifest, uploads)
+    except FixtureAuthenticationRequired:
+        with engine.begin() as db:
+            owner_for(db, identifier)
+            row = db.execute(query.with_for_update()).mappings().one()
+            if row.state == "submitting":
+                db.execute(
+                    browser_sessions.update()
+                    .where(
+                        browser_sessions.c.application_id == row.id,
+                    )
+                    .values(authenticated_at=None)
+                )
+                request_authentication(db, request, actor, row)
+        return
     except Exception:  # noqa: BLE001
         with engine.begin() as db:
             row = db.execute(query.with_for_update()).mappings().one()
@@ -227,3 +265,18 @@ def complete_adaptive(request, actor, query, manifest, identifier):
             detail={"steps": result["steps"], **({"reason": reason} if reason else {})},
         )
     return reason is None
+
+
+def request_authentication(db, request, actor, row):
+    transition(
+        db,
+        request,
+        actor,
+        row,
+        "auth_required",
+        attempted_at=None,
+        approval=None,
+        detail={
+            "reason": "Sign in to the controlled portal through Live Browser, then review the application again"
+        },
+    )

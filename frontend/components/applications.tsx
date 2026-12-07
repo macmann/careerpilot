@@ -26,6 +26,7 @@ const mode: Record<string, string> = {
 const stateLabels: Record<string, string> = {
   needs_input: "Screening answer required",
   prepared: "Awaiting application approval",
+  auth_required: "Browser sign-in required",
   preparing: "Preparing with Browser Use",
   queued: "Queued for submission",
   blocked: "Blocked before submission",
@@ -110,7 +111,7 @@ function ApplicationCard({ item }: { item: Application }) {
     <h3>{item.manifest.title ?? "Application"}{item.manifest.employer && ` · ${item.manifest.employer}`}</h3>
     <p role="status"><strong>{displayState(item.state)}</strong> · {mode[item.manifest.method]}</p>
     <p className="document-master-text">{item.manifest.destination.url}</p>
-    {item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved"].includes(item.state) &&
+    {item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved", "auth_required"].includes(item.state) &&
       <Link className="text-link" href={`/browser?application=${item.id}`}>Inspect in Live Browser</Link>}
     <details><summary>Review exact documents</summary>
       <ul className="record-list">{Object.values(item.manifest.documents).flatMap(doc => doc.artifacts).map(file =>
@@ -145,7 +146,7 @@ function ApplicationCard({ item }: { item: Application }) {
       <button className="button primary" disabled={action.isPending} onClick={() => authorize("submit")}>
         {automated ? "Submit to controlled portal" : "Start manual handoff"}
       </button>}
-    {["needs_input", "prepared", "approved", "queued", "preparing", "blocked"].includes(item.state) &&
+    {["needs_input", "prepared", "approved", "queued", "preparing", "blocked", "auth_required"].includes(item.state) &&
       <button className="button" disabled={action.isPending}
         onClick={() => action.mutate({ path: `${path}/cancel` })}>Cancel application</button>}
     {item.state === "manual_handoff" && <p><a className="text-link" href={item.manifest.destination.url}
@@ -188,7 +189,7 @@ export function ApplicationsPage() {
     refetchInterval: 5000,
   });
   const entries = query.data?.filter(item => !actionOnly ||
-    ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain"].includes(item.state));
+    ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain", "auth_required"].includes(item.state));
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Applications</h1>
       <p>Approve application plans from ready document packages and track submissions.</p></div></div>

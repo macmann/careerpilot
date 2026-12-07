@@ -79,3 +79,5 @@ Back up PostgreSQL and private storage, then deploy the existing Compose service
 Use the existing Compose production services and run the additive application and browser migrations before serving traffic. Production provides the manual handoff and requires no provider-specific environment variables. Use the fixture overlay on a separate development or test stack only. Do not publish the fixture worker, service ports, or profiles. See [Browser worker](BROWSER_WORKER.md).
 
 The Phase 06.2 browser image installs pinned Browser Use and local Chromium. The controlled fixture override enables the submitting worker and API together on an isolated test stack. The stock production stack keeps the controlled fixture disabled. Browser Use Cloud and additional provider environment variables are unnecessary.
+
+When deploying the controlled graphical browser service, expose only the frontend and enable HTTPS WebSocket upgrades on the application domain. Keep the fixture service on its private Compose network. See [the Live Browser proxy requirements](NOVNC_SECURITY.md#deployment).

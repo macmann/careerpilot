@@ -61,6 +61,7 @@ browser_sessions = candidate_table(
     ),
     text("state", 20),
     timestamp("expires_at", False),
+    timestamp("authenticated_at", False),
 )
 sa.Index(
     "ix_browser_session_active_application",

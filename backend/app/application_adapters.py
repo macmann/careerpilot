@@ -47,6 +47,10 @@ def fixture_reference(body, run_id, manifest):
     return str(UUID(body["confirmation"]))
 
 
+class FixtureAuthenticationRequired(Exception):
+    """The portal rejected preparation before any submission was sent."""
+
+
 class Adapter(Protocol):
     def submit(self, run_id, manifest, documents) -> str: ...
     def lookup(self, run_id, manifest) -> str | None: ...
@@ -65,11 +69,21 @@ class ControlledPortal:
                     "execution_id": str(run_id),
                     "vacancy": vacancy,
                     **manifest["identity"],
+                    **(
+                        {"profile_id": manifest["_fixture_profile"]}
+                        if "_fixture_profile" in manifest
+                        else {}
+                    ),
                     "interview_available": str(manifest["screening"]["answer"]["value"]).lower(),
                 },
                 files=documents,
                 headers={"Authorization": f"Bearer {config.app_secret_key.get_secret_value()}"},
             )
+            if (
+                response.status_code == 409
+                and response.json().get("detail") == "fixture_authentication_required"
+            ):
+                raise FixtureAuthenticationRequired
             response.raise_for_status()
             return fixture_reference(response.json(), run_id, manifest)
 

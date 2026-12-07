@@ -14,7 +14,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from playwright.async_api import async_playwright
 from pydantic import EmailStr
 
@@ -129,13 +129,48 @@ async def api_apply(
     _: Private,
     letter: Letter = None,
 ):
+    if vacancy.startswith("auth-"):
+        raise HTTPException(403, "This fixture requires a browser sign-in")
     return await receive(execution_id, vacancy, cv, letter, [full_name, email, interview_available])
 
 
+def fixture_auth_cookie(vacancy):
+    return hmac.new(
+        secret.encode(), f"fixture-login:{vacancy}".encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def fixture_authenticated(request, vacancy):
+    return hmac.compare_digest(
+        request.cookies.get("fixture_login", ""), fixture_auth_cookie(vacancy)
+    )
+
+
+@app.post("/fixture-login/{vacancy}")
+def fixture_login(vacancy: str, password: Annotated[str, Form(max_length=100)], _: Private):
+    if not re.fullmatch(r"auth-[A-Za-z0-9_-]{1,55}", vacancy) or password != "fixture-demo":
+        raise HTTPException(403, "Use the supplied synthetic fixture password")
+    response = RedirectResponse(f"/jobs/{vacancy}", status_code=303)
+    response.set_cookie(
+        "fixture_login",
+        fixture_auth_cookie(vacancy),
+        max_age=3600,
+        httponly=True,
+        samesite="strict",
+    )
+    return response
+
+
 @app.get("/jobs/{vacancy}", response_class=HTMLResponse)
-def form(vacancy: str, _: Private):
+def form(vacancy: str, request: Request, _: Private):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,60}", vacancy):
         raise HTTPException(404)
+    if vacancy.startswith("auth-") and not fixture_authenticated(request, vacancy):
+        return f"""<!doctype html><title>Fixture sign-in</title><h1>Fixture sign-in</h1>
+<p>Use the synthetic password fixture-demo.</p>
+<form action="/fixture-login/{escape(vacancy)}" method="post">
+<label>Fixture password <input type="password" name="password" autofocus required></label>
+<button>Sign in</button></form>"""
     return f"""<!doctype html><html lang="en"><title>Controlled application portal</title>
 <h1>Controlled application portal</h1>
 <form action="/received" method="post" enctype="multipart/form-data">
@@ -160,9 +195,12 @@ async def browser_receive(
     email: Email,
     interview_available: Available,
     cv: CV,
+    request: Request,
     _: Private,
     letter: Letter = None,
 ):
+    if vacancy.startswith("auth-") and not fixture_authenticated(request, vacancy):
+        raise HTTPException(403, "Fixture authentication is required")
     receipt = await receive(
         execution_id,
         vacancy,
@@ -187,6 +225,7 @@ async def browser_apply(
     cv: CV,
     _: Private,
     letter: Letter = None,
+    profile_id: Annotated[UUID | None, Form()] = None,
 ):
     async def upload(field):
         return {
@@ -200,15 +239,26 @@ async def browser_apply(
     if parallel.locked():
         raise HTTPException(503, "The fixture browser is busy")
     async with parallel, asyncio.timeout(22), async_playwright() as playwright:
-        browser = await playwright.chromium.launch(
-            headless=not headed, executable_path="/usr/bin/chromium"
-        )
-        try:
-            context = await browser.new_context(
-                service_workers="block",
-                accept_downloads=False,
-                extra_http_headers={"Authorization": f"Bearer {secret}"},
+        launch = {"headless": not headed, "executable_path": "/usr/bin/chromium"}
+        context_options = {
+            "service_workers": "block",
+            "accept_downloads": False,
+            "extra_http_headers": {"Authorization": f"Bearer {secret}"},
+        }
+        browser = None
+        if vacancy.startswith("auth-"):
+            directory = Path("/data/profiles") / str(profile_id)
+            if profile_id is None or not directory.is_dir():
+                raise HTTPException(409, "fixture_authentication_required")
+            context = await playwright.chromium.launch_persistent_context(
+                str(directory),
+                **launch,
+                **context_options,
             )
+        else:
+            browser = await playwright.chromium.launch(**launch)
+            context = await browser.new_context(**context_options)
+        try:
             page = await context.new_page()
             page.set_default_timeout(5000)
 
@@ -222,6 +272,14 @@ async def browser_apply(
 
             await context.route("**/*", restrict)
             await page.goto(f"{origin}/jobs/{vacancy}", wait_until="domcontentloaded")
+            if (
+                vacancy.startswith("auth-")
+                and not await page.get_by_role(
+                    "heading",
+                    name="Controlled application portal",
+                ).count()
+            ):
+                raise HTTPException(409, "fixture_authentication_required")
             await page.get_by_label("Execution reference").fill(str(execution_id))
             await page.get_by_label("Full name").fill(full_name)
             await page.get_by_label("Email").fill(email)
@@ -239,7 +297,9 @@ async def browser_apply(
                 raise HTTPException(502, "Inconsistent fixture confirmation")
             return receipt
         finally:
-            await browser.close()
+            await context.close()
+            if browser:
+                await browser.close()
 
 
 def register_review_routes():

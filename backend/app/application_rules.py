@@ -84,14 +84,19 @@ def destinations_for(data, fixture_enabled):
                 not fixture_enabled or parts.query or not FIXTURE_PATH.fullmatch(parts.path)
             ):
                 continue
+            methods = ["manual"]
+            if provider == "fixture":
+                methods = (
+                    ["fixture_playwright"]
+                    if parts.path.startswith("/jobs/auth-")
+                    else ["fixture_api", "fixture_playwright", "fixture_adaptive"]
+                )
             choices.setdefault(
                 url,
                 {
                     "url": url,
                     "provider": provider,
-                    "methods": ["fixture_api", "fixture_playwright", "fixture_adaptive"]
-                    if provider == "fixture"
-                    else ["manual"],
+                    "methods": methods,
                     "source": "application_link"
                     if field == "application_url"
                     else "vacancy_listing",
@@ -112,7 +117,11 @@ def application_manifest(
         raise HTTPException(
             409, "This destination does not authorize the selected application method"
         )
-    if selected["provider"] == "fixture" and method != "fixture_adaptive":
+    if (
+        selected["provider"] == "fixture"
+        and method != "fixture_adaptive"
+        and not urlsplit(destination).path.startswith("/jobs/auth-")
+    ):
         # Preserve the manifest hashes of Phase 06 fixture approvals.
         selected = {**selected, "methods": ["fixture_api", "fixture_playwright"]}
     docs = {}

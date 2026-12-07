@@ -1,5 +1,6 @@
 """Authenticated browser review for the controlled Playwright route."""
 
+import asyncio
 from datetime import timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -9,17 +10,21 @@ from uuid import UUID
 
 import httpx
 import sqlalchemy as sa
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import Field
+from redis.exceptions import RedisError
+from starlette.concurrency import run_in_threadpool
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
 
 from app.application_adapters import FIXTURE_ENDPOINT
-from app.application_api import current_manifest, owned_application
+from app.application_api import current_manifest, owned_application, transition
 from app.application_models import browser_sessions
 from app.candidate import candidate, fingerprint, scope
 from app.candidate_schemas import Strict
-from app.db import audit, config, now, redis
+from app.db import audit, config, engine, now, redis
 from app.document_store import owned_row
-from app.security import DB, Actor, rate_limit
+from app.security import COOKIE, DB, Actor, actor_for, rate_limit
 
 router = APIRouter()
 LIVE = {"observing", "paused", "takeover"}
@@ -98,7 +103,7 @@ def start(data: BrowserStart, request: Request, actor: Actor, db: DB):
     require_enabled()
     rate_limit(f"browser-start:{actor.user_id}", 20, 3600)
     application = owned_application(db, actor, data.application_id, lock=True)
-    if application.state not in {"prepared", "approved", "needs_input"}:
+    if application.state not in {"prepared", "approved", "needs_input", "auth_required"}:
         raise HTTPException(409, "Only draft application sessions can be inspected")
     manifest = application.manifest
     if manifest["method"] != "fixture_playwright":
@@ -151,7 +156,7 @@ def restart(identifier: UUID, request: Request, actor: Actor, db: DB):
     if view_session(row)["state"] not in {"stopped", "expired"}:
         raise HTTPException(409, "Stop the review browser before restarting it")
     application = owned_application(db, actor, row.application_id)
-    if application.state not in {"needs_input", "prepared", "approved"}:
+    if application.state not in {"needs_input", "prepared", "approved", "auth_required"}:
         raise HTTPException(409, "The application is no longer open for browser review")
     if fingerprint(current_manifest(db, actor, application)) != application.manifest_key:
         raise HTTPException(409, "The reviewed application inputs changed")
@@ -205,7 +210,7 @@ def require_ticket(request, actor, row):
 def assert_reviewable(db, actor, row):
     assert_live(row)
     application = owned_application(db, actor, row.application_id)
-    if application.state not in {"needs_input", "prepared", "approved"}:
+    if application.state not in {"needs_input", "prepared", "approved", "auth_required"}:
         raise HTTPException(409, "The application is no longer open for browser review")
 
 
@@ -243,6 +248,23 @@ def send_input(identifier: UUID, data: BrowserInput, request: Request, actor: Ac
     return {"accepted": True}
 
 
+class StreamMode(Strict):
+    mode: Literal["observe", "control"]
+
+
+@router.post("/browser/sessions/{identifier}/stream-ticket")
+def stream_ticket(identifier: UUID, body: StreamMode, actor: Actor, db: DB):
+    require_enabled()
+    row = lookup(db, actor, identifier, lock=True)
+    assert_reviewable(db, actor, row)
+    if not stream_mode(row, body.mode):
+        raise HTTPException(409, "Change the browser control mode first")
+    rate_limit(f"browser-ticket:{actor.user_id}", 120, 3600)
+    token = token_urlsafe(32)
+    redis.set(ticket_key(token), stream_grant(actor, row, body.mode), ex=30)
+    return {"ticket": token, "expires_in": 30}
+
+
 @router.post("/browser/sessions/{identifier}/{command}")
 def control(
     identifier: UUID,
@@ -264,8 +286,31 @@ def control(
     state = {"pause": "paused", "takeover": "takeover", "resume": "observing", "stop": "stopped"}[
         command
     ]
-    runtime("POST", f"/{identifier}/{command}")
-    db.execute(browser_sessions.update().where(browser_sessions.c.id == row.id).values(state=state))
+    redis.set(stream_epoch(identifier), token_urlsafe(16), ex=660)
+    outcome = runtime("POST", f"/{identifier}/{command}")
+    changes = {"state": state}
+    if (
+        command == "resume"
+        and application.state == "auth_required"
+        and outcome.json().get("authenticated")
+    ):
+        changes["authenticated_at"] = now()
+        transition(
+            db,
+            request,
+            actor,
+            application,
+            "prepared",
+            approval=None,
+            detail={
+                "reason": "Controlled browser sign-in verified. Review the application before submitting."
+            },
+        )
+    elif command == "resume" and urlsplit(
+        application.manifest["destination"]["url"]
+    ).path.startswith("/jobs/auth-"):
+        changes["authenticated_at"] = now() if outcome.json().get("authenticated") else None
+    db.execute(browser_sessions.update().where(browser_sessions.c.id == row.id).values(**changes))
     audit(db, request.state.correlation, f"browser.{state}", "browser_session", actor, row.id)
     return {"state": state}
 
@@ -284,3 +329,138 @@ def delete_profile(identifier: UUID, request: Request, actor: Actor, db: DB):
         db, request.state.correlation, "browser.profile_deleted", "browser_session", actor, row.id
     )
     return {"deleted": True}
+
+
+def stream_mode(row, mode):
+    return row.state in ({"observing", "paused"} if mode == "observe" else {"takeover"})
+
+
+def stream_epoch(identifier):
+    return f"careerpilot:browser-stream-epoch:{identifier}"
+
+
+def stream_grant(actor, row, mode):
+    epoch = redis.get(stream_epoch(row.id)) or b""
+    return f"{ticket_value(actor, row)}:{mode}:{epoch.decode()}"
+
+
+def authorize_stream(cookie, identifier, mode, token=None):
+    if not config.application_fixture_enabled:
+        raise HTTPException(403, "Browser streaming is unavailable")
+    with engine.begin() as db:
+        actor = actor_for(db, cookie)
+        if not actor or actor.must_change_password:
+            raise HTTPException(403, "Sign in to view the browser")
+        row = lookup(db, actor, identifier, lock=token is not None)
+        assert_reviewable(db, actor, row)
+        if not stream_mode(row, mode):
+            raise HTTPException(403, "Browser control changed")
+        expected = stream_grant(actor, row, mode)
+        if token is not None and redis.getdel(ticket_key(token)) != expected.encode():
+            raise HTTPException(403, "The browser ticket expired or was already used")
+        return expected
+
+
+def release_control(identifier, grant):
+    with engine.begin() as db:
+        row = (
+            db.execute(
+                sa.select(browser_sessions)
+                .where(
+                    browser_sessions.c.id == identifier,
+                )
+                .with_for_update()
+            )
+            .mappings()
+            .one_or_none()
+        )
+        epoch = redis.get(stream_epoch(identifier)) or b""
+        if (
+            not row
+            or row.state != "takeover"
+            or not grant.endswith(
+                f":{row.id}:{row.expires_at.isoformat()}:control:{epoch.decode()}"
+            )
+        ):
+            return
+        redis.set(stream_epoch(identifier), token_urlsafe(16), ex=660)
+        try:
+            runtime("POST", f"/{identifier}/pause")
+        except HTTPException:
+            pass
+        db.execute(
+            browser_sessions.update()
+            .where(browser_sessions.c.id == identifier)
+            .values(state="paused")
+        )
+
+
+@router.websocket("/browser/sessions/{identifier}/stream/{mode}")
+async def stream(identifier: UUID, mode: Literal["observe", "control"], socket: WebSocket):
+    protocols = socket.scope.get("subprotocols", [])
+    token = next(
+        (value.removeprefix("cp-ticket.") for value in protocols if value.startswith("cp-ticket.")),
+        "",
+    )
+    if (
+        socket.headers.get("origin") != config.app_base_url
+        or "binary" not in protocols
+        or len(token) != 43
+    ):
+        await socket.close(code=1008)
+        return
+    cookie = socket.cookies.get(COOKIE, "")
+    connected = False
+    try:
+        grant = await run_in_threadpool(authorize_stream, cookie, identifier, mode, token)
+        address = f"{FIXTURE_ENDPOINT.replace('http://', 'ws://', 1)}/v1/session/{identifier}/stream/{mode}"
+        async with connect(
+            address,
+            proxy=None,
+            max_size=65536,
+            open_timeout=6,
+            additional_headers={
+                "Authorization": f"Bearer {config.app_secret_key.get_secret_value()}"
+            },
+        ) as upstream:
+            await socket.accept(subprotocol="binary")
+            connected = True
+
+            async def upload():
+                while True:
+                    data = await socket.receive_bytes()
+                    if len(data) > 65536:
+                        return
+                    await upstream.send(data)
+
+            async def download():
+                async for data in upstream:
+                    if not isinstance(data, bytes):
+                        return
+                    await socket.send_bytes(data)
+
+            async def revalidate():
+                while True:
+                    await asyncio.sleep(2)
+                    if await run_in_threadpool(authorize_stream, cookie, identifier, mode) != grant:
+                        return
+
+            tasks = [asyncio.create_task(fn()) for fn in (upload, download, revalidate)]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+    except (HTTPException, OSError, WebSocketException, RedisError, sa.exc.SQLAlchemyError):
+        pass
+    finally:
+        if connected and mode == "control":
+            try:
+                await run_in_threadpool(release_control, identifier, grant)
+            except (RedisError, sa.exc.SQLAlchemyError):
+                pass
+        try:
+            await socket.close(code=1008)
+        except (RuntimeError, WebSocketDisconnect):
+            pass

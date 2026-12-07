@@ -276,7 +276,7 @@ def orchestration_handoff(identifier: UUID, actor: Actor, db: DB):
         "approval_current": not blockers and view(row)["authorization_current"],
         "blockers": blockers,
         "candidate_action_required": status
-        in {"needs_input", "prepared", "manual_handoff", "submission_uncertain"},
+        in {"needs_input", "prepared", "manual_handoff", "submission_uncertain", "auth_required"},
         "confirmation_source": row.receipt["source"] if row.receipt else None,
     }
 
@@ -352,7 +352,15 @@ def approve(identifier: UUID, data: Authorization, request: Request, actor: Acto
 @router.post("/application-executions/{identifier}/cancel")
 def cancel(identifier: UUID, request: Request, actor: Actor, db: DB):
     row = owned_application(db, actor, identifier, lock=True)
-    if row.state not in {"needs_input", "prepared", "approved", "queued", "preparing", "blocked"}:
+    if row.state not in {
+        "needs_input",
+        "prepared",
+        "approved",
+        "queued",
+        "preparing",
+        "blocked",
+        "auth_required",
+    }:
         raise HTTPException(409, "Only executions that have not started can be cancelled")
     transition(db, request, actor, row, "cancelled", finished_at=now())
     return {"state": "cancelled"}

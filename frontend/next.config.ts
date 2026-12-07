@@ -3,6 +3,12 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  async rewrites() {
+    return { beforeFiles: [{
+      source: "/api/v1/browser/sessions/:id/stream/:mode(observe|control)",
+      destination: `${process.env.BACKEND_URL ?? "http://backend:8000"}/api/v1/browser/sessions/:id/stream/:mode`,
+    }] };
+  },
   async headers() {
     return [{
       source: "/:path*",

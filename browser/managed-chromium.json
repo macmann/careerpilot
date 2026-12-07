@@ -1,0 +1,13 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["http://127.0.0.1:8090", "chrome://new-tab-page-third-party"],
+  "DeveloperToolsAvailability": 2,
+  "AllowFileSelectionDialogs": false,
+  "DownloadRestrictions": 3,
+  "PasswordManagerEnabled": false,
+  "IncognitoModeAvailability": 1,
+  "PrintingEnabled": false,
+  "DefaultPopupsSetting": 2,
+  "BrowserSignin": 0,
+  "SyncDisabled": true
+}
