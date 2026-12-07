@@ -11,6 +11,7 @@ import { AssessmentSummary, AssessmentsPage } from "./assessments";
 import { IntegrationHub, LocationPreferences } from "./integrations";
 import { DiscoveredJobs, DiscoverySummary } from "./jobs";
 import { useIdentity } from "./shell";
+import { PreparedDocuments } from "./documents";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
 type Settings = { timezone: string; locale: string; execution_enabled: boolean; notifications_enabled: boolean; diagnostic_interval_minutes: number };
@@ -285,6 +286,7 @@ function DocumentsPage() {
   const documents = useApi<Document[]>(`/files?offset=${offset}`);
   const upload = useAction("/files", "POST", ["/files", "/audit-events"]);
   return <><Heading title="Documents" description="Upload, download, and manage your private PDFs." />
+    <PreparedDocuments />
     <Panel title="Upload document"><form className="form" onSubmit={(event) => {
       event.preventDefault();
       const form = event.currentTarget;

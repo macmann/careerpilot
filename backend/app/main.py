@@ -14,6 +14,7 @@ from app.auth import router as auth
 from app.candidate import router as candidate_router
 from app.candidate_jobs import router as candidate_jobs_router
 from app.db import config
+from app.document_api import router as document_router
 from app.gmail import router as gmail_router
 from app.integration_api import router as integrations_router
 from app.job_api import router as jobs_router
@@ -136,3 +137,4 @@ app.include_router(candidate_router, prefix="/api/v1")
 app.include_router(candidate_jobs_router, prefix="/api/v1")
 app.include_router(ai_provider_router, prefix="/api/v1")
 app.include_router(master_cv_router, prefix="/api/v1")
+app.include_router(document_router, prefix="/api/v1")

@@ -223,3 +223,74 @@ test("configures a discovery integration and multiple geographic targets", async
   await page.getByRole("button", { name: "Save search geography" }).click();
   await expect(page.getByText("Search geography saved.")).toBeVisible();
 });
+
+test("shows document preparation and saves writing preferences on mobile", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Application packages" })).toBeVisible();
+  await page.getByLabel("Cover letter requirement").selectOption("optional");
+  await page.getByRole("button", { name: "Prepare qualified batch" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Select currently qualified vacancies" })).toBeVisible();
+  await page.getByText("Writing style preferences", { exact: true }).click();
+  await page.getByLabel("Professional context").fill("Keep verified responsibilities concise.");
+  await page.getByRole("button", { name: "Save writing preferences" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Writing preferences saved" })).toBeVisible();
+  await page.reload();
+  await page.getByText("Writing style preferences", { exact: true }).click();
+  await expect(page.getByLabel("Professional context")).toHaveValue("Keep verified responsibilities concise.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("reviews package evidence, opens downloads, and updates readiness", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  const documentId = "d87a4fde-925d-43e4-8ad5-806a305cc4dc";
+  const jobId = "1bf34680-0a40-4601-8cfe-6cae10dd5a3b";
+  const claim = { evidence_id: "fixture-skill:description:0", text: "Reconciled the monthly general ledger." };
+  let status = "awaiting_approval";
+  await page.route(/\/api\/v1\/application-packages\?/, async route => route.fulfill({ json: [{
+    id: jobId, job_id: jobId, status, quality_result: status === "stale" ? "stale" : "passed",
+    manifest: { title: "Financial reporting analyst", employer: "Example AG" },
+    issues: status === "stale" ? [{ code: "stale", message: "Revalidation required after editing.", severity: "major" }] : [],
+    documents: { cv: {
+      id: documentId, approval: status === "awaiting_approval" ? "pending" : "approved",
+      validation: { status: "passed" },
+      artifacts: ["pdf", "docx"].map(format => ({ format, sha256: "fixture-sha256" })),
+    } },
+  }] }));
+  await page.route(new RegExp(`/api/v1/documents/versions/${documentId}\\?compare`), async route => route.fulfill({
+    json: { content: { mode: "moderate", claims: [claim] }, master_text: "Original candidate CV",
+      rendered_text: "Prepared candidate CV" },
+  }));
+  await page.route(`**/documents/versions/${documentId}/approve`, async route => {
+    status = "ready";
+    await route.fulfill({ json: { status } });
+  });
+  await page.route(`**/documents/versions/${documentId}/edit`, async route => {
+    status = "stale";
+    expect(route.request().postDataJSON()).toEqual({ claims: [claim] });
+    await route.fulfill({ status: 202, json: { status: "queued" } });
+  });
+
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await expect(page.getByText("awaiting approval", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Preview PDF" })).toHaveAttribute("href", /preview=true$/);
+  await expect(page.getByRole("link", { name: "Download DOCX" })).toHaveAttribute("href", /format=docx$/);
+  await page.getByRole("button", { name: "Verified evidence and edits" }).click();
+  await expect(page.getByText(claim.text)).toBeVisible();
+  await expect(page.getByText("Prepared candidate CV")).toBeVisible();
+  await page.getByText("Compare with master CV text", { exact: true }).click();
+  await expect(page.getByText("Original candidate CV")).toBeVisible();
+  await page.getByRole("button", { name: "Approve version" }).click();
+  await expect(page.getByText("ready", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Render edited version" }).click();
+  await expect(page.getByText("Revalidation required after editing.")).toBeVisible();
+});

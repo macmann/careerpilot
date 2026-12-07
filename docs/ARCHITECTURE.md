@@ -26,3 +26,7 @@ Assessment reuses the PostgreSQL execution ledger and Celery workers. Validated 
 Candidate-private integration instances share the existing credential vault. PostgreSQL records request reservations and outcomes and enforces daily and monthly limits under the integration row lock. Celery discovery reads only currently authorized configuration and credentials. External listings use the existing canonical vacancy pipeline. JD provenance identifies partial content, which cannot replace a known complete JD. Geography versions affect search planning and eligibility independently of professional assessment.
 
 Gmail uses Google authorization code and PKCE with a one-time browser-bound state. Mailbox polling retains a cursor and message idempotency markers without storing raw mail. Remote MCP and custom REST use fixed-purpose mappings and public DNS-pinned HTTPS destinations. Direct API and email input remain untrusted.
+
+## Phase 05 document pipeline
+
+The existing authenticated API and durable execution queue coordinate candidate-scoped content, renders, approvals and package records. Approved facts and typed model selections feed deterministic templates. See [Document quality](DOCUMENT_QUALITY_GATE.md).

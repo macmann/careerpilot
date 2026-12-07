@@ -1686,3 +1686,7 @@ Assess complete canonical vacancies using verified candidate facts. Keep profess
 ## Phase 04.1 baseline
 
 Configure external discovery APIs, authorized remote MCP and read-only job-alert email processing in the application. Persist quotas, privacy settings and geographic search configuration without provider-specific environment variables. Reuse canonical vacancies and protect assessment from partial descriptions and stale eligibility.
+
+## Phase 05 application documents
+
+Document preparation uses current qualification and verified evidence, records factual and file validation, and enforces review policies at handoff. See [Document generation](DOCUMENT_GENERATION.md).

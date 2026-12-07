@@ -101,3 +101,11 @@ Google OAuth binds authorization to the expected mailbox, active session and one
 - Indeed MCP and direct board discovery remain restricted. Optional JSearch was left disabled pending permission verification. The configured MCP client uses a constrained Streamable HTTP implementation with bearer authentication. General-purpose MCP OAuth enrollment and SDK-based protocol coverage remain open.
 - Gmail parses supported direct links. Redirect-only alerts, complete metadata extraction for arbitrary email layouts and provider-specific data-retention automation remain open. No unrestricted URL enrichment is enabled.
 - Geography uses ISO country labels and a starter city list with custom entry. Ambiguous distance or remote eligibility requires review. Coverage reflects stored results and observed requests rather than total market coverage.
+
+## Phase 05 application documents
+
+Implemented protected-fact selection, PDF and DOCX outputs, persistent review, private storage, bounded batch processing and a dynamic exact-file handoff. The default generation strategy is extractive. Remaining work includes richer prose, additional language coverage, target-host throughput validation and Phase 06 submission authorization.
+
+Validation in the disposable Cloud environment covered clean installation and upgrade from `0005_integrations` with a seeded workspace. ReportLab PDF and python-docx outputs retained the expected searchable text, including German accents and multi-page PDF content. The synthetic German CV and English cover letter PDFs were inspected visually. Individual fixture renders took 5–29 ms.
+
+The load fixture prepared 100 qualified vacancies in five batches of 20 using simulated AI and real renders. Cold processing took 32.8 seconds and 100 document-provider calls in total. The same 100 packages were reused in 7.4 seconds with zero calls. The backend regression suite and inline worker subprocess used 223 MiB peak RSS and 61.7 CPU seconds. These timings exclude live-provider latency and do not measure throughput on the production VPS. The production Coolify deployment and word-processor rendering remain unverified.

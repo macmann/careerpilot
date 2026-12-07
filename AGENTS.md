@@ -10,3 +10,7 @@ For Phase 03, route imports and authorized feeds through the same candidate-scop
 For Phase 04, preserve evidence and provider provenance on each assessment artifact. Treat JD text as untrusted and use only candidate-owned, verified professional facts for matching. Threshold and policy changes reuse compatible stages. Final qualification comes from deterministic gates and precedes any document or submission workflow.
 
 For Phase 04.1, configure providers through candidate-private integration settings and the encrypted vault. Keep outbound requests within authorized API capabilities and explicit quotas. Normalize all provider results through the existing job identity pipeline. Preserve source evidence and never send a partial JD to automated assessment. Gmail intake remains read-only and scoped to native alerts.
+
+### Application document integrity
+
+Every personalized document originates from verified candidate facts. Preserve the immutable master CV and immutable approved artifacts. AI-generated text must never change protected candidate facts or become a verified fact automatically. Revalidate each document and its qualification before handoff. Reject stale packages. Keep document approval separate from submission authorization and preserve the exact files actually submitted in Phase 06. Keep provider configuration and credentials application-managed. Provider-specific environment variables must remain optional.

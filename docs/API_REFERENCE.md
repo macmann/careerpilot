@@ -102,3 +102,7 @@ Paths retain candidate authorization and the `/api/v1` prefix.
 - `/integrations/gmail` reports the trusted callback and connection overview. Instance routes include `/connect`, `/disconnect`, `/labels`, `/sync`, and `/sync-history`. `/integrations/gmail/callback` consumes the single-use browser-bound state.
 - `/geography/countries`, `/geography/cities`, `/preferences/locations`, and `/discovery/location-plan` expose search geography and deterministic query expansion.
 - `/discovery/providers`, `/discovery/providers/{id}/run`, `/discovery/usage`, and `/discovery/provider-statistics` expose the authorization and usage ledger.
+
+## Prepared documents
+
+Authenticated routes under `/api/v1` include `POST /jobs/{id}/documents/prepare`, `POST /documents/batch-prepare`, `GET /documents/runs`, run detail and cancellation, `GET /documents/statistics`, `GET /documents/templates` and `GET|PUT /documents/writing-style`. Document versions expose detail, comparison, download, edit, approval and rejection under `/documents/versions`. Package list, detail and handoff live under `/application-packages`. Mutations use the usual CSRF header.

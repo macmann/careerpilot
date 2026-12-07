@@ -27,3 +27,7 @@ Apply the additive assessment migration. Set a verified professional and languag
 ## Phase 04.1 roadmap adjustment
 
 The API-first discovery and Gmail job-alert work precedes Phase 05. Phase 08 extends the same Gmail authorization, filtering and cursor services for recruitment outcomes. Phase 06 owns application destination execution and permissions. Existing direct-board access restrictions remain in effect.
+
+## Phase 05 application documents
+
+The implementation extends the existing assessment and Celery workflow with evidence selection, fixed-format rendering, validation, exact approvals and an independent read-only delivery contract for Phase 06.

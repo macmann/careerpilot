@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
+import { PrepareJobDocuments } from "./documents";
 
 type Requirement = {
   id: string; category?: string; language?: string; description: string; evidence?: string;
@@ -119,6 +120,7 @@ export function JobAssessment({ jobId }: { jobId: string }) {
     </div>
     {write.data && <p role="status">Queued. Follow progress under <Link className="text-link" href="/assessments">Assessments</Link>.</p>}
     <ProfessionalDetails result={result} />
+    {detail.data?.current && detail.data.state === "qualified" && <PrepareJobDocuments jobId={jobId} />}
     <GateDetails name="Mandatory language eligibility" gate={result?.language} />
     <GateDetails name="Additional mandatory gates" gate={result?.additional} />
     {!!Object.keys(detail.data?.artifacts ?? {}).length && <details><summary>Assessment provenance</summary>
@@ -263,6 +265,7 @@ function ReviewQueue() {
 
 function QualifiedJobs() {
   const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<string[]>([]);
   const jobs = useAssessment<Qualification[]>(`/qualified-jobs?offset=${offset}`, 10000);
   return <Panel label="Qualified vacancies">
     <Message error={jobs.error} waiting={jobs.isPending} />
@@ -270,12 +273,19 @@ function QualifiedJobs() {
     <ul className="record-list">{jobs.data?.map(item => <li className="phase-record" key={item.qualification_key}>
       <Link className="text-link" href={`/jobs/${item.job_id}`}>{item.vacancy.title || "Vacancy"}</Link>
       <p>{item.vacancy.employer} · {item.result.score}% professional match · Qualified {formatDate(item.qualified_at)}</p>
+      <label className="document-selection"><input type="checkbox" checked={selected.includes(item.job_id)}
+        disabled={selected.length >= 20 && !selected.includes(item.job_id)}
+        onChange={(event) => {
+          const checked = event.target.checked;
+          setSelected(current => checked ? [...current, item.job_id] : current.filter(id => id !== item.job_id));
+        }} />Select {item.vacancy.title || "vacancy"} for preparation</label>
     </li>)}</ul>
     <div className="phase-actions">
       <button className="button" disabled={!offset} onClick={() => setOffset(offset - 25)}>Previous</button>
       <button className="button" disabled={(jobs.data?.length ?? 0) < 25} onClick={() => setOffset(offset + 25)}>Next</button>
     </div>
-    <p>Current qualifications are available for Phase 5 document preparation.</p>
+    {selected.length > 0 && <PrepareJobDocuments jobIds={selected} />}
+    <Link className="text-link" href="/documents">Prepare application documents</Link>
   </Panel>;
 }
 

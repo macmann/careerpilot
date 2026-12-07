@@ -243,7 +243,9 @@ class Documents(Strict):
             "supported_terminology",
         ]
     ] = Field(default_factory=list, max_length=8)
-    cover_letter: Literal["disabled", "always", "mandatory_only", "when_accepted"] = "disabled"
+    cover_letter: Literal["disabled", "always", "mandatory_only", "when_accepted", "manual"] = (
+        "disabled"
+    )
     language: Short | None = None
     tone: Literal["formal", "professional", "direct", "conversational"] = "professional"
     writing_style: Long | None = None
@@ -255,6 +257,25 @@ class Documents(Strict):
     ats_friendly: bool = True
     require_cv_review: bool = True
     require_letter_review: bool = True
+    ai_consent: bool = False
+    attest_original_cv: bool = False
+    cv_template: Literal["classic", "compact"] = "classic"
+    letter_template: Literal["classic", "compact"] = "classic"
+    letter_language: Short | None = None
+    formats: list[Literal["pdf", "docx"]] = Field(
+        default_factory=lambda: ["pdf", "docx"], min_length=1, max_length=2
+    )
+    include_contact: bool = True
+    include_portfolio: bool = False
+    include_languages: bool = True
+    include_work_authorization: bool = False
+    semantic_validation: bool = False
+    preparation_mode: Literal["manual", "automatic", "automatic_above_score"] = "manual"
+    preparation_minimum_score: int = Field(95, ge=0, le=100)
+    max_packages_per_day: int = Field(100, ge=1, le=500)
+    max_repair_attempts: int = Field(1, ge=0, le=2)
+    max_batch: int = Field(5, ge=1, le=20)
+    max_ai_calls: int = Field(15, ge=1, le=60)
 
 
 ClockTime = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
