@@ -404,6 +404,7 @@ export function ProviderSettings() {
             onClick={() => write.mutate({ path, method: "DELETE" })}>Delete key</button></div>
       </>}
     </Box>
+    <Settings domain="adaptive-browser" title="Adaptive browser settings" />
     <Settings domain="ai-routing" title="Per-task model routing" />
     <Settings domain="ai-budgets" title="AI budgets and model pricing" />
     <Box title="Recent AI usage">

@@ -390,6 +390,14 @@ class Onboarding(Strict):
     confirmed: bool = False
 
 
+class AdaptiveBrowser(Strict):
+    model_mode: Literal["disabled", "controlled", "configured"] = "controlled"
+    max_steps: int = Field(2, ge=1, le=4)
+    timeout_seconds: int = Field(35, ge=8, le=35)
+    max_workflow_usd: float | None = Field(None, gt=0, le=100)
+    max_daily_usd: float | None = Field(None, gt=0, le=1000)
+
+
 DOMAINS = {
     "jobs": Jobs,
     "instructions": Instructions,
@@ -401,6 +409,7 @@ DOMAINS = {
     "sources": Sources,
     "ai-provider": Provider,
     "ai-routing": Routing,
+    "adaptive-browser": AdaptiveBrowser,
     "ai-budgets": Budget,
     "onboarding": Onboarding,
 }

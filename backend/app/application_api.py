@@ -20,7 +20,7 @@ from app.application_rules import (
     destinations_for,
     normalize_destination,
 )
-from app.candidate import candidate, fingerprint, scope
+from app.candidate import candidate, configuration, fingerprint, scope
 from app.candidate_schemas import Strict
 from app.db import audit, config, engine, now
 from app.document_api import handoff
@@ -31,7 +31,7 @@ from app.resources import read_settings
 from app.security import DB, Actor, rate_limit
 
 router = APIRouter()
-PreparationMethod = Literal["manual", "fixture_api", "fixture_playwright"]
+PreparationMethod = Literal["manual", "fixture_api", "fixture_playwright", "fixture_adaptive"]
 APPROVAL_TTL = timedelta(minutes=30)
 UNCERTAIN_AFTER = timedelta(minutes=3)
 
@@ -352,7 +352,7 @@ def approve(identifier: UUID, data: Authorization, request: Request, actor: Acto
 @router.post("/application-executions/{identifier}/cancel")
 def cancel(identifier: UUID, request: Request, actor: Actor, db: DB):
     row = owned_application(db, actor, identifier, lock=True)
-    if row.state not in {"needs_input", "prepared", "approved", "queued", "blocked"}:
+    if row.state not in {"needs_input", "prepared", "approved", "queued", "preparing", "blocked"}:
         raise HTTPException(409, "Only executions that have not started can be cancelled")
     transition(db, request, actor, row, "cancelled", finished_at=now())
     return {"state": "cancelled"}
@@ -380,6 +380,11 @@ def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor
 
 
 def validate_execution_method(db, actor, row):
+    if (
+        row.manifest["method"] == "fixture_adaptive"
+        and configuration(db, row.candidate_id, "adaptive-browser")["model_mode"] == "disabled"
+    ):
+        raise HTTPException(409, "Adaptive browser preparation is disabled")
     if not read_settings(db, actor).execution_enabled:
         raise HTTPException(409, "Workspace execution is paused")
     if not config.application_fixture_enabled or row.manifest["method"] not in ADAPTERS:

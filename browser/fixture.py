@@ -243,7 +243,10 @@ async def browser_apply(
 
 
 def register_review_routes():
+    from adaptive import router as adaptive_router
     from review import router
+
+    app.include_router(adaptive_router)
 
     app.include_router(router)
 

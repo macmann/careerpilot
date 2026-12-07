@@ -88,6 +88,7 @@ class ControlledPortal:
 ADAPTERS: dict[str, Adapter] = {
     "fixture_api": ControlledPortal("/v1/apply"),
     "fixture_playwright": ControlledPortal("/v1/browser-apply"),
+    "fixture_adaptive": ControlledPortal("/v1/apply"),
 }
 
 
@@ -103,3 +104,22 @@ def approved_uploads(db, actor, manifest):
             raise HTTPException(409, "The approved artifact changed")
         documents.append((kind, (item["filename"], data, row.mime_type)))
     return documents
+
+
+def prepare_adaptive(manifest, controls):
+    vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
+    layout = "multistep" if vacancy.startswith("multistep") else "contact"
+    with httpx.Client(timeout=40, follow_redirects=False, trust_env=False) as client:
+        response = client.post(
+            FIXTURE_ENDPOINT + "/v1/adaptive-prepare",
+            json={"layout": layout, **controls},
+            headers={"Authorization": f"Bearer {config.app_secret_key.get_secret_value()}"},
+        )
+        response.raise_for_status()
+        result = response.json()
+        expected_steps = 1 if layout == "contact" else 2
+        if result.get("steps") != expected_steps:
+            return {"state": "blocked", "steps": 0}
+        if result.get("state") != ("prepared" if layout == "contact" else "needs_input"):
+            return {"state": "blocked", "steps": 0}
+        return result

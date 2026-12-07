@@ -182,6 +182,7 @@ def test_fixture_approval_uses_exact_artifact_and_reconciles_without_resubmittin
     monkeypatch.setattr(config, "application_fixture_enabled", True)
     headers, job, package, original = ready_package(client, account, monkeypatch, FIXTURE)
     entry = prepare_application(client, headers, job, package, FIXTURE, method="fixture_playwright")
+    assert entry["manifest"]["destination"]["methods"] == ["fixture_api", "fixture_playwright"]
     assert entry["state"] == "needs_input"
     assert action(client, headers, entry, "approve").status_code == 409
     entry = action(client, headers, entry, "answer", {"answer": False}).json()
@@ -445,3 +446,187 @@ def test_real_celery_delivery_completes_after_http_returns(client, account, monk
             sleep(0.1)
         assert result["state"] == "submitted", result
         assert calls == [UUID(entry["id"])]
+
+
+@pytest.mark.skipif(
+    getenv("CAREERPILOT_ADAPTIVE_FIXTURE") is None,
+    reason="Requires the real adaptive fixture service",
+)
+@pytest.mark.parametrize("vacancy, expected", [("contact", "submitted"), ("multistep", "blocked")])
+def test_adaptive_browser_use_roundtrip(client, account, monkeypatch, vacancy, expected):
+    from time import monotonic, sleep
+
+    from pydantic import SecretStr
+
+    from app.application_worker import execute
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    monkeypatch.setattr(
+        config,
+        "app_secret_key",
+        SecretStr(getenv("CAREERPILOT_ADAPTIVE_SECRET", "careerpilot-controlled-test")),
+    )
+    monkeypatch.setattr(
+        "app.application_adapters.FIXTURE_ENDPOINT", getenv("CAREERPILOT_ADAPTIVE_FIXTURE")
+    )
+    use_queue = getenv("CAREERPILOT_ADAPTIVE_USE_QUEUE") == "1"
+    if not use_queue:
+        monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    destination = f"https://applications.careerpilot.test/jobs/{vacancy}"
+    headers, job, package, original = ready_package(client, account, monkeypatch, destination)
+    entry = prepare_application(
+        client, headers, job, package, destination, method="fixture_adaptive", answer=True
+    )
+    assert action(client, headers, entry, "submit").status_code == 409
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+    if not use_queue:
+        execute.run(entry["id"])
+    path = f"{ROOT}/application-executions/{entry['id']}"
+    result = client.get(path).json()
+    deadline = monotonic() + 55
+    while (
+        use_queue
+        and result["state"] in {"queued", "preparing", "submitting"}
+        and monotonic() < deadline
+    ):
+        sleep(0.25)
+        result = client.get(path).json()
+    assert result["state"] == expected, result
+    events = client.get(path + "/events").json()
+    if expected == "submitted":
+        assert result["receipt"]["artifacts"][0]["sha256"] == sha256(original).hexdigest()
+        assert any(
+            item["event"] == "preparing" and item["details"].get("steps") == 1 for item in events
+        )
+    else:
+        assert result["attempted_at"] is None
+        assert events[-1]["details"]["steps"] == 2
+
+
+def test_adaptive_model_rejects_request_without_ticket(client, monkeypatch):
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    response = client.post(
+        ROOT + "/internal/adaptive-model",
+        json={
+            "observation": "synthetic field labels",
+            "action_schema": "{}",
+        },
+    )
+    assert response.status_code == 403
+
+
+def test_adaptive_browser_budget_requires_pricing_before_spend(monkeypatch):
+    from app.adaptive_model import enforce_browser_budget
+    from app.candidate_jobs import BudgetError
+
+    settings = {
+        "adaptive-browser": {"max_workflow_usd": 0.01, "max_daily_usd": 0.02},
+        "ai-budgets": {"pricing": {}},
+    }
+    monkeypatch.setattr(
+        "app.adaptive_model.configuration", lambda _db, _owner, name: settings[name]
+    )
+    with pytest.raises(BudgetError, match="Configure pricing"):
+        enforce_browser_budget(
+            None,
+            uuid4(),
+            uuid4(),
+            {
+                "model": "unpriced",
+                "fallback": None,
+                "max_output_tokens": 64,
+            },
+            [],
+        )
+
+
+def test_adaptive_cancellation_prevents_submission(client, account, monkeypatch):
+    from app.application_worker import execute
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_adaptive", answer=True
+    )
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+
+    def cancel_during_browser(*_args):
+        assert action(client, headers, entry, "cancel").is_success
+        return {"state": "prepared", "steps": 1}
+
+    monkeypatch.setattr("app.application_worker.prepare_adaptive", cancel_during_browser)
+    execute.run(entry["id"])
+    row = client.get(f"{ROOT}/application-executions/{entry['id']}").json()
+    assert row["state"] == "cancelled"
+    assert row["attempted_at"] is None
+
+
+def test_configured_adaptive_model_reuses_vault_and_records_usage(client, account, monkeypatch):
+    from app.adaptive_model import model_access
+    from app.application_worker import owner_for
+    from app.models import ai_usage
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_adaptive", answer=True
+    )
+    identifier = UUID(entry["id"])
+    assert client.put(
+        ROOT + "/preferences/adaptive-browser",
+        headers=headers,
+        json={
+            "model_mode": "configured",
+            "max_steps": 1,
+        },
+    ).is_success
+    assert client.put(
+        ROOT + "/preferences/ai-routing",
+        headers=headers,
+        json={
+            "routes": {"browser": {"primary": "adaptive-fixture-model"}},
+        },
+    ).is_success
+    with engine.begin() as db:
+        db.execute(
+            applications.update().where(applications.c.id == identifier).values(state="preparing")
+        )
+        actor = owner_for(db, identifier)
+
+    def fake_provider(_url, key, path, _timeout, data):
+        assert key == "fixture-key"
+        assert path == "/chat/completions"
+        assert data["model"] == "adaptive-fixture-model"
+        return {
+            "choices": [{"message": {"content": '{"action":[]}'}}],
+            "usage": {"prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12},
+        }
+
+    monkeypatch.setattr("app.candidate_jobs.provider_request", fake_provider)
+    with model_access(actor, identifier) as controls:
+        ticket = {"Authorization": f"Bearer {controls['model_ticket']}"}
+        payload = {"observation": "Synthetic form fields", "action_schema": "{}"}
+        response = client.post(ROOT + "/internal/adaptive-model", headers=ticket, json=payload)
+        assert response.json() == {"action": []}, response.text
+        assert (
+            client.post(ROOT + "/internal/adaptive-model", headers=ticket, json=payload).status_code
+            == 429
+        )
+        controls["outcome"] = "prepared"
+    assert (
+        client.post(ROOT + "/internal/adaptive-model", headers=ticket, json=payload).status_code
+        == 403
+    )
+    with engine.connect() as db:
+        calls = db.execute(
+            sa.select(ai_usage).where(ai_usage.c.candidate_id == actor.candidate_id)
+        ).mappings()
+        assert any(
+            row.task == "browser"
+            and row.model == "adaptive-fixture-model"
+            and row.usage["total_tokens"] == 12
+            for row in calls
+        )

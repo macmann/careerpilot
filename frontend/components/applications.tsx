@@ -20,11 +20,13 @@ type Application = {
 const mode: Record<string, string> = {
   manual: "Manual application",
   fixture_api: "Controlled API test",
+  fixture_adaptive: "Controlled adaptive Browser Use test",
   fixture_playwright: "Controlled Chromium test",
 };
 const stateLabels: Record<string, string> = {
   needs_input: "Screening answer required",
   prepared: "Awaiting application approval",
+  preparing: "Preparing with Browser Use",
   queued: "Queued for submission",
   blocked: "Blocked before submission",
   approved: "Application authorized",
@@ -143,7 +145,7 @@ function ApplicationCard({ item }: { item: Application }) {
       <button className="button primary" disabled={action.isPending} onClick={() => authorize("submit")}>
         {automated ? "Submit to controlled portal" : "Start manual handoff"}
       </button>}
-    {["needs_input", "prepared", "approved", "queued", "blocked"].includes(item.state) &&
+    {["needs_input", "prepared", "approved", "queued", "preparing", "blocked"].includes(item.state) &&
       <button className="button" disabled={action.isPending}
         onClick={() => action.mutate({ path: `${path}/cancel` })}>Cancel application</button>}
     {item.state === "manual_handoff" && <p><a className="text-link" href={item.manifest.destination.url}

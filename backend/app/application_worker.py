@@ -8,7 +8,8 @@ from fastapi import HTTPException
 from kombu.exceptions import OperationalError
 from redis.exceptions import RedisError
 
-from app.application_adapters import ADAPTERS, approved_uploads, sent_files
+from app.adaptive_model import model_access
+from app.application_adapters import ADAPTERS, approved_uploads, prepare_adaptive, sent_files
 from app.application_api import (
     UNCERTAIN_AFTER,
     finish,
@@ -59,6 +60,28 @@ def outbox():
                 row,
                 "submission_uncertain",
                 detail={"reason": "The submission worker did not record an outcome"},
+            )
+        interrupted = (
+            db.execute(
+                sa.select(applications)
+                .where(
+                    applications.c.state == "preparing",
+                    applications.c.queued_at <= now() - UNCERTAIN_AFTER,
+                )
+                .limit(30)
+                .with_for_update(skip_locked=True)
+            )
+            .mappings()
+            .all()
+        )
+        for row in interrupted:
+            transition(
+                db,
+                request,
+                None,
+                row,
+                "blocked",
+                detail={"reason": "The adaptive worker stopped before submission"},
             )
         identifiers = db.scalars(
             sa.select(applications.c.id)
@@ -130,7 +153,30 @@ def execute(identifier):
             transition(db, request, actor, row, "blocked", detail={"reason": str(error.detail)})
             return
         method = manifest["method"]
-        transition(db, request, actor, row, "submitting", attempted_at=now())
+        if method == "fixture_adaptive":
+            transition(db, request, actor, row, "preparing", queued_at=now())
+        else:
+            transition(db, request, actor, row, "submitting", attempted_at=now())
+
+    if method == "fixture_adaptive":
+        if not complete_adaptive(request, actor, query, manifest, identifier):
+            return
+        with engine.begin() as db:
+            actor = owner_for(db, identifier)
+            row = db.execute(query.with_for_update()).mappings().one()
+            if row.state != "preparing":
+                return
+            try:
+                if not actor:
+                    raise HTTPException(409, "The candidate is inactive")
+                require_approval(row, row.manifest_key, state="preparing")
+                manifest = verify_current(db, actor, row)
+                validate_execution_method(db, actor, row)
+                uploads = approved_uploads(db, actor, manifest)
+            except HTTPException as error:
+                transition(db, request, actor, row, "blocked", detail={"reason": str(error.detail)})
+                return
+            transition(db, request, actor, row, "submitting", attempted_at=now())
 
     try:
         confirmation = ADAPTERS[method].submit(identifier, manifest, uploads)
@@ -155,3 +201,29 @@ def execute(identifier):
                     "artifacts": sent_files(manifest),
                 },
             )
+
+
+def complete_adaptive(request, actor, query, manifest, identifier):
+    try:
+        with model_access(actor, identifier) as controls:
+            result = prepare_adaptive(manifest, controls)
+            controls["outcome"] = result["state"]
+    except Exception:  # noqa: BLE001
+        result = {"state": "blocked", "steps": 0}
+    reason = {
+        "needs_input": "An unapproved required screening question needs candidate input",
+        "blocked": "The adaptive browser could not safely prepare the fixture",
+    }.get(result["state"])
+    with engine.begin() as db:
+        row = db.execute(query.with_for_update()).mappings().one()
+        if row.state != "preparing":
+            return False
+        transition(
+            db,
+            request,
+            actor,
+            row,
+            "blocked" if reason else "preparing",
+            detail={"steps": result["steps"], **({"reason": reason} if reason else {})},
+        )
+    return reason is None

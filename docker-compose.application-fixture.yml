@@ -3,6 +3,10 @@ services:
     networks: [default, application-fixture]
     environment:
       APPLICATION_FIXTURE_ENABLED: "true"
+  worker:
+    networks: [default, application-fixture]
+    environment:
+      APPLICATION_FIXTURE_ENABLED: "true"
   application-browser:
     build:
       context: .

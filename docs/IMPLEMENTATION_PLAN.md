@@ -39,3 +39,7 @@ The current delivery adds the application domain, manual handoff, controlled ada
 ## Phase 06.1 durable execution
 
 Phase 06.1 sits between the application execution foundation and Phase 07 orchestration. The first operational changes move controlled submissions into Celery with a PostgreSQL outbox and add safe reopening of controlled browser profiles. Adaptive execution, secure noVNC, and authorized third-party authentication remain separate completion items. See [Phase 06.1 implementation](PHASE_06_1_EXECUTION.md).
+
+## Phase 06.2 controlled Browser Use
+
+Phase 06.2 adds bounded adaptive form preparation to the existing durable workflow. Phase 06.3 covers noVNC and third-party login. See [Browser Use integration](PHASE_06_2_ADAPTIVE_EXECUTION.md).

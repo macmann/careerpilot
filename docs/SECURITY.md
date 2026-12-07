@@ -39,3 +39,7 @@ Document artifacts are candidate-private and SHA-256 verified before download an
 ## Application and browser boundaries
 
 Application plans and live review sessions are candidate-private. Submission claims are persisted before remote effects. Exact file uploads are validated and uncertain attempts retain duplicate protection. The browser worker uses fixed fixture routes on an internal network. Human control cannot initiate a mutating navigation. See [Live Browser transport](NOVNC_SECURITY.md).
+
+## Adaptive browser isolation
+
+The controlled Browser Use registry grants only field mapping and stop. A mapping requires the expected fixture URL, visible elements and a valid approved purpose. The agent gets fixture labels and purpose identifiers. Candidate answers, file contents and provider credentials remain outside its context. Configured inference uses a short-lived internal ticket and the existing candidate budget and usage ledger.
