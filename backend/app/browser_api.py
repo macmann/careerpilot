@@ -143,20 +143,62 @@ def start(data: BrowserStart, request: Request, actor: Actor, db: DB):
     return view_session(row)
 
 
+@router.post("/browser/sessions/{identifier}/restart")
+def restart(identifier: UUID, request: Request, actor: Actor, db: DB):
+    require_enabled()
+    rate_limit(f"browser-start:{actor.user_id}", 20, 3600)
+    row = lookup(db, actor, identifier, lock=True)
+    if view_session(row)["state"] not in {"stopped", "expired"}:
+        raise HTTPException(409, "Stop the review browser before restarting it")
+    application = owned_application(db, actor, row.application_id)
+    if application.state not in {"needs_input", "prepared", "approved"}:
+        raise HTTPException(409, "The application is no longer open for browser review")
+    if fingerprint(current_manifest(db, actor, application)) != application.manifest_key:
+        raise HTTPException(409, "The reviewed application inputs changed")
+    now_at = now()
+    db.execute(
+        browser_sessions.update()
+        .where(
+            browser_sessions.c.application_id == row.application_id,
+            browser_sessions.c.state.in_(LIVE),
+            browser_sessions.c.expires_at <= now_at,
+        )
+        .values(state="expired")
+    )
+    if db.scalar(
+        sa.select(
+            sa.exists().where(
+                browser_sessions.c.application_id == row.application_id,
+                browser_sessions.c.state.in_(LIVE),
+            )
+        )
+    ):
+        raise HTTPException(409, "Another review session is already active")
+    vacancy = urlsplit(application.manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
+    runtime("POST", f"/{identifier}/start", {"vacancy": vacancy})
+    db.execute(
+        browser_sessions.update()
+        .where(browser_sessions.c.id == identifier)
+        .values(
+            state="observing",
+            expires_at=now_at + LEASE,
+        )
+    )
+    audit(db, request.state.correlation, "browser.restarted", "browser_session", actor, identifier)
+    return view_session(lookup(db, actor, identifier))
+
+
 def ticket_key(token):
     return "application-browser-ticket:" + sha256(token.encode()).hexdigest()
 
 
-def ticket_value(actor, identifier):
-    return f"{actor.session_id}:{identifier}"
+def ticket_value(actor, row):
+    return f"{actor.session_id}:{row.id}:{row.expires_at.isoformat()}"
 
 
-def require_ticket(request, actor, identifier):
+def require_ticket(request, actor, row):
     supplied = request.headers.get("x-browser-ticket", "")
-    if (
-        len(supplied) != 43
-        or redis.get(ticket_key(supplied)) != ticket_value(actor, identifier).encode()
-    ):
+    if len(supplied) != 43 or redis.get(ticket_key(supplied)) != ticket_value(actor, row).encode():
         raise HTTPException(403, "Refresh the browser access ticket")
 
 
@@ -174,7 +216,7 @@ def access_ticket(identifier: UUID, actor: Actor, db: DB):
     assert_reviewable(db, actor, row)
     rate_limit(f"browser-ticket:{actor.user_id}", 120, 3600)
     token = token_urlsafe(32)
-    redis.set(ticket_key(token), ticket_value(actor, identifier), ex=60)
+    redis.set(ticket_key(token), ticket_value(actor, row), ex=60)
     return {"ticket": token, "expires_in": 60}
 
 
@@ -183,7 +225,7 @@ def frame(identifier: UUID, request: Request, actor: Actor, db: DB):
     require_enabled()
     row = lookup(db, actor, identifier)
     assert_reviewable(db, actor, row)
-    require_ticket(request, actor, identifier)
+    require_ticket(request, actor, row)
     rate_limit(f"browser-frame:{identifier}", 100, 60)
     result = runtime("GET", f"/{identifier}/frame")
     return Response(result.content, media_type="image/png")
@@ -194,7 +236,7 @@ def send_input(identifier: UUID, data: BrowserInput, request: Request, actor: Ac
     require_enabled()
     row = lookup(db, actor, identifier, lock=True)
     assert_reviewable(db, actor, row)
-    require_ticket(request, actor, identifier)
+    require_ticket(request, actor, row)
     if row.state != "takeover":
         raise HTTPException(409, "Take control before sending browser input")
     runtime("POST", f"/{identifier}/input", data.model_dump(exclude_none=True))
@@ -211,6 +253,8 @@ def control(
 ):
     require_enabled()
     row = lookup(db, actor, identifier, lock=True)
+    if row.state == "deleted":
+        raise HTTPException(409, "The browser profile was cleared")
     if command != "stop":
         assert_reviewable(db, actor, row)
     if command == "resume":

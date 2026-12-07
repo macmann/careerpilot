@@ -7,10 +7,11 @@ from uuid import UUID
 import httpx
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy.dialects.postgresql import insert
 
-from app.application_adapters import ADAPTERS, approved_uploads, sent_files
+from app.application_adapters import ADAPTERS, sent_files
 from app.application_models import application_events, applications, browser_sessions
 from app.application_rules import (
     PROVIDERS,
@@ -26,6 +27,7 @@ from app.document_api import handoff
 from app.document_store import owned_row
 from app.job_models import vacancies
 from app.job_store import event, record
+from app.resources import read_settings
 from app.security import DB, Actor, rate_limit
 
 router = APIRouter()
@@ -120,10 +122,14 @@ def verify_current(db, actor, row):
     return current
 
 
-def require_approval(row, supplied):
-    if row.state != "approved" or not row.approval:
+def require_approval(row, supplied, *, state="approved"):
+    if row.state != state or not row.approval:
         raise HTTPException(409, "Authorize the application manifest before starting submission")
-    if row.approval["expires_at"] <= now().isoformat() or supplied != row.manifest_key:
+    if (
+        row.approval["expires_at"] <= now().isoformat()
+        or row.approval["manifest_key"] != row.manifest_key
+        or supplied != row.manifest_key
+    ):
         raise HTTPException(409, "Application approval expired or the reviewed manifest changed")
 
 
@@ -346,7 +352,7 @@ def approve(identifier: UUID, data: Authorization, request: Request, actor: Acto
 @router.post("/application-executions/{identifier}/cancel")
 def cancel(identifier: UUID, request: Request, actor: Actor, db: DB):
     row = owned_application(db, actor, identifier, lock=True)
-    if row.state not in {"needs_input", "prepared", "approved"}:
+    if row.state not in {"needs_input", "prepared", "approved", "queued", "blocked"}:
         raise HTTPException(409, "Only executions that have not started can be cancelled")
     transition(db, request, actor, row, "cancelled", finished_at=now())
     return {"state": "cancelled"}
@@ -357,42 +363,37 @@ def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor
     rate_limit(f"application-submit:{actor.user_id}", 20, 3600)
     with engine.begin() as db:
         row = owned_application(db, actor, identifier, lock=True)
+        if row.state == "queued" and row.manifest_key == data.manifest_key:
+            return JSONResponse({"state": "queued", "id": str(identifier)}, status_code=202)
         require_approval(row, data.manifest_key)
         manifest = verify_current(db, actor, row)
         method = manifest["method"]
         if method == "manual":
             transition(db, request, actor, row, "manual_handoff", attempted_at=now())
             return {"state": "manual_handoff", "destination": manifest["destination"]["url"]}
-        adapter = ADAPTERS.get(method)
-        if not config.application_fixture_enabled or not adapter:
-            raise HTTPException(409, "The selected execution method is unavailable")
-        if db.scalar(
-            sa.select(
-                sa.exists().where(
-                    browser_sessions.c.application_id == row.id,
-                    browser_sessions.c.state.in_(("observing", "paused", "takeover")),
-                    browser_sessions.c.expires_at > now(),
-                )
+        validate_execution_method(db, actor, row)
+        transition(db, request, actor, row, "queued", queued_at=now())
+    from app.application_worker import publish
+
+    publish(identifier)
+    return JSONResponse({"state": "queued", "id": str(identifier)}, status_code=202)
+
+
+def validate_execution_method(db, actor, row):
+    if not read_settings(db, actor).execution_enabled:
+        raise HTTPException(409, "Workspace execution is paused")
+    if not config.application_fixture_enabled or row.manifest["method"] not in ADAPTERS:
+        raise HTTPException(409, "The selected execution method is unavailable")
+    if db.scalar(
+        sa.select(
+            sa.exists().where(
+                browser_sessions.c.application_id == row.id,
+                browser_sessions.c.state.in_(("observing", "paused", "takeover")),
+                browser_sessions.c.expires_at > now(),
             )
-        ):
-            raise HTTPException(409, "Stop the review browser before controlled submission")
-        uploads = approved_uploads(db, actor, manifest)
-        transition(db, request, actor, row, "submitting", attempted_at=now())
-    try:
-        confirmation = adapter.submit(identifier, manifest, uploads)
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        with engine.begin() as db:
-            row = owned_application(db, actor, identifier, lock=True)
-            if row.state == "submitting":
-                transition(db, request, actor, row, "submission_uncertain")
-        return {"state": "submission_uncertain"}
-    with engine.begin() as db:
-        row = owned_application(db, actor, identifier, lock=True)
-        if row.state != "submitting":
-            raise HTTPException(409, "Review the current state before reconciling the receipt")
-        receipt = {"source": method, "reference": confirmation, "artifacts": sent_files(manifest)}
-        finish(db, request, actor, row, receipt)
-    return {"state": "submitted", "receipt": receipt}
+        )
+    ):
+        raise HTTPException(409, "Stop the review browser before controlled submission")
 
 
 @router.post("/application-executions/{identifier}/reconcile")

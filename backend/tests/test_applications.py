@@ -4,7 +4,7 @@
 from datetime import timedelta
 from hashlib import sha256
 from os import getenv
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -206,7 +206,15 @@ def test_fixture_approval_uses_exact_artifact_and_reconciles_without_resubmittin
             return confirmation
 
     monkeypatch.setitem(ADAPTERS, "fixture_playwright", LostResponse())
-    assert action(client, headers, revised, "submit").json()["state"] == "submission_uncertain"
+    from app.application_worker import execute
+
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    assert action(client, headers, revised, "submit").status_code == 202
+    assert action(client, headers, revised, "submit").status_code == 202
+    assert not submitted
+    execute.run(revised["id"])
+    execute.run(revised["id"])
+    assert len(submitted) == 1
     assert action(client, headers, revised, "submit").status_code == 409
     assert action(client, headers, revised, "resolve", {"submitted": False}).status_code == 409
     result = action(client, headers, revised, "reconcile").json()
@@ -286,6 +294,9 @@ def test_browser_tickets_are_owner_and_session_bound(client, account, monkeypatc
     assert action(client, headers, entry, "approve").is_success
     assert action(client, headers, entry, "submit").status_code == 409
     assert client.post(path + "/stop", headers=headers).is_success
+    assert client.post(path + "/restart", headers=headers).is_success
+    assert client.get(path + "/frame", headers=ticket_header).status_code == 403
+    assert client.post(path + "/stop", headers=headers).is_success
     assert client.delete(path + "/profile", headers=headers).is_success
     assert client.get(path + "/frame", headers=ticket_header).status_code == 409
     login(client, account()[0])
@@ -318,11 +329,119 @@ def test_real_private_portal_roundtrip(client, account, monkeypatch, method):
         assert client.post(session + "/pause", headers=headers).is_success
         assert client.post(session + "/resume", headers=headers).is_success
         assert client.post(session + "/stop", headers=headers).is_success
+        assert client.post(session + "/restart", headers=headers).is_success
+        assert (
+            client.get(session + "/frame", headers={"x-browser-ticket": ticket}).status_code == 403
+        )
+        assert client.post(session + "/stop", headers=headers).is_success
         assert client.delete(session + "/profile", headers=headers).is_success
     assert action(client, headers, entry, "approve").is_success
-    result = action(client, headers, entry, "submit")
+    from app.application_worker import execute
+
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    queued = action(client, headers, entry, "submit")
+    assert queued.status_code == 202, queued.text
+    execute.run(entry["id"])
+    result = client.get(f"{ROOT}/application-executions/{entry['id']}")
     assert result.is_success, result.text
     assert result.json()["state"] == "submitted", result.text
     assert result.json()["receipt"]["source"] == method
     assert result.json()["receipt"]["artifacts"][0]["sha256"] == sha256(original).hexdigest()
     assert action(client, headers, entry, "submit").status_code == 409
+
+
+def test_queue_recovery_rechecks_approval_and_never_republishes_uncertain(
+    client, account, monkeypatch
+):
+    from app.application_worker import execute, outbox
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_api", answer=True
+    )
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+    published = []
+    monkeypatch.setattr("app.application_worker.publish", published.append)
+    outbox()
+    assert str(entry["id"]) in list(map(str, published))
+    identifier = UUID(entry["id"])
+    with engine.begin() as db:
+        approval = db.scalar(
+            sa.select(applications.c.approval).where(applications.c.id == identifier)
+        )
+        approval["expires_at"] = (now() - timedelta(seconds=1)).isoformat()
+        db.execute(
+            applications.update().where(applications.c.id == identifier).values(approval=approval)
+        )
+    execute.run(entry["id"])
+    path = f"{ROOT}/application-executions/{identifier}"
+    assert client.get(path).json()["state"] == "blocked"
+    assert client.get(path).json()["attempted_at"] is None
+    with engine.begin() as db:
+        db.execute(
+            applications.update()
+            .where(applications.c.id == identifier)
+            .values(
+                state="submitting",
+                attempted_at=now() - timedelta(minutes=5),
+            )
+        )
+    published.clear()
+    outbox()
+    assert identifier not in published
+    execute.run(entry["id"])
+    assert client.get(path).json()["state"] == "submission_uncertain"
+
+
+def test_real_celery_delivery_completes_after_http_returns(client, account, monkeypatch):
+    from threading import Event
+    from time import monotonic, sleep
+
+    from celery.contrib.testing.worker import start_worker
+
+    from app.application_worker import execute
+    from app.operations import app
+
+    monkeypatch.setattr(config, "application_fixture_enabled", True)
+    headers, job, package, _ = ready_package(client, account, monkeypatch, FIXTURE)
+    entry = prepare_application(
+        client, headers, job, package, FIXTURE, method="fixture_api", answer=True
+    )
+    assert action(client, headers, entry, "approve").is_success
+    allow_receipt = Event()
+    calls = []
+
+    class WaitingPortal:
+        def submit(self, run_id, manifest, documents):
+            calls.append(run_id)
+            if not allow_receipt.wait(8):
+                raise AssertionError("The HTTP request did not return independently of the worker")
+            return str(uuid4())
+
+    monkeypatch.setitem(ADAPTERS, "fixture_api", WaitingPortal())
+    test_queue = f"application-test-{uuid4()}"
+    send = execute.apply_async
+
+    def send_to_test_queue(*args, **kwargs):
+        return send(*args, **{**kwargs, "queue": test_queue})
+
+    monkeypatch.setattr(execute, "apply_async", send_to_test_queue)
+    with start_worker(app, queues=[test_queue], perform_ping_check=False, shutdown_timeout=15):
+        try:
+            queued = action(client, headers, entry, "submit")
+            assert queued.status_code == 202, queued.text
+            assert queued.json()["state"] == "queued"
+        finally:
+            allow_receipt.set()
+        deadline = monotonic() + 8
+        path = f"{ROOT}/application-executions/{entry['id']}"
+        while monotonic() < deadline:
+            result = client.get(path).json()
+            if result["state"] == "submitted":
+                break
+            sleep(0.1)
+        assert result["state"] == "submitted", result
+        assert calls == [UUID(entry["id"])]

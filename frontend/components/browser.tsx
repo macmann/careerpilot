@@ -145,8 +145,11 @@ export function LiveBrowserPage() {
             ["pause", "Pause"], ["takeover", "Take control"], ["resume", "Return to observation"], ["stop", "Stop browser"],
           ] as const).map(([command, label]) => <button className="button" key={command}
             disabled={action.isPending} onClick={() => action.mutate({ suffix: `/${chosen.id}/${command}` })}>{label}</button>)
-            : <button className="button" disabled={action.isPending || chosen.state === "deleted"}
-              onClick={() => action.mutate({ suffix: `/${chosen.id}/profile`, method: "DELETE" })}>Clear browser profile</button>}
+            : <>
+              <button className="button" disabled={action.isPending || chosen.state === "deleted"}
+                onClick={() => action.mutate({ suffix: `/${chosen.id}/restart` })}>Reopen saved browser</button>
+              <button className="button" disabled={action.isPending || chosen.state === "deleted"}
+              onClick={() => action.mutate({ suffix: `/${chosen.id}/profile`, method: "DELETE" })}>Clear browser profile</button></>}
           <Link className="text-link" href="/applications">Back to applications</Link>
         </div>
         {active(chosen.state) && <SessionFrame key={chosen.id} session={chosen} />}

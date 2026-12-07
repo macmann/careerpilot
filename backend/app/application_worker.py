@@ -1,0 +1,157 @@
+"""Durable application dispatch. Redelivery never repeats an irreversible attempt."""
+
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import sqlalchemy as sa
+from fastapi import HTTPException
+from kombu.exceptions import OperationalError
+from redis.exceptions import RedisError
+
+from app.application_adapters import ADAPTERS, approved_uploads, sent_files
+from app.application_api import (
+    UNCERTAIN_AFTER,
+    finish,
+    require_approval,
+    transition,
+    validate_execution_method,
+    verify_current,
+)
+from app.application_models import applications
+from app.db import engine, now, redis
+from app.models import memberships, profiles, users, workspaces
+from app.operations import app
+
+
+def publish(identifier):
+    try:
+        # Keep the durable outbox from flooding the broker while a worker is busy.
+        if not redis.set(f"careerpilot:application-dispatch:{identifier}", "1", nx=True, ex=45):
+            return False
+        execute.apply_async(args=[str(identifier)], queue="application_execution", retry=False)
+    except (OperationalError, RedisError, OSError):
+        # The scheduler will find the committed queued row.
+        return False
+    return True
+
+
+def outbox():
+    request = SimpleNamespace(state=SimpleNamespace(correlation=uuid4()))
+    with engine.begin() as db:
+        stalled = (
+            db.execute(
+                sa.select(applications)
+                .where(
+                    applications.c.state == "submitting",
+                    applications.c.attempted_at <= now() - UNCERTAIN_AFTER,
+                )
+                .limit(30)
+                .with_for_update(skip_locked=True)
+            )
+            .mappings()
+            .all()
+        )
+        for row in stalled:
+            transition(
+                db,
+                request,
+                None,
+                row,
+                "submission_uncertain",
+                detail={"reason": "The submission worker did not record an outcome"},
+            )
+        identifiers = db.scalars(
+            sa.select(applications.c.id)
+            .where(
+                applications.c.state == "queued",
+            )
+            .order_by(applications.c.queued_at, applications.c.id)
+            .limit(30)
+        ).all()
+    for identifier in identifiers:
+        publish(identifier)
+
+
+def owner_for(db, identifier):
+    return (
+        db.execute(
+            sa.select(
+                profiles.c.workspace_id,
+                profiles.c.owner_user_id.label("user_id"),
+                profiles.c.id.label("candidate_id"),
+            )
+            .join(applications, applications.c.candidate_id == profiles.c.id)
+            .join(users, users.c.id == profiles.c.owner_user_id)
+            .join(workspaces, workspaces.c.id == profiles.c.workspace_id)
+            .join(
+                memberships,
+                sa.and_(
+                    memberships.c.workspace_id == profiles.c.workspace_id,
+                    memberships.c.user_id == profiles.c.owner_user_id,
+                ),
+            )
+            .where(
+                applications.c.id == identifier,
+                profiles.c.status == "active",
+                users.c.status == "active",
+                users.c.must_change_password.is_(False),
+                workspaces.c.status == "active",
+            )
+            .with_for_update(of=profiles)
+        )
+        .mappings()
+        .one_or_none()
+    )
+
+
+@app.task(name="careerpilot.application_execute", time_limit=90, soft_time_limit=75)
+def execute(identifier):
+    identifier = UUID(identifier)
+    request = SimpleNamespace(state=SimpleNamespace(correlation=uuid4()))
+    query = sa.select(applications).where(applications.c.id == identifier)
+    with engine.begin() as db:
+        actor = owner_for(db, identifier)
+        row = db.execute(query.with_for_update()).mappings().one_or_none()
+        if not row or row.state != "queued":
+            return
+        if not actor:
+            transition(
+                db, request, None, row, "blocked", detail={"reason": "The candidate is inactive"}
+            )
+            return
+        try:
+            require_approval(row, row.manifest_key, state="queued")
+            if row.approval["user_id"] != str(actor.user_id):
+                raise HTTPException(409, "The candidate owner changed after approval")
+            manifest = verify_current(db, actor, row)
+            validate_execution_method(db, actor, row)
+            uploads = approved_uploads(db, actor, manifest)
+        except HTTPException as error:
+            transition(db, request, actor, row, "blocked", detail={"reason": str(error.detail)})
+            return
+        method = manifest["method"]
+        transition(db, request, actor, row, "submitting", attempted_at=now())
+
+    try:
+        confirmation = ADAPTERS[method].submit(identifier, manifest, uploads)
+    except Exception:  # noqa: BLE001
+        with engine.begin() as db:
+            row = db.execute(query.with_for_update()).mappings().one()
+            if row.state == "submitting":
+                transition(db, request, actor, row, "submission_uncertain")
+        return
+    with engine.begin() as db:
+        owner_for(db, identifier)
+        row = db.execute(query.with_for_update()).mappings().one()
+        if row.state == "submitting":
+            finish(
+                db,
+                request,
+                actor,
+                row,
+                {
+                    "source": method,
+                    "reference": confirmation,
+                    "artifacts": sent_files(manifest),
+                },
+            )

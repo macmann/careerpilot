@@ -25,6 +25,8 @@ const mode: Record<string, string> = {
 const stateLabels: Record<string, string> = {
   needs_input: "Screening answer required",
   prepared: "Awaiting application approval",
+  queued: "Queued for submission",
+  blocked: "Blocked before submission",
   approved: "Application authorized",
   manual_handoff: "Candidate action required",
   submission_uncertain: "Submission needs verification",
@@ -91,7 +93,7 @@ function ApplicationCard({ item }: { item: Application }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const history = useQuery({
     queryKey: ["applications", "events", item.id],
-    queryFn: () => api<{ id: string; event: string; created_at: string }[]>(`/application-executions/${item.id}/events`),
+    queryFn: () => api<{ id: string; event: string; created_at: string; details?: { reason?: string } }[]>(`/application-executions/${item.id}/events`),
     enabled: historyOpen,
   });
   const path = `/application-executions/${item.id}`;
@@ -141,7 +143,7 @@ function ApplicationCard({ item }: { item: Application }) {
       <button className="button primary" disabled={action.isPending} onClick={() => authorize("submit")}>
         {automated ? "Submit to controlled portal" : "Start manual handoff"}
       </button>}
-    {["needs_input", "prepared", "approved"].includes(item.state) &&
+    {["needs_input", "prepared", "approved", "queued", "blocked"].includes(item.state) &&
       <button className="button" disabled={action.isPending}
         onClick={() => action.mutate({ path: `${path}/cancel` })}>Cancel application</button>}
     {item.state === "manual_handoff" && <p><a className="text-link" href={item.manifest.destination.url}
@@ -167,6 +169,7 @@ function ApplicationCard({ item }: { item: Application }) {
       {history.error && <p role="alert">{errorText(history.error)}</p>}
       <ul>{history.data?.map(entry => <li key={entry.id}>
         {displayState(entry.event)} · {new Date(entry.created_at).toLocaleString()}
+        {entry.details?.reason && <p>{entry.details.reason}</p>}
       </li>)}</ul>
     </details>
     {item.receipt && <p>Confirmation source {item.receipt.source.replaceAll("_", " ")}{item.receipt.reference && ` · ${item.receipt.reference}`}</p>}
@@ -183,7 +186,7 @@ export function ApplicationsPage() {
     refetchInterval: 5000,
   });
   const entries = query.data?.filter(item => !actionOnly ||
-    ["needs_input", "prepared", "approved", "manual_handoff", "submission_uncertain"].includes(item.state));
+    ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain"].includes(item.state));
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Applications</h1>
       <p>Approve application plans from ready document packages and track submissions.</p></div></div>

@@ -115,3 +115,7 @@ The load fixture prepared 100 qualified vacancies in five batches of 20 using si
 Implemented candidate-scoped plans, destination classification, exact manifest approval, manual external handoff, fixture API and Playwright submission, confirmed and uncertain outcomes, and private controlled browser review and takeover. Production adapters, adaptive Browser Use, live ATS login, noVNC, and durable asynchronous application queuing remain open. No live external application submissions are used in verification.
 
 Verification in Cloud passed 69 backend regression tests, nine Chromium UI tests and both fixture-backed CareerPilot round trips. The browser image completed the 100-submission fixture workload in headless mode and a separate headed Xvfb smoke test. Both application migrations preserved a seeded Phase 05 workspace on upgrade. See [Fixture benchmarks](APPLICATION_EXECUTION_BENCHMARKS.md).
+
+## Phase 06.1 progress
+
+Implemented asynchronous controlled submission and same-profile fixture browser reopening. Adaptive Browser Use, secure noVNC, third-party authentication, and live ATS routes remain open. See [Phase 06.1 implementation](PHASE_06_1_EXECUTION.md).

@@ -17,6 +17,7 @@ applications = candidate_table(
     sa.Column("manifest", JSONB, nullable=False),
     sa.Column("approval", JSONB),
     sa.Column("receipt", JSONB),
+    timestamp("queued_at", False),
     timestamp("attempted_at", False),
     timestamp("finished_at", False),
 )
