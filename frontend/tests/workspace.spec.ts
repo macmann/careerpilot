@@ -104,3 +104,34 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await expect(page).toHaveURL(/\/login$/);
   expect((await page.request.get("/api/v1/auth/me")).status()).toBe(401);
 });
+
+test("persists Phase 02 onboarding and edits verified candidate facts", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Candidate Profile", exact: true }).click();
+  await page.getByRole("button", { name: "Open onboarding" }).click();
+  await page.getByLabel("Go to step").selectOption("4");
+  await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
+  await page.getByRole("button", { name: "Add fact" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("German");
+  await page.getByRole("combobox", { name: "Level", exact: true }).selectOption("A1");
+  await page.getByRole("button", { name: "Add verified fact" }).click();
+  await expect(page.getByText("German · Verified")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Open onboarding" }).click();
+  await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
+  await expect(page.getByText("German · Verified")).toBeVisible();
+  await page.getByLabel("Go to step").selectOption("6");
+  await page.getByLabel("Minimum", { exact: true }).fill("75");
+  const threshold = page.getByRole("region").filter({ has: page.getByRole("heading", {
+    name: "Professional JD Matching · Minimum score",
+  }) });
+  // Scope the save to the threshold editor rather than the independent policy forms.
+  await threshold.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(threshold.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

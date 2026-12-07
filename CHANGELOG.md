@@ -7,3 +7,9 @@
 - Added candidate profiles, typed settings, encrypted credentials, private PDFs and audit records.
 - Added database-backed diagnostic history, Celery worker, durable scheduling and health endpoints.
 - Added Alembic schema, locked dependencies, Compose deployment, automated tests and Coolify documentation.
+
+## Phase 02
+
+- Added candidate onboarding, verified knowledge and a private, versioned PDF and DOCX master CV workflow.
+- Added independent candidate policies, AI provider settings, model routing, prompt assembly, usage and budgets.
+- Added a candidate schema migration and ensured Alembic releases its advisory lock before returning pooled connections.

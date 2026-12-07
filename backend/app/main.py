@@ -8,9 +8,13 @@ from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 from starlette.exceptions import HTTPException as StarletteError
 
+from app.ai_provider import router as ai_provider_router
 from app.auth import router as auth
+from app.candidate import router as candidate_router
+from app.candidate_jobs import router as candidate_jobs_router
 from app.db import config
 from app.logging_config import service_logger
+from app.master_cv import router as master_cv_router
 from app.resources import router as resources
 from app.security import bootstrap
 
@@ -102,7 +106,7 @@ class LimitBody:
         total = 0
         limit = (
             config.max_upload_size_mb * 1024**2 + 65536
-            if scope.get("path") == "/api/v1/files"
+            if scope.get("path") in {"/api/v1/files", "/api/v1/profile/cv"}
             else 65536
         )
 
@@ -120,3 +124,7 @@ class LimitBody:
 app.add_middleware(LimitBody)
 app.include_router(auth, prefix="/api/v1")
 app.include_router(resources, prefix="/api/v1")
+app.include_router(candidate_router, prefix="/api/v1")
+app.include_router(candidate_jobs_router, prefix="/api/v1")
+app.include_router(ai_provider_router, prefix="/api/v1")
+app.include_router(master_cv_router, prefix="/api/v1")

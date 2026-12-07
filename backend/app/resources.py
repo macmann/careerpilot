@@ -160,7 +160,9 @@ def list_credentials(
         for row in listing(
             db,
             credentials,
-            owned(credentials, actor, "owner_user_id"),
+            sa.and_(
+                owned(credentials, actor, "owner_user_id"), credentials.c.provider != "candidate-ai"
+            ),
             limit,
             offset,
             ("encrypted_payload",),
@@ -256,6 +258,8 @@ def download(file_id: UUID, actor: Actor, db: DB):
 def delete_file(file_id: UUID, request: Request, actor: Actor):
     with engine.begin() as db:
         row = file_record(db, actor, file_id, lock=True)
+        if row.category == "master_cv":
+            raise HTTPException(409, "Manage master CVs from Candidate Profile")
         db.execute(files.delete().where(files.c.id == file_id))
         audit(db, request.state.correlation, "file.deleted", "file", actor, file_id)
     storage.remove(row.storage_key)

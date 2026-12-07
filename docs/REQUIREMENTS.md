@@ -1668,3 +1668,9 @@ Do not claim production readiness if mandatory acceptance criteria remain unveri
 Deliver a coherent, working application foundation suitable for incremental deployment and further development.
 
 The final goal of Phase 01 is a secure, functional, responsive CareerPilot AI web application that can be deployed on Coolify and extended through subsequent Codex implementation phases.
+
+## Phase 02 baseline
+
+The Phase 02 implementation brief extends the baseline with persistent onboarding, verified candidate facts, private versioned PDF and DOCX master CVs, and independently versioned candidate policies. Candidates can enter information manually or review source-backed AI suggestions. Candidate confirmation is required before facts are verified or an AI proposal changes preferences.
+
+Professional score thresholds and weights, language eligibility, work authorization, document policies, automation, and job sources are configured independently. AI providers are configured in the application, with encrypted credentials, model routing, usage accounting and budget limits. Discovery, live JD assessment, document generation, recruitment integrations and browser submission are later phases.

@@ -49,3 +49,9 @@ Keep these values out of Git and retain encrypted backups of the encryption key.
 The intended initial size is 4 vCPU and 8 GB RAM with a single worker, one Beat instance, and a small PostgreSQL connection pool. A planning estimate is 1–3 GB steady-state app and service memory combined, with additional headroom for Coolify and image builds. This is an estimate, and target host load and data growth will determine actual usage.
 
 See [implementation status](IMPLEMENTATION_STATUS.md) for local evidence. Coolify network attachment, domain setup, TLS interception rules, backup restoration and the actual Contabo resource budget require target-host verification.
+
+## Phase 02 rollout
+
+The existing Compose migration job applies `0002_candidate` before the backend and worker become ready. Back up PostgreSQL and the private file volume together. No new environment variables, ports or services are required. The backend image adds pypdf and the existing file volume can hold DOCX and PDF originals. PostgreSQL stores extracted text, fact history, configuration and usage. Document extraction can increase worker memory transiently, and provider calls occupy a worker slot until completion. Begin with the existing concurrency of one.
+
+On the target host, check the migration job, readiness, worker and scheduler, and a private download. In Integrations, add the provider key, test connectivity, select a model, and verify a consented test CV using a disposable account. The host needs outbound HTTPS access to the configured provider and valid CA trust. AI charges are managed by the provider and estimated in CareerPilot from configured pricing and reported usage.

@@ -127,7 +127,7 @@ class RunView(RunReceipt):
     started_at: datetime | None
     completed_at: datetime | None
     error_summary: str | None
-    result: dict[str, bool] | None
+    result: dict | None
     correlation_id: UUID
 
 

@@ -6,13 +6,14 @@ import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type Identity } from "@/lib/api";
 import { navigation } from "@/lib/navigation";
+import { CandidateProfile, CandidateReadiness, CandidateSettings, ProviderSettings } from "./candidate";
 import { useIdentity } from "./shell";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
 type Settings = { timezone: string; locale: string; execution_enabled: boolean; notifications_enabled: boolean; diagnostic_interval_minutes: number };
 type Schedule = { enabled: boolean; timezone: string; interval_minutes: number;
   next_execution_at: string | null; last_execution_at: string | null };
-type Run = { id: string; status: string; trigger_type: string; created_at: string; error_summary: string | null; result: Health | null };
+type Run = { id: string; run_type: string; status: string; trigger_type: string; created_at: string; error_summary: string | null; result: Health | null };
 type Audit = { id: string; event_type: string; created_at: string };
 type Document = { id: string; original_filename: string; size: number; created_at: string };
 type Credential = { id: string; provider: string; masked: string };
@@ -102,11 +103,11 @@ function ExecutionList({ rows }: { rows: Run[] }) {
   if (!rows.length) return <div className="empty"><Clock3 size={24} /><strong>No executions yet</strong>
     <p>Diagnostic runs will appear here after they are queued.</p></div>;
   return <ul className="record-list">{rows.map((run) => <li key={run.id}><details>
-    <summary className="record-summary"><div><strong>System diagnostic</strong>
+    <summary className="record-summary"><div><strong>{run.run_type === "diagnostic" ? "System diagnostic" : run.run_type.replaceAll("-", " ")}</strong>
       <small>{run.trigger_type === "scheduled" ? "Scheduled" : "Manual"} · {date(run.created_at)}</small></div>
       <Badge value={run.status} /></summary>
     {run.error_summary && <p className="notice error">{run.error_summary}</p>}
-    {run.result && <ComponentList values={run.result} />}
+    {run.run_type === "diagnostic" && run.result && <ComponentList values={run.result} />}
     <small className="muted">Execution {run.id}</small>
   </details></li>)}</ul>;
 }
@@ -136,14 +137,15 @@ export function Dashboard() {
   const health = useApi<Health>(identity.role === "admin" ? "/admin/system" : "/status", 10000);
   const runs = useApi<Run[]>("/executions?limit=5", 4000);
   const admin = identity.role === "admin";
+  const readiness = useApi<{ completeness: number; ready_for_assessment: boolean }>("/profile/completeness");
   const loaded = profile.isSuccess && settings.isSuccess;
   const tiles = [
-    { title: "Candidate profile", value: profile.isPending ? "Loading" : profile.isError ? "Unavailable" : profile.data ? "Complete" : "Setup needed",
+    { title: "Candidate profile", value: readiness.isPending ? "Loading" : readiness.isError ? "Unavailable" : `${readiness.data?.completeness ?? 0}% complete`,
       detail: profile.data?.display_name || "Your candidate information", icon: UserRound, href: "/profile" },
     { title: "Execution", value: settings.isPending ? "Loading" : settings.isError ? "Unavailable" : settings.data?.execution_enabled ? "Enabled" : "Paused",
       detail: "Diagnostic execution preference", icon: Activity, href: "/settings" },
     { title: "Background worker", value: health.isPending ? "Loading" : health.data?.worker ? "Online" : "Unavailable",
-      detail: "Processes queued diagnostics", icon: Server, href: admin ? "/administration" : "/executions" },
+      detail: "Processes diagnostics and candidate tasks", icon: Server, href: admin ? "/administration" : "/executions" },
   ];
   return <>
     <Heading title="Dashboard" description="Monitor your workspace setup and system activity." action={admin && <RunAction />} />
@@ -151,6 +153,7 @@ export function Dashboard() {
       <Link className="panel metric" key={title} href={href}><div><span className="tile-icon"><Icon size={20} /></span><ArrowRight size={16} /></div>
         <h2>{title}</h2><strong>{value}</strong><p>{detail}</p></Link>)}</div>
     <div className="dashboard-grid">
+      <CandidateReadiness />
       <Panel title="Workspace onboarding" description="Set up your profile and review your preferences.">
         {!loaded && <><ErrorMessage error={profile.error ?? settings.error} />
           {(profile.isPending || settings.isPending) && <Loading />}</>}
@@ -203,12 +206,11 @@ export function PasswordChange({ onChange }: { onChange?: (identity: Identity) =
   </form>;
 }
 
-function ProfilePage() {
+function LegacyProfile() {
   const profile = useApi<Profile | null>("/profile");
   const settings = useApi<Settings>("/settings");
   const action = useAction<Profile>("/profile", "PUT", ["/profile", "/audit-events"]);
-  return <><Heading title="Candidate Profile" description="Manage the basic information associated with your applications." />
-    <Panel title="Personal information"><ErrorMessage error={profile.error ?? settings.error} />
+  return <><Panel title="Workspace profile"><ErrorMessage error={profile.error ?? settings.error} />
       {(profile.isPending || settings.isPending) && <Loading />}
       {profile.isSuccess && settings.isSuccess && <form className="form" onSubmit={(event) => action.mutate(formValues(event))}>
         <div className="field-grid">
@@ -222,8 +224,6 @@ function ProfilePage() {
         <ActionStatus action={action} /><button className="button primary" disabled={action.isPending}>Save profile</button>
       </form>}
     </Panel>
-    <Panel title="Planned profile sections"><p className="muted">Master CV, work experience, education, certifications, skills,
-      language proficiency, work authorization, salary expectations, and job preferences.</p></Panel>
   </>;
 }
 
@@ -311,7 +311,8 @@ function CredentialEditor({ provider }: { provider: string }) {
 function IntegrationsPage() {
   const credentials = useApi<Credential[]>("/credentials");
   const [provider, setProvider] = useState("openai-compatible");
-  return <><Heading title="Integrations" description="Store encrypted credentials for future provider connections." />
+  return <><Heading title="Integrations" description="Configure AI connectivity and manage integration credentials." />
+    <ProviderSettings />
     <Panel title="Credential vault"><label className="select-label">Provider<select value={provider} onChange={(event) => setProvider(event.target.value)}>
       <option value="openai-compatible">OpenAI-compatible</option><option value="gmail">Gmail</option>
       <option value="microsoft-graph">Microsoft Graph</option><option value="telegram">Telegram</option>
@@ -329,9 +330,9 @@ function ExecutionsPage() {
   const identity = useIdentity();
   const [offset, setOffset] = usePage();
   const runs = useApi<Run[]>(`/executions?offset=${offset}`, 4000);
-  return <><Heading title="Execution History" description="View diagnostic status, results, and errors."
+  return <><Heading title="Execution History" description="View diagnostic and candidate processing results."
     action={identity.role === "admin" && <RunAction />} />
-    <Panel title="Diagnostic runs"><ErrorMessage error={runs.error} />{runs.isPending && <Loading />}
+    <Panel title="Execution runs"><ErrorMessage error={runs.error} />{runs.isPending && <Loading />}
       {runs.data && <><ExecutionList rows={runs.data} /><Pagination offset={offset} setOffset={setOffset} count={runs.data.length} /></>}</Panel></>;
 }
 
@@ -416,8 +417,8 @@ export function Section({ section }: { section: string }) {
     <Panel title="Module unavailable"><div className="empty"><CircleHelp size={24} />
       <Link className="text-link" href="/">Return to dashboard <ArrowRight size={15} /></Link></div></Panel></>;
   switch (section) {
-    case "profile": return <ProfilePage />;
-    case "settings": return <SettingsPage />;
+    case "profile": return <CandidateProfile legacy={<LegacyProfile />} />;
+    case "settings": return <><SettingsPage /><CandidateSettings /></>;
     case "documents": return <DocumentsPage />;
     case "integrations": return <IntegrationsPage />;
     case "executions": return <ExecutionsPage />;

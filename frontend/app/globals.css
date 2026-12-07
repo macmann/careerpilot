@@ -196,3 +196,17 @@ textarea { resize: vertical; }
   .signin-note, .breadcrumbs > span, .breadcrumbs > svg { display: none; }
   .panel { padding: 14px; }
 }
+
+.phase-content, .phase-panel { display: grid; gap: 14px; min-width: 0; }
+.phase-panel > h2 { margin: 0; }
+.phase-content > label, .phase-panel > label { display: grid; gap: 6px; max-width: 36rem; }
+.phase-panel > label.check { display: flex; align-items: flex-start; }
+.phase-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.phase-record { padding: 12px 0; overflow-wrap: anywhere; }
+.phase-record > summary { cursor: pointer; font-weight: 650; }
+.phase-record > :not(summary) { margin-top: 10px; }
+.phase-record blockquote { white-space: pre-wrap; color: var(--muted); margin-inline: 0; }
+.phase-fields { min-width: 0; margin: 0; padding: 8px; grid-column: 1 / -1; }
+.phase-fields legend { font-weight: 650; }
+.phase-array-item { display: grid; gap: 8px; margin-bottom: 10px; }
+.phase-array-item > button { justify-self: start; }

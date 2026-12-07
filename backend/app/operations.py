@@ -25,6 +25,7 @@ app = Celery(
 )
 app.conf.update(
     task_ignore_result=True,
+    imports=("app.candidate_jobs",),
     timezone="UTC",
     task_serializer="json",
     accept_content=["json"],
@@ -186,7 +187,8 @@ def dispatch():
             runs.update()
             .where(
                 runs.c.status == "running",
-                runs.c.started_at < current - timedelta(seconds=config.task_timeout_seconds + 90),
+                runs.c.started_at
+                < current - timedelta(seconds=max(config.task_timeout_seconds + 90, 300)),
             )
             .values(
                 status="failed", completed_at=current, error_summary="Worker did not finish in time"
@@ -194,7 +196,7 @@ def dispatch():
             .returning(runs)
         ).mappings()
         for row in stale_rows:
-            audit(db, row.correlation_id, "diagnostic.failed", "execution", row, row.id)
+            audit(db, row.correlation_id, f"{row.run_type}.failed", "execution", row, row.id)
         due = (
             db.execute(
                 sa.select(schedules)
@@ -241,8 +243,8 @@ def dispatch():
             if run_id:
                 values["last_execution_at"] = current
             db.execute(schedules.update().where(schedules.c.id == schedule.id).values(**values))
-        queued = db.scalars(
-            sa.select(runs.c.id)
+        queued = db.execute(
+            sa.select(runs.c.id, runs.c.run_type)
             .where(
                 runs.c.status == "queued",
             )
@@ -250,5 +252,10 @@ def dispatch():
             .limit(100)
         ).all()
     redis.set("careerpilot:scheduler", "1", ex=35)
-    for run_id in queued:
-        send(run_id)
+    from app.candidate_jobs import publish
+
+    for run_id, run_type in queued:
+        if run_type == "diagnostic":
+            send(run_id)
+        else:
+            publish(run_id)

@@ -172,3 +172,72 @@ sessions = owned(
     timestamp("expires_at", False),
     timestamp(),
 )
+
+
+# Phase 02 candidate-owned records. The existing profile is the ownership root.
+def candidate_table(name, *columns):
+    return sa.Table(
+        name,
+        metadata,
+        id_column(),
+        sa.Column(
+            "candidate_id", UUID, sa.ForeignKey("candidate_profiles.id"), nullable=False, index=True
+        ),
+        *columns,
+        timestamp(),
+    )
+
+
+candidate_versions = candidate_table(
+    "candidate_versions",
+    text("domain", 64),
+    sa.Column("version", sa.Integer, nullable=False),
+    sa.Column("value", JSONB, nullable=False),
+    sa.UniqueConstraint("candidate_id", "domain", "version"),
+)
+cv_versions = candidate_table(
+    "master_cv_versions",
+    sa.Column("file_id", UUID, sa.ForeignKey("stored_files.id"), nullable=True, unique=True),
+    text("filename", 255),
+    text("checksum", 64),
+    sa.Column("active", sa.Boolean, nullable=False, server_default=sa.false()),
+    sa.Column("extracted_text", sa.Text),
+    timestamp("deleted_at", False),
+)
+sa.Index(
+    "ux_master_cv_active",
+    cv_versions.c.candidate_id,
+    unique=True,
+    postgresql_where=cv_versions.c.active,
+)
+facts = candidate_table(
+    "candidate_facts",
+    text("section", 40),
+    sa.Column("value", JSONB, nullable=False),
+    text("status", 24),
+    sa.Column("cv_id", UUID, sa.ForeignKey("master_cv_versions.id")),
+    sa.Column("execution_id", UUID, sa.ForeignKey("execution_runs.id")),
+    sa.Column("evidence", sa.Text),
+    timestamp("verified_at", False),
+    timestamp("updated_at"),
+)
+ai_usage = candidate_table(
+    "candidate_ai_usage",
+    sa.Column("execution_id", UUID, sa.ForeignKey("execution_runs.id"), nullable=False),
+    text("task", 40),
+    text("model", 200),
+    text("provider", 24),
+    sa.Column("usage", JSONB),
+    sa.Column("estimated_cost", sa.Numeric(14, 8)),
+    sa.Column("duration_ms", sa.Integer, nullable=False),
+    sa.Column("success", sa.Boolean, nullable=False),
+)
+ai_jobs = candidate_table(
+    "candidate_jobs",
+    sa.Column(
+        "execution_id", UUID, sa.ForeignKey("execution_runs.id"), nullable=False, unique=True
+    ),
+    sa.Column("cv_id", UUID, sa.ForeignKey("master_cv_versions.id")),
+    text("fingerprint", 64, index=True),
+    sa.Column("context", JSONB, nullable=False),
+)

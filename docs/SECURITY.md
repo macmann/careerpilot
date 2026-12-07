@@ -7,3 +7,13 @@
 - Files use generated UUID keys inside a private volume and are served only after owner checks. Uploads are bounded and checked for PDF media type, suffix and signature. Downloads are attachments. This phase performs format checks and does not provide malware scanning or full PDF content validation. Interrupted cross-store operations can leave inaccessible orphan blobs. Reconcile them against a database backup during maintenance.
 - The frontend sets content type, framing, referrer, permission and selected CSP controls. Coolify handles TLS and edge HSTS. Avoid collecting proxy access logs that include credentials or candidate files. Restrict service logs and backups to administrators. Review failed authentication patterns and manage retention for audit, diagnostic, backup and proxy logs.
 - Future commercial readiness needs documented data inventory and retention policies, auditable export and deletion, consent flows, tenant lifecycle and threat modeling. This phase implements private deployment controls.
+
+## Candidate data and AI
+
+The candidate must consent before sending extracted CV text or instructions to a configured provider. The provider key is encrypted with the existing Fernet vault, and API responses expose a fixed mask. Changing a compatible provider endpoint requires a new key. The worker checks that the provider and key revision still match the queued job before sending data.
+
+The provider transport accepts only public HTTPS destinations on port 443, rejects ambiguous URLs and credentials in URLs, checks all DNS answers, pins the connection to validated addresses, verifies the original TLS hostname, and follows no redirects. Response size and connection/read operations are bounded. Application-layer controls complement egress rules on the host.
+
+Original files are private immutable attachments. DOCX extraction examines bounded archive contents and rejects active macro packages and XML declarations that can expand entities. PDF extraction is bounded by the worker time limit and document size/page limits. Image-only PDFs need a text-based replacement or manual entry. Uploaded files are not malware-scanned.
+
+Profile export includes candidate facts and links to private originals. An earlier CV can be deleted after replacement, which removes its original, extracted text and evidence excerpts while retaining provenance metadata. Superseded facts and historical settings remain in PostgreSQL. Full account erasure, automated retention and coordinated backup deletion are not yet implemented.

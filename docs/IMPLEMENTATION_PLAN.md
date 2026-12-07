@@ -4,3 +4,11 @@
 3. Persist diagnostic executions and run them through Celery and a durable schedule.
 4. Connect the responsive Next.js dashboard and forms through same-origin routing.
 5. Exercise the stack with PostgreSQL and Redis and document Coolify deployment.
+
+## Phase 02 implementation
+
+1. Apply the additive candidate migration and preserve Phase 01 APIs and deployment topology.
+2. Use Candidate Profile to enter verified facts, upload and process an immutable master CV, and persist onboarding progress.
+3. Manage candidate policies under Agent Settings and configure provider credentials, routes and budgets under Integrations.
+4. Use the existing Redis and Celery services to execute candidate processing and publish status through Execution History.
+5. Verify the migration against Phase 01 data and exercise both the API and frontend on the standalone stack.

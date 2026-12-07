@@ -19,3 +19,13 @@ Alembic revision `0001_foundation` creates the initial PostgreSQL schema. IDs us
 Owned tables use a composite foreign key to membership and scope indexes. The diagnostic partial unique index admits one queued or running diagnostic per member. Scheduled occurrence uniqueness protects repeat delivery. Users, workspaces, run state, and role constraints are enforced at the database layer.
 
 Future migrations will introduce vacancies, source listings and JD versions, independent professional and language assessments, application quality checks, generated documents, applications, browser sessions, recruitment email events and AI usage. Tenant selection, lifecycle, commercial registration and entitlements require explicit design and access checks before rollout.
+
+## Phase 02
+
+- `candidate_versions` holds typed JSONB snapshots and fingerprints. The candidate, domain and revision are unique.
+- `master_cv_versions` references the existing private file record and stores its checksum and extracted text. A partial unique index enforces one active version per candidate.
+- `candidate_facts` stores typed section values, source CV and execution references, evidence, status and verification timestamps.
+- `candidate_jobs` links the existing execution record to candidate job inputs and a deduplication fingerprint.
+- `candidate_ai_usage` records inference attempts, provider and model, reported tokens, duration, request success and optional estimated cost.
+
+All five tables reference the existing candidate profile. Workspace and user ownership derive from that profile. The migration adds these tables without modifying stored Phase 01 rows.

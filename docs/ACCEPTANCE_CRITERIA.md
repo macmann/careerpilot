@@ -7,3 +7,11 @@
 - Submit a manual diagnostic and wait for its persisted result. Enable a schedule, wait for a scheduled result, and confirm the run does not overlap another diagnostic.
 - Verify the production Compose config and the standalone build/start. Restart services and check persistence. On Coolify, verify the HTTPS domain, trusted proxy routing, internal service networking and restoration procedures.
 - Verify documentation covers current functions, limitations, security, database migration and backup. See [results](IMPLEMENTATION_STATUS.md).
+
+## Phase 02 checks
+
+- Candidate and workspace ownership apply to facts, CVs, and AI jobs. Verified facts and pending source-backed suggestions have distinct states.
+- Master CV originals are downloadable privately and replacements create new versions. Extraction handles supported PDFs and DOCX documents, with a manual path for documents that lack text.
+- Onboarding progress persists and confirmation checks stored profile completeness. Professional scoring excludes language, and the language gate handles structured mandatory and ambiguous requirements separately.
+- Provider saves, masked credentials, model listing, consent, structured parsing, unconfirmed preference proposals, and token budgets are covered through the API. Provider behavior is exercised with test doubles.
+- The standalone stack and target Coolify deployment should verify additive migration, worker registration, configured provider connectivity, and private storage access.

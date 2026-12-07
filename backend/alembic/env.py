@@ -7,6 +7,11 @@ from app.models import metadata
 with engine.connect() as connection:
     connection.execute(text("select pg_advisory_lock(913781020)"))
     connection.commit()
-    context.configure(connection=connection, target_metadata=metadata)
-    with context.begin_transaction():
-        context.run_migrations()
+    try:
+        context.configure(connection=connection, target_metadata=metadata)
+        with context.begin_transaction():
+            context.run_migrations()
+    finally:
+        connection.rollback()
+        connection.execute(text("select pg_advisory_unlock(913781020)"))
+        connection.commit()

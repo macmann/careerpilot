@@ -31,3 +31,9 @@ For production with external PostgreSQL and Redis follow [Coolify deployment](do
 - Browser tests require a running disposable standalone stack with a fresh temporary administrator. Export `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD` and a distinct random `CAREERPILOT_TEST_NEW_PASSWORD`. Set `CAREERPILOT_TEST_ORIGIN` if the origin differs from `http://localhost:3000`. Use `npx playwright install chromium` or set `CHROMIUM_EXECUTABLE` to an installed compatible binary, then run `npm test` from `frontend/`. The suite rotates the temporary password and enables a diagnostic schedule in the test stack.
 
 See [implementation status](docs/IMPLEMENTATION_STATUS.md) for verified scope and [requirements](docs/REQUIREMENTS.md) for the phase baseline.
+
+## Candidate setup
+
+Open **Candidate Profile → Onboarding** to set up personal information, master CV and verified facts. A provider is optional for manual entry. To use AI, open **Integrations**, save and test a provider key, then select an available model. When you choose to parse a CV, its extracted text is sent to that provider and suggested facts wait for your review. **Agent Settings** contains job, assessment, document, automation and source preferences. Live job discovery and application execution are planned.
+
+See [deployment](docs/DEPLOYMENT_COOLIFY.md) for the Phase 02 migration and target-host checks.
