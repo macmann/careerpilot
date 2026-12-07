@@ -119,3 +119,7 @@ Verification in Cloud passed 69 backend regression tests, nine Chromium UI tests
 ## Phase 06.1 progress
 
 Implemented asynchronous controlled submission and same-profile fixture browser reopening. Adaptive Browser Use, secure noVNC, third-party authentication, and live ATS routes remain open. See [Phase 06.1 implementation](PHASE_06_1_EXECUTION.md).
+
+## Phase 06.2 controlled adaptation
+
+Browser Use now participates in the existing application worker for controlled fixtures. The agent validates unfamiliar field mappings and advances a bilingual fixture to an unknown question without submission. The single-page case reuses the controlled API for exact approved file submission. See [Browser Use integration](PHASE_06_2_ADAPTIVE_EXECUTION.md).

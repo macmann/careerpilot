@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 from starlette.exceptions import HTTPException as StarletteError
 
+from app.adaptive_model import router as adaptive_model_router
 from app.ai_provider import router as ai_provider_router
 from app.application_api import router as application_router
 from app.assessment_api import router as assessment_router
@@ -141,4 +142,5 @@ app.include_router(ai_provider_router, prefix="/api/v1")
 app.include_router(master_cv_router, prefix="/api/v1")
 app.include_router(document_router, prefix="/api/v1")
 app.include_router(application_router, prefix="/api/v1")
+app.include_router(adaptive_model_router, prefix="/api/v1")
 app.include_router(browser_router, prefix="/api/v1")

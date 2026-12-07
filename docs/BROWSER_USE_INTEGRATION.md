@@ -1,5 +1,5 @@
 # Browser Use integration
 
-Adaptive Browser Use is pending. The current executable browser capability uses deterministic Playwright for the controlled fixture. Future model-driven action proposals must pass a server-enforced policy before reaching a browser, share the candidate's AI budget, respect verified provider permissions, and stop before authentication challenges or final submission. No provider pages or candidate data are presently sent to a browser agent.
+Browser Use 0.13.14 runs against local Chromium for controlled application fixtures. It maps fields through a constrained tool registry and reuses the candidate's configured Browser route and budget when selected. The browser worker never receives provider credentials. The application worker controls approval, exact file transmission and receipt reconciliation.
 
-See the [Browser Use documentation](https://docs.browser-use.com/).
+See [Phase 06.2 adaptive execution](PHASE_06_2_ADAPTIVE_EXECUTION.md) and the [Browser Use documentation](https://docs.browser-use.com/).

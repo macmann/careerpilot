@@ -89,7 +89,7 @@ def destinations_for(data, fixture_enabled):
                 {
                     "url": url,
                     "provider": provider,
-                    "methods": ["fixture_api", "fixture_playwright"]
+                    "methods": ["fixture_api", "fixture_playwright", "fixture_adaptive"]
                     if provider == "fixture"
                     else ["manual"],
                     "source": "application_link"
@@ -112,6 +112,9 @@ def application_manifest(
         raise HTTPException(
             409, "This destination does not authorize the selected application method"
         )
+    if selected["provider"] == "fixture" and method != "fixture_adaptive":
+        # Preserve the manifest hashes of Phase 06 fixture approvals.
+        selected = {**selected, "methods": ["fixture_api", "fixture_playwright"]}
     docs = {}
     for kind, document in data["documents"].items():
         docs[kind] = {
