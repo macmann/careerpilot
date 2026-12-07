@@ -62,3 +62,23 @@ Vacancy details show source links, JD versions, availability, manual decisions a
 - The employer adapters retrieve one bounded feed response per attempt, with local filtering and fixed serial requests. Rich structured query translation, feed pagination, source-specific schedules and automatic detection of closed listings remain open. A missing listing never closes a vacancy. Explicit expiry dates support expired history.
 - Alert parsing supports direct supported links and titles where anchor text is present. Redirect-only links, attached mailbox automation and comprehensive employer extraction from arbitrary alert formats remain open.
 - No live professional or language assessments, generated documents, or external application submissions run. Assessment result storage is Phase 4. Full candidate vacancy export/erasure and automated retention remain open.
+
+## Phase 04
+
+Assessments now use separate validated AI artifacts for JD requirements, language requirements and professional matching. The backend computes the weighted score and combines independent professional, mandatory language and other eligibility gates. Assessment history, review, batch progress and qualified vacancy handoffs are candidate-scoped. Valid cached artifacts survive unchanged discovery and configuration changes that do not alter inference inputs. Manual assessment is the default.
+
+### Verified in Codex Cloud
+
+- 36 backend tests passed against PostgreSQL and Redis. Relevant cases include mandatory versus optional language, threshold boundaries, reuse after language and threshold changes, changed JDs, application history, human interpretation correction, fabricated quotes or fact IDs, budget blocking and candidate isolation. The test runner still reports the existing Starlette compatibility deprecation warning.
+- Frontend ESLint and TypeScript passed. Five Chromium checks passed against the standalone stack, including the Phase 1–3 workflows and the new assessment settings, blocked readiness and asynchronous progress path.
+- Both Docker images built using the Cloud CA, including the production frontend build. Production and standalone Compose configurations validated. The migration and all standalone health checks passed.
+- A seeded upgrade from `0003_discovery` to `0004_assessment` preserved accounts, candidate configuration, file metadata, execution rows and existing vacancies. Alembic reported no schema drift.
+- A real Redis/Celery fixture run produced a 95% professional match blocked by the mandatory language gate. The cached threshold recalculation completed with zero new AI calls. Actual provider requests were simulated by deterministic responses, including the returned usage fields.
+
+### Remaining verification and limitations
+
+- Verify live provider behavior, supported model parameters, extraction quality, token usage, actual billing and the Coolify target environment. The workspace validation used test credentials and controlled output.
+- Matching validates evidence excerpts, record ownership and applicable fact sections. Semantic matching and inferred language wording still require validation on real examples.
+- Synchronous policy updates recalculate up to ten recently assessed vacancies with reusable artifacts. Older stale results remain in history and require batch recalculation before qualification. The review correction form directly supports language interpretation. Other corrections use verified facts or edited JD inputs.
+- Running assessments stop between stages on cancellation. A request already in flight can finish and incur a provider charge. Budget bounds and estimated costs depend on configured limits, price data and reported usage.
+- Phase 5 has current qualification inputs and evidence references. Document generation and submission remain planned. Phase 3 employer feed restrictions remain in effect.

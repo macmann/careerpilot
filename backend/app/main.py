@@ -9,6 +9,7 @@ from redis.exceptions import RedisError
 from starlette.exceptions import HTTPException as StarletteError
 
 from app.ai_provider import router as ai_provider_router
+from app.assessment_api import router as assessment_router
 from app.auth import router as auth
 from app.candidate import router as candidate_router
 from app.candidate_jobs import router as candidate_jobs_router
@@ -125,6 +126,7 @@ class LimitBody:
 app.add_middleware(LimitBody)
 app.include_router(auth, prefix="/api/v1")
 app.include_router(resources, prefix="/api/v1")
+app.include_router(assessment_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(candidate_router, prefix="/api/v1")
 app.include_router(candidate_jobs_router, prefix="/api/v1")

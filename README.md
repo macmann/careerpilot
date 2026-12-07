@@ -43,3 +43,9 @@ See [deployment](docs/DEPLOYMENT_COOLIFY.md) for the Phase 02 migration and targ
 Open **Discovered Jobs** to import a link, description, alert or previous application. Configure an authorized employer feed under **Discovery settings and runs**, validate the board, and run discovery manually or on a schedule. Vacancy details show the selected JD, other source listings, history and duplicate review. Professional assessment and application submission are planned.
 
 See [source capabilities](docs/SOURCE_CAPABILITY_MATRIX.md) and [deployment](docs/DEPLOYMENT_COOLIFY.md).
+
+## Assess vacancies
+
+In **Assessments**, authorize AI data processing, set batch limits, and optionally enable assessment after discovery. Set the professional threshold and language policy in Agent Settings and task models and budgets in Integrations. Run assessment from a vacancy or assess a batch. Read independent gate evidence and decision history from the job detail. Qualified Vacancies lists current handoffs for future document preparation.
+
+See [assessment architecture](docs/ASSESSMENT_ENGINE.md) and [provider usage](docs/AI_USAGE_AND_BUDGETS.md).

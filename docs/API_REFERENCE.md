@@ -76,3 +76,21 @@ Paths use the existing `/api/v1` prefix, authenticated session, and CSRF headers
 | `/discovery/configuration`, `/discovery/configuration/{domain}` | GET, PUT respectively | Configure sources, schedule and bounded resources |
 | `/discovery/run`, `/discovery/runs/{id}/cancel` | POST | Queue or cancel discovery |
 | `/discovery/runs`, `/discovery/runs/{id}`, `/discovery/statistics` | GET | Read run reports and readiness metrics |
+
+## Phase 04
+
+Paths retain candidate authorization and the `/api/v1` prefix.
+
+| Path | Methods | Purpose |
+| --- | --- | --- |
+| `/assessments/settings` | GET, PUT | Consent, automatic assessment, and run limits |
+| `/assessments/run`, `/assessments/batch` | POST | Queue selected or filtered pending work |
+| `/assessments/runs`, `/assessments/runs/{id}` | GET | Read progress and partial failures |
+| `/assessments/runs/{id}/cancel` | POST | Cancel queued or cooperatively stop running work |
+| `/jobs/{id}/assessment`, `/jobs/{id}/assessment-history` | GET | Read current and historical decisions |
+| `/jobs/{id}/requirements`, `/jobs/{id}/language-eligibility`, `/jobs/{id}/eligibility-gates` | GET | Read stage evidence |
+| `/jobs/{id}/assess`, `/jobs/{id}/reassess`, `/jobs/{id}/recalculate-eligibility` | POST | Reuse or refresh AI evidence, or evaluate cached inputs without AI |
+| `/assessment-reviews`, `/assessment-reviews/{id}` | GET | Read review items |
+| `/assessment-reviews/{id}/resolve` | POST | Record a review, skip, or correct unresolved language interpretation |
+| `/qualified-jobs` | GET | Read current qualified vacancy handoffs |
+| `/assessments/statistics`, `/assessments/cache-statistics` | GET | Read observed attempts, cache reuse and cost estimates |

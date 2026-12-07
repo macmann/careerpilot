@@ -40,3 +40,12 @@ All five tables reference the existing candidate profile. Workspace and user own
 - `job_discovery_runs` references the existing execution record and carries a source configuration snapshot, cancellation marker and persisted report.
 
 Every new table references the candidate profile. A canonical vacancy and candidate process state share a row in Phase 3 because vacancy ownership is candidate-private. The source capability catalog is code-defined. The enabled employer feeds and policies are candidate configuration revisions.
+
+## Phase 04
+
+- `assessment_artifacts` stores candidate-scoped structured stages with source JD, reference execution, cache fingerprint and provenance metadata.
+- `assessment_decisions` stores history keyed by job and versioned inputs, with independent gates and evaluation results.
+- `assessment_reviews` links audited human review state and resolution to a decision.
+- `assessment_runs` adds per-item progress, cancellation and bounded input configuration to the existing execution ledger.
+
+Qualifications read the current decision and validate its inputs without copying private candidate facts to another table.

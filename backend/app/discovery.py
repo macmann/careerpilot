@@ -540,3 +540,8 @@ def process(execution):
         )
     with engine.begin() as db:
         finish(db, run, report, started)
+
+    if report["status"] in {"completed", "partially_completed"}:
+        from app.assessment_worker import auto_handoff
+
+        auto_handoff(execution, run, job.candidate_id)

@@ -23,3 +23,15 @@
 - Persist partial source results, enforce limits and keep diagnostic and discovery schedules independent.
 - Display vacancy filters, source and revision history, duplicate review and discovery reports using real data.
 - Verify the live employer feeds in the deployment environment. Test fixtures cover parsing and failure recovery while Cloud feed access is restricted.
+
+## Phase 04 checks
+
+| Scenario | Verification |
+| --- | --- |
+| Strong professional match with failed mandatory language | Provider fixture produces 95% while German B2 blocks A1 |
+| Optional language and boundary thresholds | Optional language permits qualification, equal score and threshold pass |
+| Stale JD, policy and verified language inputs | JD edit requires new extraction, threshold or language updates reuse saved stages |
+| Evidence and usage | Fabricated quotes and candidate IDs block qualification, blocked budgets send no request |
+| Previous application and tenant scope | Previous application stays excluded, another candidate cannot access the assessment |
+| Human review | Ambiguous wording enters a recorded review and cannot silently qualify |
+| Delivery | Existing Compose migration applies Phase 4 before serving traffic |

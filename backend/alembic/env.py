@@ -1,7 +1,10 @@
 from sqlalchemy import text
 
 from alembic import context
-from app import job_models  # noqa: F401
+from app import (
+    assessment_models,  # noqa: F401
+    job_models,  # noqa: F401
+)
 from app.db import engine
 from app.models import metadata
 

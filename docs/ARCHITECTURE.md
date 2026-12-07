@@ -16,3 +16,7 @@ AI uses the existing vault and public HTTPS OpenAI-compatible endpoints. A per-c
 Discovery uses candidate-private canonical vacancies, with separate sources, JD versions, duplicate proposals, imports and history events. Candidate versions hold the board, schedule and resource policies. Search queries retain their own lifecycle. A candidate row lock serializes listing reconciliation. Alembic adds discovery tables and keeps the existing ownership root.
 
 The Celery worker claims existing execution records. A durable discovery record holds the request and a report. Feed entries commit incrementally, intermediate reports expose results, and the scheduler retries delivery of queued work. Discovery scheduling has its own schedule type and uses the existing Beat process. Public employer endpoints are fixed by their adapters, and manual link imports remain offline. Phase 4 consumes current assessment fingerprints from the vacancy API.
+
+## Phase 04 decisions
+
+Assessment reuses the PostgreSQL execution ledger and Celery workers. Validated professional requirements, independent language requirements and professional match artifacts commit separately. PostgreSQL stores immutable final decisions and a separate review queue. Deterministic reconstruction uses current candidate policies and evidence. The qualified vacancy API excludes stale and previously applied records.

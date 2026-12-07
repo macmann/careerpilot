@@ -61,3 +61,7 @@ On the target host, check the migration job, readiness, worker and scheduler, an
 Deploy with the existing Compose topology and apply `0003_discovery` through the one-shot migration job. Back up PostgreSQL and the private volume together. No new dependencies, mandatory environment variables, ports or services are required. PostgreSQL will grow with normalized descriptions, source sightings and historical revisions.
 
 The existing Celery worker and Beat process handle discovery. Default limits include one active run per candidate, serial outbound requests and a bounded response/sample per feed. Provision approved outbound HTTPS access for the configured official feeds and verify the backend and worker health, a manual import, and at least one authorized manual discovery run before enabling production scheduling.
+
+## Phase 04 rollout
+
+The existing migration service applies `0004_assessment`. No new dependencies, environment variables or services are required. The assessment worker uses existing Celery slots and can occupy one during provider requests. PostgreSQL grows with structured requirements, assessments, decisions and review history. Verify migration completion, provider Chat Completions compatibility for each task model, an owner-authorized disposable assessment, and the target host's billing and egress behavior before enabling automatic assessment.

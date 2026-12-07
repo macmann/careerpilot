@@ -751,7 +751,35 @@ def vacancy_list(
     query = (
         sa.select(vacancies, platforms).where(*condition).order_by(ordering[order], vacancies.c.id)
     )
-    items = [vacancy_view(row) for row in db.execute(query.limit(limit).offset(offset)).mappings()]
+    from app.assessment_models import decisions as assessment_decisions
+    from app.assessment_store import view as assessment_view
+
+    rows = db.execute(query.limit(limit).offset(offset)).mappings().all()
+    assessed = set(
+        db.scalars(
+            sa.select(assessment_decisions.c.job_id)
+            .where(
+                scope(assessment_decisions, owner),
+                assessment_decisions.c.job_id.in_([row.id for row in rows]),
+            )
+            .distinct()
+        )
+    )
+    items = []
+    for row in rows:
+        item = vacancy_view(row)
+        if row.id in assessed:
+            assessment = assessment_view(db, owner, row)
+            result = (
+                (assessment["decision"] or {}).get("result", {}) if assessment["current"] else {}
+            )
+            item["assessment_summary"] = {
+                "state": assessment["state"],
+                "score": result.get("score"),
+                "threshold": result.get("threshold"),
+                "language": result.get("language", {}).get("status"),
+            }
+        items.append(item)
     total = db.scalar(sa.select(sa.func.count()).select_from(vacancies).where(*condition))
     return {"items": items, "total": total}
 

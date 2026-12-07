@@ -338,6 +338,10 @@ def change_fact(
             .returning(facts.c.id)
         )
     bump_facts(db, owner, section)
+    if section in {"languages", "work-authorization"}:
+        from app.assessment_store import recalculate_recent
+
+        recalculate_recent(db, owner)
     audit(db, request.state.correlation, f"fact.{status}", "candidate_fact", actor, record_id)
     return {"id": record_id, "status": status}
 
@@ -359,6 +363,10 @@ def remove_fact(section: str, record_id: UUID, request: Request, actor: Actor, d
     if not changed:
         raise HTTPException(404, "Verified fact not found")
     bump_facts(db, owner, section)
+    if section in {"languages", "work-authorization"}:
+        from app.assessment_store import recalculate_recent
+
+        recalculate_recent(db, owner)
     audit(db, request.state.correlation, "fact.superseded", "candidate_fact", actor, record_id)
 
 
@@ -407,6 +415,10 @@ def set_config(domain: str, value: dict, request: Request, actor: Actor, db: DB)
         if not state["ready_for_assessment"]:
             raise HTTPException(409, "Complete the required fields and review pending facts first")
     number = version(db, owner, domain, clean)
+    if domain in {"professional-threshold", "professional-scoring", "language-policy", "jobs"}:
+        from app.assessment_store import recalculate_recent
+
+        recalculate_recent(db, owner)
     audit(
         db,
         request.state.correlation,

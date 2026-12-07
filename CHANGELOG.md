@@ -19,3 +19,8 @@
 - Added authorized employer feed adapters, offline board imports, native alert parsing and previous application history.
 - Added canonical vacancies, duplicate review, source sightings, JD versioning and assessment fingerprints.
 - Added discovery scheduling, bounded Celery runs, cancellation and candidate-facing discovery workspace.
+
+## Phase 04
+
+- Added evidence-backed professional matching, independent language and additional eligibility gates, and deterministic qualification.
+- Added reusable stage artifacts, decision history, batch progress, review and current Phase 5 handoff.

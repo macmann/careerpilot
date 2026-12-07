@@ -19,3 +19,7 @@
 2. Import candidate history and authorized job alerts, then review possible duplicates.
 3. Add authorized employer feeds and local search queries in Discovered Jobs. Check each feed and run discovery manually before enabling a schedule.
 4. Use discovery reports to check source readiness and resource limits. Phase 4 consumes unique complete JD versions and candidate decision state.
+
+## Phase 04 rollout
+
+Apply the additive assessment migration. Set a verified professional and language profile, professional threshold, and relevant hard filters. Configure a provider and task models. Enable AI assessment consent and run a manual vacancy assessment before opting in to automatic assessment after discovery. Review ambiguous cases and verify qualified results before planning Phase 5.

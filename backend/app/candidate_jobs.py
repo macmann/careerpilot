@@ -126,14 +126,18 @@ def plan(db, owner, task):
     }
 
 
+class BudgetError(ProviderError):
+    """The configured AI budget would be exceeded."""
+
+
 def budget_cost(db, owner, budget, model, input_bound, output_bound):
     if budget["token_limit"] is not None and input_bound + output_bound > budget["token_limit"]:
-        raise ProviderError("The estimated token bound exceeds the execution limit")
+        raise BudgetError("The estimated token bound exceeds the execution limit")
     price = budget["pricing"].get(model)
     if not any(budget[field] is not None for field in ("daily_usd", "monthly_usd")):
         return price
     if price is None:
-        raise ProviderError("Configure model pricing before using a monetary budget")
+        raise BudgetError("Configure model pricing before using a monetary budget")
     estimate = (
         input_bound * price["input_per_million"] + output_bound * price["output_per_million"]
     ) / 1e6
@@ -152,7 +156,7 @@ def budget_cost(db, owner, budget, model, input_bound, output_bound):
             ).where(scope(ai_usage, owner), ai_usage.c.created_at >= start)
         ).one()
         if unknown or float(total) + estimate > limit:
-            raise ProviderError("The AI budget is exhausted or recent usage has unknown cost")
+            raise BudgetError("The AI budget is exhausted or recent usage has unknown cost")
     return price
 
 
@@ -184,21 +188,26 @@ def usage_values(result, price):
     ) / 1e6
 
 
-def infer(db, owner, run, task, settings, key, messages):
+def infer(db, owner, run, task, settings, key, messages, *, validate=None, allowance=None):
     budget = configuration(db, owner, "ai-budgets")
     max_tokens = settings["max_output_tokens"]
     input_bound = len(json.dumps(messages, ensure_ascii=False).encode()) + 256
     last_error = None
     models = list(dict.fromkeys(filter(None, (settings["model"], settings["fallback"]))))
     for model in models:
-        # A fallback is another potentially billable call within the same execution.
-        if budget["token_limit"] is not None:
-            budget = {
-                **budget,
-                "token_limit": budget["token_limit"]
-                - ((input_bound + max_tokens) if last_error else 0),
-            }
+        if allowance is not None:
+            if allowance["calls"] <= 0:
+                raise BudgetError("The assessment request limit has been reached")
+            if budget["token_limit"] is not None:
+                budget = {**budget, "token_limit": budget["token_limit"] - allowance["tokens"]}
+        elif last_error and budget["token_limit"] is not None:
+            budget = {**budget, "token_limit": budget["token_limit"] - input_bound - max_tokens}
         price = budget_cost(db, owner, budget, model, input_bound, max_tokens)
+        if allowance is not None:
+            allowance["calls"] -= 1
+            allowance["tokens"] += input_bound + max_tokens
+            # Re-read the configured cap before another provider attempt.
+            budget = configuration(db, owner, "ai-budgets")
         payload = {"model": model, "messages": messages}
         token_parameter = (
             "max_completion_tokens" if settings["provider"] == "openai" else "max_tokens"
@@ -215,11 +224,15 @@ def infer(db, owner, run, task, settings, key, messages):
             if choice.get("finish_reason") == "length":
                 raise ProviderError("Provider output was truncated")
             output = json.loads(choice["message"]["content"])
+            if validate is not None:
+                output = validate(output)
             success = True
         except ProviderError as error:
             last_error = error
         except (TypeError, ValueError, IndexError, KeyError, AttributeError):
-            last_error = ProviderError("The provider did not return structured JSON")
+            last_error = ProviderError(
+                "The provider returned invalid structured output or unsupported evidence"
+            )
         reported, cost = usage_values(result, price)
         db.execute(
             ai_usage.insert().values(

@@ -1678,3 +1678,7 @@ Professional score thresholds and weights, language eligibility, work authorizat
 ## Phase 03 baseline
 
 Discover jobs from authorized public employer feeds and import direct links, descriptions, native alerts and previous applications. Persist canonical vacancies, source listings, description versions and candidate decisions. Use deterministic duplicate detection and require review for ambiguous matches. Discovery, scheduling and reporting operate independently of future assessment and application workflows.
+
+## Phase 04 baseline
+
+Assess complete canonical vacancies using verified candidate facts. Keep professional matching independent from language and additional mandatory eligibility. Apply weighted scoring and the candidate's threshold deterministically. Keep source and candidate evidence, cache valid reusable stages, and expose current qualified vacancies with provenance for future document preparation.

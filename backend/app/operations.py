@@ -25,7 +25,7 @@ app = Celery(
 )
 app.conf.update(
     task_ignore_result=True,
-    imports=("app.candidate_jobs", "app.discovery"),
+    imports=("app.candidate_jobs", "app.discovery", "app.assessment_worker"),
     timezone="UTC",
     task_serializer="json",
     accept_content=["json"],
@@ -248,7 +248,7 @@ def dispatch():
             sa.select(runs.c.id, runs.c.run_type)
             .where(
                 runs.c.status == "queued",
-                runs.c.run_type != "job-discovery",
+                runs.c.run_type.not_in(("job-discovery", "job-assessment")),
             )
             .order_by(runs.c.created_at)
             .limit(100)
@@ -266,3 +266,7 @@ def dispatch():
 
     dispatch_due()
     outbox()
+
+    from app.assessment_worker import outbox as assessment_outbox
+
+    assessment_outbox()

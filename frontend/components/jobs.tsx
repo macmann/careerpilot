@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { Editor, type Schema } from "./candidate";
+import { JobAssessment } from "./assessments";
 import { useIdentity } from "./shell";
 
 type Values = Record<string, unknown>;
@@ -18,7 +19,8 @@ type JobFields = {
 };
 type Vacancy = {
   id: string; details: JobFields; state: string; availability: string; created_at: string;
-  last_seen_at: string; platforms?: string[]; decision: { reason?: string; application?: {
+  last_seen_at: string; platforms?: string[];
+  assessment_summary?: { state: string; score: number | null; threshold: number | null; language: string | null }; decision: { reason?: string; application?: {
     applied_on: string; outcome: string; notes?: string;
   } };
 };
@@ -254,7 +256,9 @@ function VacancyList() {
       <Link className="text-link" href={`/jobs/${job.id}`}>{job.details.title || "Untitled vacancy"}</Link>
       <p>{[job.details.employer, job.details.location ?? job.details.city, job.details.employment_type,
         job.details.work_arrangement].filter(Boolean).join(" · ")}</p>
-      <small>{[title(job.state), title(job.availability), job.platforms?.map(title).join(", "),
+      <small>{[title(job.assessment_summary?.state ?? job.state),
+        job.assessment_summary?.score != null ? `${job.assessment_summary.score}% professional match` : null,
+        job.assessment_summary?.language ? `Language ${title(job.assessment_summary.language)}` : null, title(job.availability), job.platforms?.map(title).join(", "),
         job.details.posted ? `Posted ${job.details.posted}` : null, `Discovered ${date(job.created_at)}`]
         .filter(Boolean).join(" · ")}</small>
     </li>)}</ul>
@@ -459,9 +463,8 @@ export function VacancyDetails({ id }: { id: string }) {
           </div>
         </li>)}</ul>
       </Panel>
-      <Panel heading="Assessment and review">
-        <p>Professional assessment is planned{data.threshold !== null && ` · configured threshold ${data.threshold}%`}.</p>
-        <p>Independent language eligibility and other application eligibility checks are planned.</p>
+      <JobAssessment jobId={id} />
+      <Panel heading="Vacancy actions">
         {!["applied", "requires_review"].includes(data.state) && <div className="phase-actions">
           <button className="button" disabled={write.isPending} onClick={() => {
             const skipping = data.state !== "skipped_manual";

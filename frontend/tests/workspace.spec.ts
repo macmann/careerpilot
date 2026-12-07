@@ -176,3 +176,28 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page.getByText("1 matching vacancies")).toBeVisible();
 });
+
+test("configures assessment permission and explains a blocked vacancy", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Assessments", exact: true }).click();
+  await page.getByRole("combobox", { name: "Assessment view" }).selectOption("settings");
+  await page.getByLabel(/Allow sending job description/).check();
+  await page.getByLabel("Maximum vacancies per run").fill("3");
+  await page.getByRole("button", { name: "Save assessment settings" }).click();
+  await expect(page.getByText("Assessment settings saved.")).toBeVisible();
+  await page.getByRole("link", { name: "Discovered Jobs", exact: true }).click();
+  await page.getByRole("link", { name: "Finance Analyst", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Professional JD match" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mandatory language eligibility" })).toBeVisible();
+  await expect(page.getByText("Verified professional profile required", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Assess vacancy", exact: true }).click();
+  await expect(page.getByText("Queued.", { exact: false })).toBeVisible();
+  await page.getByRole("link", { name: "Assessments", exact: true }).first().click();
+  await expect(page.locator("summary").filter({ hasText: "Completed" }).first()).toBeVisible({ timeout: 15000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
