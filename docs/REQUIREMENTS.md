@@ -1682,3 +1682,7 @@ Discover jobs from authorized public employer feeds and import direct links, des
 ## Phase 04 baseline
 
 Assess complete canonical vacancies using verified candidate facts. Keep professional matching independent from language and additional mandatory eligibility. Apply weighted scoring and the candidate's threshold deterministically. Keep source and candidate evidence, cache valid reusable stages, and expose current qualified vacancies with provenance for future document preparation.
+
+## Phase 04.1 baseline
+
+Configure external discovery APIs, authorized remote MCP and read-only job-alert email processing in the application. Persist quotas, privacy settings and geographic search configuration without provider-specific environment variables. Reuse canonical vacancies and protect assessment from partial descriptions and stale eligibility.

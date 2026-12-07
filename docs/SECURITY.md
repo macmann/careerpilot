@@ -27,3 +27,7 @@ The application strips HTML navigation and active elements and displays job desc
 ## Phase 04 assessment
 
 Assessment requires candidate authorization to send relevant data to the configured provider. Vacancy text remains untrusted evidence. Language and job requirement extraction omit the candidate profile, and professional matching omits contact, language, authorization and CV data. Evidence quotes and verified fact references are checked before a decision can qualify. Workers recheck ownership, candidate state and current decision inputs. Live qualifications are hidden when data is stale, a mandatory gate fails or the candidate already applied.
+
+## Phase 04.1
+
+Custom remote endpoints require administrator configuration. The backend accepts public HTTPS, checks every resolved address, pins the connection while verifying the original TLS hostname and refuses redirects. Provider queries, OAuth tokens and API credential material are excluded from logs and browser responses. Google callback state expires, is consumed once and is bound to the initiating browser and active account. The granted mailbox must match the configured address. OAuth uses the Gmail read-only scope and supports explicit disconnect and token revocation. Untrusted email content enters only the vacancy parser, and partial JD content cannot enter assessment.

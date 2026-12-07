@@ -90,7 +90,9 @@ def query_view(db, owner, query_id=None):
     )
 
 
-def enqueue(db, actor, owner, correlation, trigger="manual", query_id=None, target=None):
+def enqueue(
+    db, actor, owner, correlation, trigger="manual", query_id=None, target=None, external_id=None
+):
     limits = settings_for(db, owner, "discovery-limits")
     configured = settings_for(db, owner, "job-sources").boards
     boards = [
@@ -112,9 +114,19 @@ def enqueue(db, actor, owner, correlation, trigger="manual", query_id=None, targ
                 and board["region"] == target["region"]
             )
         ]
-    boards = boards[: limits.max_sources]
-    if not boards:
-        raise HTTPException(409, "Enable an authorized employer feed before running discovery")
+    from app.geography import locations
+    from app.integration_store import active_integrations
+
+    external = (
+        active_integrations(db, owner, include_gmail=external_id is not None) if not target else []
+    )
+    if external_id:
+        external = [item for item in external if item.id == external_id]
+        boards = []
+    external = external[: limits.max_sources]
+    boards = boards[: max(0, limits.max_sources - len(external))]
+    if not boards and not external:
+        raise HTTPException(409, "Enable an authorized discovery integration or employer feed")
     saved = query_view(db, owner, query_id)
     if query_id and not saved:
         raise HTTPException(404, "Search query not found")
@@ -156,7 +168,12 @@ def enqueue(db, actor, owner, correlation, trigger="manual", query_id=None, targ
                 "limits": limits.model_dump(mode="json"),
                 "queries": values,
                 "query_ids": [str(row.id) for row in selected],
-                "source_version": source_version.version,
+                "source_version": source_version.version if source_version else None,
+                "external": [
+                    {"id": str(item.id), "revision": item.revision, "provider": item.provider}
+                    for item in external
+                ],
+                "geography": locations(db, owner).model_dump(mode="json"),
                 "target": target,
                 "preferences": {
                     key: policy[key] for key in ("max_posting_age_hours", "rules", "unknown_filter")
@@ -474,6 +491,12 @@ def run_sources(run, job, report, started):
                 report_update(db, run.id, report)
         with engine.begin() as db:
             report_update(db, run.id, report)
+    from app.external_discovery import run_external
+
+    request_count, external_completed = run_external(
+        run, job, report, deadline, limits, request_count
+    )
+    completed += external_completed
     report["metrics"]["outbound_requests"] = request_count
     failures = any(item["status"] in {"failed", "limited"} for item in report["sources"].values())
     report["status"] = (

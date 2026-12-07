@@ -7,7 +7,20 @@ from pydantic import Field, field_validator, model_validator
 
 from app.candidate_schemas import Short, Strict
 
-SourceName = Literal["linkedin", "indeed", "stepstone", "greenhouse", "lever", "manual"]
+SourceName = Literal[
+    "linkedin",
+    "indeed",
+    "stepstone",
+    "greenhouse",
+    "lever",
+    "manual",
+    "adzuna",
+    "jooble",
+    "arbeitnow",
+    "personio",
+    "rest",
+    "mcp",
+]
 Link = Annotated[str, Field(min_length=8, max_length=2048)]
 Clock = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 
@@ -31,6 +44,10 @@ class Posting(Strict):
     description: str | None = Field(None, min_length=1, max_length=45000)
     description_language: Short | None = None
     description_format: Literal["text", "html"] = "text"
+    description_status: Literal["complete", "partial", "restricted"] | None = None
+    publisher: Short | None = None
+    integration_id: UUID | None = None
+    remote_scope: Literal["country", "worldwide", "unknown"] | None = None
     requisition: Short | None = None
     ats: Short | None = None
     board: Short | None = None

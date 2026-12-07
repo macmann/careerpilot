@@ -155,8 +155,14 @@ def save_config(domain: str, data: dict, request: Request, actor: Actor, db: DB)
         schedule = CONFIGS[domain].model_validate(clean)
         if schedule.enabled and not config.scheduler_enabled:
             raise HTTPException(409, "Discovery scheduling is disabled on this server")
-        if schedule.enabled and not any(
-            row.enabled and row.authorized for row in settings_for(db, owner, "job-sources").boards
+        from app.integration_store import active_integrations
+
+        if schedule.enabled and not (
+            active_integrations(db, owner)
+            or any(
+                row.enabled and row.authorized
+                for row in settings_for(db, owner, "job-sources").boards
+            )
         ):
             raise HTTPException(409, "Enable an authorized source before scheduling discovery")
         save(

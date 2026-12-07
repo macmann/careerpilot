@@ -20,3 +20,9 @@ The Celery worker claims existing execution records. A durable discovery record 
 ## Phase 04 decisions
 
 Assessment reuses the PostgreSQL execution ledger and Celery workers. Validated professional requirements, independent language requirements and professional match artifacts commit separately. PostgreSQL stores immutable final decisions and a separate review queue. Deterministic reconstruction uses current candidate policies and evidence. The qualified vacancy API excludes stale and previously applied records.
+
+## Phase 04.1 decisions
+
+Candidate-private integration instances share the existing credential vault. PostgreSQL records request reservations and outcomes and enforces daily and monthly limits under the integration row lock. Celery discovery reads only currently authorized configuration and credentials. External listings use the existing canonical vacancy pipeline. JD provenance identifies partial content, which cannot replace a known complete JD. Geography versions affect search planning and eligibility independently of professional assessment.
+
+Gmail uses Google authorization code and PKCE with a one-time browser-bound state. Mailbox polling retains a cursor and message idempotency markers without storing raw mail. Remote MCP and custom REST use fixed-purpose mappings and public DNS-pinned HTTPS destinations. Direct API and email input remain untrusted.

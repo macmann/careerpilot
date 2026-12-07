@@ -265,6 +265,9 @@ def dispatch():
     from app.discovery import dispatch_due, outbox
 
     dispatch_due()
+    from app.gmail import dispatch_mail
+
+    dispatch_mail()
     outbox()
 
     from app.assessment_worker import outbox as assessment_outbox

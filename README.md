@@ -49,3 +49,9 @@ See [source capabilities](docs/SOURCE_CAPABILITY_MATRIX.md) and [deployment](doc
 In **Assessments**, authorize AI data processing, set batch limits, and optionally enable assessment after discovery. Set the professional threshold and language policy in Agent Settings and task models and budgets in Integrations. Run assessment from a vacancy or assess a batch. Read independent gate evidence and decision history from the job detail. Qualified Vacancies lists current handoffs for future document preparation.
 
 See [assessment architecture](docs/ASSESSMENT_ENGINE.md) and [provider usage](docs/AI_USAGE_AND_BUDGETS.md).
+
+## API discovery and native alerts
+
+Configure authorized job APIs, employer feeds, remote MCP, or Gmail in **Integrations**. Set countries, cities and remote eligibility in **Agent Settings → Search geography**. Manual and scheduled retrieval share the existing vacancy pipeline and only complete employer content can enter Phase 04 assessment.
+
+See [API-first discovery](docs/API_FIRST_DISCOVERY.md), [Gmail setup](docs/GMAIL_JOB_ALERTS.md), and [MCP setup](docs/REMOTE_MCP_DISCOVERY.md).

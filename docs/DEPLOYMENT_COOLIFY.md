@@ -65,3 +65,7 @@ The existing Celery worker and Beat process handle discovery. Default limits inc
 ## Phase 04 rollout
 
 The existing migration service applies `0004_assessment`. No new dependencies, environment variables or services are required. The assessment worker uses existing Celery slots and can occupy one during provider requests. PostgreSQL grows with structured requirements, assessments, decisions and review history. Verify migration completion, provider Chat Completions compatibility for each task model, an owner-authorized disposable assessment, and the target host's billing and egress behavior before enabling automatic assessment.
+
+## Phase 04.1 rollout
+
+Apply `0005_integrations` through the existing migration service. Provider credentials and settings are configured in the app. No provider-specific environment variables, paid geocoding service or new containers are required. The existing Beat and worker processes handle discovery and Gmail polling. Allow only the outbound domains required by enabled integrations. Verify OAuth with the exact public callback URL, current access permissions, provider pagination, rate limits and data-retention terms on the target host.

@@ -94,3 +94,11 @@ Paths retain candidate authorization and the `/api/v1` prefix.
 | `/assessment-reviews/{id}/resolve` | POST | Record a review, skip, or correct unresolved language interpretation |
 | `/qualified-jobs` | GET | Read current qualified vacancy handoffs |
 | `/assessments/statistics`, `/assessments/cache-statistics` | GET | Read observed attempts, cache reuse and cost estimates |
+
+## Phase 04.1
+
+- `/integrations` lists and creates provider instances. `/integrations/{id}` reads, updates and archives. Instance operations include `/test`, `/enable`, `/disable`, `/usage`, and `/credentials` deletion.
+- `/integrations/mcp/{id}/tools` inspects schemas using the configured connection. The instance test calls a configured search mapping.
+- `/integrations/gmail` reports the trusted callback and connection overview. Instance routes include `/connect`, `/disconnect`, `/labels`, `/sync`, and `/sync-history`. `/integrations/gmail/callback` consumes the single-use browser-bound state.
+- `/geography/countries`, `/geography/cities`, `/preferences/locations`, and `/discovery/location-plan` expose search geography and deterministic query expansion.
+- `/discovery/providers`, `/discovery/providers/{id}/run`, `/discovery/usage`, and `/discovery/provider-statistics` expose the authorization and usage ledger.

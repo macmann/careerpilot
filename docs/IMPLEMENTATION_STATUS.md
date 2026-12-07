@@ -82,3 +82,22 @@ Assessments now use separate validated AI artifacts for JD requirements, languag
 - Synchronous policy updates recalculate up to ten recently assessed vacancies with reusable artifacts. Older stale results remain in history and require batch recalculation before qualification. The review correction form directly supports language interpretation. Other corrections use verified facts or edited JD inputs.
 - Running assessments stop between stages on cancellation. A request already in flight can finish and incur a provider charge. Budget bounds and estimated costs depend on configured limits, price data and reported usage.
 - Phase 5 has current qualification inputs and evidence references. Document generation and submission remain planned. Phase 3 employer feed restrictions remain in effect.
+
+## Phase 04.1
+
+External integration settings now configure Adzuna, Jooble, Arbeitnow, Greenhouse, Lever, Personio, administrator-approved REST and remote MCP, and Gmail. Instances use the existing encrypted vault and discovery worker. Quota reservations, observed requests, configurable cost estimates and stored vacancy coverage are visible. Geographic search supports country lists, nationwide and custom city targets, radii, work arrangement and conservative remote eligibility checks.
+
+Google OAuth binds authorization to the expected mailbox, active session and one-time browser state. Scheduled Gmail synchronization uses history cursors and durable message IDs and parses recognized vacancy links without following redirects or retaining raw email. All sources use the canonical vacancy pipeline. Partial descriptions remain ineligible for assessment and cannot replace a known complete JD. Default geography preserves existing Phase 04 decision fingerprints.
+
+### Validation
+
+- 42 backend tests passed against PostgreSQL and Redis. Controlled results include a ten-listing paginated Adzuna import with six new and four reused vacancies, cross-provider consolidation, quota blocking, a partial JD kept out of assessment, MCP tool allowlisting, one-time Gmail authorization, and five native links imported once across two mailbox polls.
+- Frontend ESLint and TypeScript passed. Both production Docker images built. The existing Compose services started and reported healthy. All six Chromium checks passed against the healthy standalone stack, including integration configuration and multiple geographic targets.
+- Seeded migration from `0004_assessment` to `0005_integrations` preserved accounts, settings, candidate files, vacancies, execution history and assessment artifacts. Alembic reported no drift.
+
+### Remaining limitations
+
+- Cloud egress blocked documentation and provider probes. Provider auth, pagination contracts, compliance terms, Google refresh and revocation, provider billing and target-host deployment require live verification.
+- Indeed MCP and direct board discovery remain restricted. Optional JSearch was left disabled pending permission verification. The configured MCP client uses a constrained Streamable HTTP implementation with bearer authentication. General-purpose MCP OAuth enrollment and SDK-based protocol coverage remain open.
+- Gmail parses supported direct links. Redirect-only alerts, complete metadata extraction for arbitrary email layouts and provider-specific data-retention automation remain open. No unrestricted URL enrichment is enabled.
+- Geography uses ISO country labels and a starter city list with custom entry. Ambiguous distance or remote eligibility requires review. Coverage reflects stored results and observed requests rather than total market coverage.

@@ -24,3 +24,9 @@
 
 - Added evidence-backed professional matching, independent language and additional eligibility gates, and deterministic qualification.
 - Added reusable stage artifacts, decision history, batch progress, review and current Phase 5 handoff.
+
+## Phase 04.1
+
+- Added authorized API and MCP integration instances, encrypted provider settings, request accounting and geographic query planning.
+- Added read-only Gmail OAuth, incremental native alert ingestion and candidate-facing source coverage.
+- Preserved complete JDs when aggregators supply snippets and kept geographic eligibility independent from professional scoring.

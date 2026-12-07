@@ -1,0 +1,339 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { api } from "@/lib/api";
+import { Editor, type Schema } from "./candidate";
+import { useIdentity } from "./shell";
+
+type Values = Record<string, unknown>;
+type Provider = "adzuna" | "jooble" | "arbeitnow" | "greenhouse" | "lever" | "personio" | "rest" | "mcp" | "gmail";
+type Integration = {
+  id: string; provider: Provider; name: string; enabled: boolean; revision: number; settings: Values;
+  has_credentials: boolean; health: { status?: string; authorized?: boolean; last_error?: string; last_success_at?: string };
+};
+type Registry = {
+  items: Integration[];
+  providers: Record<Provider, { auth: string; geography: string[]; description: string }>;
+  restricted: string[];
+};
+type Mail = { callback_url: string; scope: string; mailboxes: {
+  integration_id: string; email: string; next_sync_at: string | null; last_sync_at: string | null;
+}[] };
+type City = { name: string; radius_km: number };
+type Target = { country: string; nationwide: boolean; cities: City[] };
+type Geography = { targets: Target[]; work_arrangements: string[]; remote_scope: string; willing_to_relocate: boolean };
+type Country = { code: string; name: string };
+type Statistics = { integration_id: string; requests: number; requests_today: number;
+  unknown_cost_requests: number; estimated_usd: number | null;
+  source_listings?: number; unique_vacancies?: number; complete_jds?: number };
+type ActionResult = { url?: string; status?: string; message?: string; results?: number; id?: string };
+type Tool = { name: string; description: string; input_schema: Values };
+
+const names: Record<Provider, string> = {
+  adzuna: "Adzuna", jooble: "Jooble", arbeitnow: "Arbeitnow", greenhouse: "Greenhouse", lever: "Lever", personio: "Personio",
+  rest: "Authorized REST API", mcp: "Remote MCP", gmail: "Gmail",
+};
+const title = (value: string) => value.replace(/[-_]/g, " ").replace(/^./, c => c.toUpperCase());
+const date = (value?: string | null) => value ? new Date(value).toLocaleString() : "—";
+
+function useRead<T>(path: string, interval?: number) {
+  return useQuery({ queryKey: ["integrations", path], queryFn: () => api<T>(path), refetchInterval: interval });
+}
+function useWrite<T>() {
+  const identity = useIdentity();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path, data, method = "POST" }: { path: string; data?: unknown; method?: string }) =>
+      api<T>(path, { method, headers: { "x-csrf-token": identity.csrf },
+        body: data === undefined ? undefined : JSON.stringify(data) }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["integrations"] });
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+    },
+  });
+}
+function Message({ error, waiting }: { error?: Error | null; waiting?: boolean }) {
+  if (error) return <p className="notice error" role="alert">{error.message}</p>;
+  return waiting ? <p role="status" className="loading">Loading…</p> : null;
+}
+function Panel({ heading, children }: { heading: string; children: ReactNode }) {
+  return <section className="panel phase-panel"><h2>{heading}</h2>{children}</section>;
+}
+const common = ["priority", "timeout_seconds", "max_pages", "page_size", "daily_limit", "monthly_limit", "cost_per_request_usd"];
+const rest = ["endpoint", "auth", "query_parameter", "country_parameter", "location_parameter", "page_parameter", "mapping"];
+const fields: Record<Provider, string[]> = {
+  adzuna: [...common, "country"], jooble: [...common, "country"], arbeitnow: common,
+  greenhouse: [...common, "board_account", "company", "country"],
+  lever: [...common, "board_account", "board_region", "company", "country"],
+  personio: [...common, "endpoint", "company", "country"],
+  rest: [...common, ...rest, "country"], mcp: [...common, ...rest, "search_tool", "detail_tool", "detail_id_parameter", "max_detail_requests"],
+  gmail: ["client_id", "mailbox_email", "monitor", "interval_minutes", "lookback_days", "included_labels",
+    "excluded_labels", "senders", "subject_keywords", "max_messages", "max_message_kb",
+    "timeout_seconds", "daily_limit", "monthly_limit"],
+};
+
+function IntegrationEditor({ model, provider, record, close }: {
+  model: Schema; provider: Provider; record?: Integration; close: () => void;
+}) {
+  const write = useWrite<Integration>();
+  const [name, setName] = useState(record?.name ?? names[provider]);
+  const [enabled, setEnabled] = useState(record?.enabled ?? false);
+  const [authorized, setAuthorized] = useState(record?.health.authorized ?? false);
+  const [secret, setSecret] = useState("");
+  const [applicationId, setApplicationId] = useState("");
+  const filtered = { ...model, properties: Object.fromEntries(
+    Object.entries(model.properties ?? {}).filter(([key]) => fields[provider].includes(key)),
+  ) };
+  return <div className="phase-content">
+    <div className="field-grid">
+      <label>Integration name<input maxLength={250} value={name} onChange={event => setName(event.target.value)} /></label>
+      {provider === "adzuna" && <label>Application ID<input type="password" autoComplete="new-password"
+        value={applicationId} onChange={event => setApplicationId(event.target.value)} /></label>}
+      {!["arbeitnow", "greenhouse", "lever", "personio"].includes(provider) && <label>{provider === "gmail" ? "Google OAuth client secret" : "API key or bearer token"}
+        <input type="password" autoComplete="new-password" value={secret}
+          placeholder={record?.has_credentials ? "Credential saved" : undefined} onChange={event => setSecret(event.target.value)} /></label>}
+      <label className="check"><input type="checkbox" checked={authorized}
+        onChange={event => setAuthorized(event.target.checked)} />I confirm permission to retrieve and retain data from this provider</label>
+      <label className="check"><input type="checkbox" checked={enabled}
+        onChange={event => setEnabled(event.target.checked)} />Enable this integration</label>
+    </div>
+    <Editor model={filtered} initial={record?.settings ?? {}} busy={write.isPending} title="Save integration"
+      save={(settings, done) => write.mutate({
+        path: record ? `/integrations/${record.id}` : "/integrations", method: record ? "PUT" : "POST",
+        data: { name, enabled, authorized, provider, settings, secret: secret || undefined, application_id: applicationId || undefined },
+      }, { onSuccess: () => { setSecret(""); setApplicationId(""); done(); close(); } })} />
+    <Message error={write.error} />
+    <button className="button" type="button" onClick={close}>Close editor</button>
+  </div>;
+}
+
+function IntegrationActions({ record, mailbox }: { record: Integration; mailbox?: Mail["mailboxes"][number] }) {
+  const action = useWrite<ActionResult>();
+  const [tools, setTools] = useState<Tool[] | null>(null);
+  const [labels, setLabels] = useState<{ id: string; name: string }[] | null>(null);
+  const [actionError, setActionError] = useState<Error | null>(null);
+  const [keywords, setKeywords] = useState("software");
+  const [location, setLocation] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const path = `/integrations/${record.id}`;
+  const gmail = record.provider === "gmail";
+  async function inspect(kind: "tools" | "labels") {
+    setActionError(null);
+    try {
+      if (kind === "tools") setTools(await api<Tool[]>(`/integrations/mcp/${record.id}/tools`));
+      else setLabels(await api<{ id: string; name: string }[]>(`/integrations/gmail/${record.id}/labels`));
+    } catch (error) {
+      setActionError(error instanceof Error ? error : new Error("Request failed"));
+    }
+  }
+  return <>
+    {gmail && mailbox && <p>Mailbox {mailbox.email} · Last synced {date(mailbox.last_sync_at)} · Next sync {date(mailbox.next_sync_at)}</p>}
+    {!gmail && <div className="field-grid">
+      <label>Test keywords<input value={keywords} maxLength={250} onChange={event => setKeywords(event.target.value)} /></label>
+      <label>Test location<input value={location} maxLength={250} onChange={event => setLocation(event.target.value)} /></label>
+    </div>}
+    <div className="phase-actions">
+      <button className="button" disabled={action.isPending} onClick={() => action.mutate({
+        path: `${path}/test`, data: { keywords, location: location || null },
+      })}>Test connection</button>
+      {record.provider === "mcp" && <button className="button" onClick={() => void inspect("tools")}>Inspect available tools</button>}
+      {gmail && <button className="button" disabled={action.isPending || !record.enabled} onClick={() => action.mutate({
+        path: `/integrations/gmail/${record.id}/connect`,
+      }, { onSuccess: result => { if (result.url) window.location.assign(result.url); } })}>{mailbox ? "Reconnect Gmail" : "Connect Gmail"}</button>}
+      {gmail && mailbox && <>
+        <button className="button" onClick={() => void inspect("labels")}>Inspect label IDs</button>
+        <button className="button" disabled={action.isPending} onClick={() => action.mutate({
+          path: `/integrations/gmail/${record.id}/disconnect`,
+        })}>Disconnect Gmail</button>
+        <button className="button" onClick={() => setHistoryOpen(!historyOpen)}>Synchronization history</button>
+      </>}
+      <button className="button" disabled={action.isPending || !record.enabled} onClick={() => action.mutate({
+        path: gmail ? `/integrations/gmail/${record.id}/sync` : `/discovery/providers/${record.id}/run`,
+      })}>{gmail ? "Sync now" : "Run discovery"}</button>
+      <button className="button" disabled={action.isPending} onClick={() => action.mutate({
+        path: `${path}/${record.enabled ? "disable" : "enable"}`,
+      })}>{record.enabled ? "Disable" : "Enable"}</button>
+      {record.has_credentials && <button className="button" disabled={action.isPending} onClick={() => {
+        if (window.confirm("Delete the saved credential and disable this integration?")) action.mutate({
+          path: `${path}/credentials`, method: "DELETE",
+        });
+      }}>Delete credential</button>}
+      <button className="button" disabled={action.isPending} onClick={() => {
+        if (window.confirm("Archive this integration? Its discovery history will remain.")) action.mutate({ path, method: "DELETE" });
+      }}>Archive</button>
+    </div>
+    <Message error={action.error ?? actionError} />
+    {action.data?.status && <p role="status">{title(action.data.status)}
+      {action.data.results !== undefined && ` · ${action.data.results} results`}
+      {action.data.message && ` · ${action.data.message}`}</p>}
+    {action.data?.id && <p role="status">Queued. Follow progress in <Link className="text-link" href="/jobs">Discovered Jobs</Link>.</p>}
+    {tools && <ul className="record-list">{tools.map(tool => <li className="phase-record" key={tool.name}>
+      <strong>{tool.name}</strong><p>{tool.description}</p>
+      <details><summary>Input schema</summary><pre className="job-description">{JSON.stringify(tool.input_schema, null, 2)}</pre></details>
+    </li>)}</ul>}
+    {labels && <ul className="record-list">{labels.map(label => <li key={label.id}>{label.name} · <code>{label.id}</code></li>)}</ul>}
+    {historyOpen && <SyncHistory id={record.id} />}
+  </>;
+}
+
+function SyncHistory({ id }: { id: string }) {
+  const data = useRead<{ execution_id: string; created_at: string; execution_status: string;
+    source_report?: { status?: string; messages_processed?: number; messages_pending?: number; error?: string } }[]>(
+    `/integrations/gmail/${id}/sync-history`, 5000,
+  );
+  return <div className="phase-content"><Message error={data.error} waiting={data.isPending} />
+    {!data.data?.length && <p>No synchronization history yet.</p>}
+    <ul className="record-list">{data.data?.map(row => <li key={row.execution_id} className="phase-record">
+      <strong>{date(row.created_at)} · {title(row.source_report?.status ?? row.execution_status)}</strong>
+      <p>{row.source_report?.messages_processed ?? 0} messages processed · {row.source_report?.messages_pending ?? 0} pending</p>
+      {row.source_report?.error && <p>{row.source_report.error}</p>}
+    </li>)}</ul>
+  </div>;
+}
+
+function subscribeToLocation(callback: () => void) {
+  window.addEventListener("popstate", callback);
+  return () => window.removeEventListener("popstate", callback);
+}
+
+function readOAuthStatus() {
+  return new URLSearchParams(window.location.search).get("gmail") ?? "";
+}
+
+export function IntegrationHub() {
+  const registry = useRead<Registry>("/integrations", 12000);
+  const schema = useRead<{ provider: Schema }>("/integrations/field-schemas");
+  const mail = useRead<Mail>("/integrations/gmail");
+  const stats = useRead<Statistics[]>("/discovery/provider-statistics", 12000);
+  const [provider, setProvider] = useState<Provider>("adzuna");
+  const [editing, setEditing] = useState<string | null>(null);
+  const oauth = useSyncExternalStore(subscribeToLocation, readOAuthStatus, () => "");
+  return <div className="phase-content">
+    <Panel heading="Discovery and email integrations">
+      <p>Authorize job APIs, employer feeds, remote MCP tools, or read-only native alerts. Public Greenhouse and Lever boards are configured in <Link className="text-link" href="/jobs">Discovered Jobs</Link>.</p>
+      <Message error={registry.error ?? schema.error ?? mail.error} waiting={registry.isPending} />
+      {oauth && <p role="status" className={oauth === "connected" ? "notice success" : "notice error"}>
+        {oauth === "connected" ? "Gmail mailbox connected." : "Gmail authorization failed. Check the callback URL and expected mailbox, then reconnect."}
+      </p>}
+      <div className="phase-actions">
+        <label>Integration provider<select value={provider} onChange={event => setProvider(event.target.value as Provider)}>
+          {Object.entries(names).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+        </select></label>
+        <button className="button primary" disabled={!schema.data} onClick={() => setEditing("new")}>Add integration</button>
+      </div>
+      {editing === "new" && schema.data && <IntegrationEditor key={provider} model={schema.data.provider}
+        provider={provider} close={() => setEditing(null)} />}
+      {registry.data?.restricted.length ? <p>Restricted access · {registry.data.restricted.join(", ")}</p> : null}
+    </Panel>
+    <Panel heading="Google OAuth setup">
+      <p>Enable the Gmail API in your Google Cloud project, configure the OAuth consent screen and add your account as a test user where required. Create a Web application OAuth client and register this exact redirect URI.</p>
+      <code className="job-description">{mail.data?.callback_url ?? "Loading callback URL…"}</code>
+      <p>CareerPilot asks for {mail.data?.scope ?? "Gmail read-only access"}. Use sender or label filters for native job alerts. Google testing-mode refresh tokens can expire and require reconnection.</p>
+      <a className="text-link" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Google Cloud credentials</a>
+    </Panel>
+    {registry.data?.items.map(record => {
+      const meter = stats.data?.find(item => item.integration_id === record.id);
+      return <Panel key={record.id} heading={record.name}>
+        <p>{names[record.provider]} · {title(record.health.status ?? "configured")} · {record.enabled ? "Enabled" : "Disabled"}</p>
+        <p>{registry.data.providers[record.provider].auth} · Geography {registry.data.providers[record.provider].geography.join(", ")}</p>
+        <p>{meter?.requests ?? 0} observed requests · {meter?.requests_today ?? 0} today ·
+          {" "}{meter?.estimated_usd != null ? `Estimated USD ${meter.estimated_usd}` : "Cost unknown"}
+          {meter?.unknown_cost_requests ? ` · ${meter.unknown_cost_requests} requests without a cost estimate` : ""}</p>
+        {meter?.unique_vacancies !== undefined && <p>{meter.source_listings} source listings ·
+          {" "}{meter.unique_vacancies} unique vacancies · {meter.complete_jds} with a complete JD</p>}
+        {record.health.last_error && <p className="notice error">{record.health.last_error}</p>}
+        <button className="button" onClick={() => setEditing(editing === record.id ? null : record.id)}>Edit integration</button>
+        {editing === record.id && schema.data && <IntegrationEditor model={schema.data.provider} provider={record.provider}
+          record={record} close={() => setEditing(null)} />}
+        <IntegrationActions record={record} mailbox={mail.data?.mailboxes.find(box => box.integration_id === record.id)} />
+      </Panel>;
+    })}
+  </div>;
+}
+
+function CountryCities({ target, change }: { target: Target; change: (item: Target) => void }) {
+  const [city, setCity] = useState("");
+  const [radius, setRadius] = useState("0");
+  const choices = useRead<{ name: string }[]>(`/geography/cities?country=${target.country}`);
+  const datalist = `cities-${target.country}`;
+  return <>
+    <label className="check"><input type="checkbox" checked={target.nationwide}
+      onChange={event => change({ ...target, nationwide: event.target.checked })} />Nationwide search</label>
+    {!target.nationwide && <>
+      <ul className="record-list">{target.cities.map((item, index) => <li className="phase-record" key={item.name}>
+        {item.name} · {item.radius_km === 0 ? "City only" : `${item.radius_km} km`}
+        <button className="button" onClick={() => change({
+          ...target, cities: target.cities.filter((_, position) => position !== index),
+        })}>Remove city</button>
+      </li>)}</ul>
+      <div className="phase-actions">
+        <label>City or custom location<input list={datalist} value={city} maxLength={250} onChange={event => setCity(event.target.value)} /></label>
+        <datalist id={datalist}>{choices.data?.map(item => <option key={item.name} value={item.name} />)}</datalist>
+        <label>Radius in km<input type="number" min={0} max={250} value={radius} onChange={event => setRadius(event.target.value)} /></label>
+        <button className="button" disabled={!city.trim() || Number(radius) < 0 || Number(radius) > 250 ||
+          target.cities.some(item => item.name.toLowerCase() === city.trim().toLowerCase())}
+          onClick={() => { change({ ...target, cities: [...target.cities, { name: city.trim(), radius_km: Number(radius) }] }); setCity(""); }}>
+          Add city
+        </button>
+      </div>
+    </>}
+  </>;
+}
+
+export function LocationPreferences() {
+  const existing = useRead<Geography>("/preferences/locations");
+  const countries = useRead<Country[]>("/geography/countries");
+  const [draft, setDraft] = useState<Geography | null>(null);
+  const [country, setCountry] = useState("");
+  const write = useWrite<Geography>();
+  const value = draft ?? existing.data;
+  const lookup = (code: string) => countries.data?.find(item => item.code === code)?.name ?? code;
+  const formats = [["onsite", "On-site"], ["hybrid", "Hybrid"], ["remote", "Remote"]];
+  return <Panel heading="Search geography">
+    <Message error={existing.error ?? countries.error ?? write.error} waiting={existing.isPending} />
+    {value && <>
+      <div className="phase-actions">
+        <label>Country code or name<input list="job-discovery-countries" value={country} onChange={event => setCountry(event.target.value)} /></label>
+        <datalist id="job-discovery-countries">{countries.data?.map(item =>
+          <option value={item.code} key={item.code}>{item.name}</option>)}</datalist>
+        <button className="button" disabled={!country.trim()} onClick={() => {
+          const selected = countries.data?.find(item => item.code.toLowerCase() === country.trim().toLowerCase()
+            || item.name.toLowerCase() === country.trim().toLowerCase());
+          if (selected && !value.targets.some(item => item.country === selected.code)) {
+            setDraft({ ...value, targets: [...value.targets, { country: selected.code, nationwide: true, cities: [] }] });
+            setCountry("");
+          }
+        }}>Add country</button>
+      </div>
+      {value.targets.map((target, index) => <div className="phase-record" key={target.country}>
+        <h3>{lookup(target.country)}</h3>
+        <CountryCities target={target} change={item => setDraft({
+          ...value, targets: value.targets.map((before, position) => position === index ? item : before),
+        })} />
+        <button className="button" onClick={() => setDraft({
+          ...value, targets: value.targets.filter(item => item.country !== target.country),
+        })}>Remove country</button>
+      </div>)}
+      <fieldset className="phase-fields"><legend>Work arrangements</legend>
+        {formats.map(([key, label]) => <label key={key} className="check"><input type="checkbox"
+          checked={value.work_arrangements.includes(key)} onChange={event => setDraft({
+            ...value, work_arrangements: event.target.checked ? [...value.work_arrangements, key]
+              : value.work_arrangements.filter(item => item !== key),
+          })} />{label}</label>)}
+      </fieldset>
+      <label>Remote eligibility<select value={value.remote_scope} onChange={event => setDraft({ ...value, remote_scope: event.target.value })}>
+        <option value="target_countries">Require known eligibility for target countries</option>
+        <option value="worldwide">Require worldwide eligibility</option><option value="any">Allow unspecified remote scope</option>
+      </select></label>
+      <label className="check"><input type="checkbox" checked={value.willing_to_relocate}
+        onChange={event => setDraft({ ...value, willing_to_relocate: event.target.checked })} />Willing to relocate</label>
+      <button className="button primary" disabled={write.isPending} onClick={() => write.mutate({
+        path: "/preferences/locations", method: "PUT", data: value,
+      }, { onSuccess: () => setDraft(null) })}>Save search geography</button>
+      {draft && <p role="status">Unsaved geography changes</p>}
+      {write.isSuccess && !draft && <p role="status">Search geography saved.</p>}
+    </>}
+  </Panel>;
+}

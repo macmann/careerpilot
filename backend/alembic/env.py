@@ -3,6 +3,7 @@ from sqlalchemy import text
 from alembic import context
 from app import (
     assessment_models,  # noqa: F401
+    integration_models,  # noqa: F401
     job_models,  # noqa: F401
 )
 from app.db import engine

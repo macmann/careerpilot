@@ -23,3 +23,7 @@
 ## Phase 04 rollout
 
 Apply the additive assessment migration. Set a verified professional and language profile, professional threshold, and relevant hard filters. Configure a provider and task models. Enable AI assessment consent and run a manual vacancy assessment before opting in to automatic assessment after discovery. Review ambiguous cases and verify qualified results before planning Phase 5.
+
+## Phase 04.1 roadmap adjustment
+
+The API-first discovery and Gmail job-alert work precedes Phase 05. Phase 08 extends the same Gmail authorization, filtering and cursor services for recruitment outcomes. Phase 06 owns application destination execution and permissions. Existing direct-board access restrictions remain in effect.

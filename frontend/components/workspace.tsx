@@ -8,6 +8,7 @@ import { api, ApiError, type Identity } from "@/lib/api";
 import { navigation } from "@/lib/navigation";
 import { CandidateProfile, CandidateReadiness, CandidateSettings, ProviderSettings } from "./candidate";
 import { AssessmentSummary, AssessmentsPage } from "./assessments";
+import { IntegrationHub, LocationPreferences } from "./integrations";
 import { DiscoveredJobs, DiscoverySummary } from "./jobs";
 import { useIdentity } from "./shell";
 
@@ -317,6 +318,7 @@ function IntegrationsPage() {
   const [provider, setProvider] = useState("openai-compatible");
   return <><Heading title="Integrations" description="Configure AI connectivity and manage integration credentials." />
     <ProviderSettings />
+    <IntegrationHub />
     <Panel title="Credential vault"><label className="select-label">Provider<select value={provider} onChange={(event) => setProvider(event.target.value)}>
       <option value="openai-compatible">OpenAI-compatible</option><option value="gmail">Gmail</option>
       <option value="microsoft-graph">Microsoft Graph</option><option value="telegram">Telegram</option>
@@ -424,7 +426,7 @@ export function Section({ section }: { section: string }) {
     case "profile": return <CandidateProfile legacy={<LegacyProfile />} />;
     case "jobs": return <DiscoveredJobs />;
     case "assessments": return <AssessmentsPage />;
-    case "settings": return <><SettingsPage /><CandidateSettings /></>;
+    case "settings": return <><SettingsPage /><LocationPreferences /><CandidateSettings /></>;
     case "documents": return <DocumentsPage />;
     case "integrations": return <IntegrationsPage />;
     case "executions": return <ExecutionsPage />;

@@ -201,3 +201,25 @@ test("configures assessment permission and explains a blocked vacancy", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("configures a discovery integration and multiple geographic targets", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Integrations", exact: true }).click();
+  await page.getByRole("combobox", { name: "Integration provider" }).selectOption("arbeitnow");
+  await page.getByRole("button", { name: "Add integration", exact: true }).click();
+  await page.getByRole("button", { name: "Save integration", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Arbeitnow", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Agent Settings", exact: true }).click();
+  await page.getByLabel("Country code or name").fill("DE");
+  await page.getByRole("button", { name: "Add country", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Germany", exact: true })).toBeVisible();
+  await page.getByLabel("Country code or name").fill("SG");
+  await page.getByRole("button", { name: "Add country", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Singapore", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save search geography" }).click();
+  await expect(page.getByText("Search geography saved.")).toBeVisible();
+});

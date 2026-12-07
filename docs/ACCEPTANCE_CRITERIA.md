@@ -35,3 +35,11 @@
 | Previous application and tenant scope | Previous application stays excluded, another candidate cannot access the assessment |
 | Human review | Ambiguous wording enters a recorded review and cannot silently qualify |
 | Delivery | Existing Compose migration applies Phase 4 before serving traffic |
+
+## Phase 04.1 checks
+
+- A provider fixture imports a partial description into the canonical vacancy store. A second provider attaches a source to the same vacancy. A complete existing JD survives a secondary snippet.
+- Provider quotas block outbound calls and secret values remain encrypted and omitted from responses.
+- MCP correlates requests and rejects non-allowlisted tools. Gmail OAuth consumes state once and binds the expected mailbox.
+- Five direct job links from a controlled alert persist once. Gmail history polling reuses the message marker. Country and city plan expansion preserves remote review behavior.
+- Validate live employer feeds, provider contracts and Google token refresh separately on the target deployment.

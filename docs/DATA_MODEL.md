@@ -49,3 +49,7 @@ Every new table references the candidate profile. A canonical vacancy and candid
 - `assessment_runs` adds per-item progress, cancellation and bounded input configuration to the existing execution ledger.
 
 Qualifications read the current decision and validate its inputs without copying private candidate facts to another table.
+
+## Phase 04.1
+
+`external_integrations` stores candidate-owned versioned settings and lifecycle state. `external_integration_requests` stores request reservations, outcomes, estimated cost and optional execution reference. `gmail_mailboxes` holds mailbox identity and incremental discovery checkpoints. `gmail_processed_messages` stores minimal message IDs and normalized import receipts. Credentials and refresh tokens reuse the existing encrypted vault. Geography reuses candidate version history. Source listing details retain provider provenance and JD metadata records completeness.

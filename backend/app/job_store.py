@@ -328,7 +328,8 @@ def track_jd(db, owner, job, listing, posting, method):
         .one_or_none()
     )
     complete = (
-        len(text) >= JD_MINIMUM
+        posting.description_status not in {"partial", "restricted"}
+        and len(text) >= JD_MINIMUM
         and bool(posting.title or job.details.get("title"))
         and bool(posting.employer or job.details.get("employer"))
     )
@@ -347,6 +348,7 @@ def track_jd(db, owner, job, listing, posting, method):
         "version": 1,
         "language": posting.description_language,
         "complete": complete,
+        "status": "complete" if complete else (posting.description_status or "partial"),
     }
     version = (
         db.execute(
@@ -385,6 +387,25 @@ def persist(db, owner, posting, method, execution=None, allow_new=True, listing_
     employer = normalized_text(posting.employer).casefold() if posting.employer else ""
     matches, potentials = matching_jobs(db, owner, details, employer)
     new = False
+    if not source and posting.source_url and source_identity(posting.source_url)[1]:
+        direct = (
+            db.execute(
+                sa.select(vacancies)
+                .join(
+                    listings,
+                    listings.c.job_id == vacancies.c.id,
+                )
+                .where(
+                    scope(listings, owner),
+                    vacancies.c.merged_into.is_(None),
+                    listings.c.details["source_url"].as_string() == posting.source_url,
+                )
+                .limit(3)
+            )
+            .mappings()
+            .all()
+        )
+        matches = list({row.id: row for row in [*matches, *direct]}.values())
     if source:
         job = record(db, owner, source.job_id)
     elif len(matches) == 1:
@@ -445,7 +466,7 @@ def persist(db, owner, posting, method, execution=None, allow_new=True, listing_
     # Explicit corrections win. Secondary copies never replace a complete selected JD.
     select_jd = jd and (
         not existing
-        or existing.listing_id == listing
+        or (existing.listing_id == listing and jd.metadata["complete"])
         or method == "manual"
         or not existing.metadata["complete"]
     )

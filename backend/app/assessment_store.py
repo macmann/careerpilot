@@ -26,6 +26,7 @@ from app.candidate import VERIFIED, configuration, fingerprint, reconfirmation, 
 from app.candidate_jobs import infer, plan
 from app.candidate_schemas import Jobs, LanguagePolicy, Weights
 from app.db import engine, now
+from app.geography import geographic_gate, locations
 from app.job_models import duplicates, vacancies
 from app.job_store import effective_availability, event, record, saved_description
 from app.models import facts, profiles
@@ -102,6 +103,7 @@ def current_inputs(db, owner, job, jd=None):
         )
     )
     availability = effective_availability(job)
+    geography = locations(db, owner)
     owner_config = {
         "weights": weights,
         "threshold": threshold,
@@ -146,6 +148,9 @@ def current_inputs(db, owner, job, jd=None):
             rule["field"]: job.details.get(rule["field"]) for rule in preferences["rules"]
         },
     }
+    if geography.targets or geography.work_arrangements:
+        owner_config["geography"] = geography.model_dump(mode="json")
+        owner_config["details"]["remote_scope"] = job.details.get("remote_scope")
     if any(fact["value"].get("expires") for fact in verified):
         owner_config["date"] = datetime.now(UTC).date().isoformat()
     professional_key = fingerprint({"facts": professional, "instructions": instructions})
@@ -165,6 +170,7 @@ def current_inputs(db, owner, job, jd=None):
         "threshold": threshold,
         "language_policy": language_policy,
         "preferences": preferences,
+        "geography": geography,
         "settings": settings,
         "pending_duplicate": pending_duplicate,
         "availability": availability,
@@ -399,6 +405,19 @@ def build_decision(db, owner, job, current, requirement, language, professional)
         current["verified"],
         Jobs.model_validate(current["preferences"]),
     )
+    if current["geography"].targets or current["geography"].work_arrangements:
+        location = geographic_gate(job.details, current["geography"])
+        extra["requirements"].append(
+            {
+                "id": "candidate-geography",
+                "group": None,
+                "necessity": "mandatory",
+                "description": "Configured geographic and remote-work eligibility",
+                "result": location,
+            }
+        )
+        if location == "fail" or (location == "review" and extra["status"] == "pass"):
+            extra["status"] = location
     score, effective = weighted_score(
         professional.result["categories"], Weights.model_validate(current["weights"])
     )

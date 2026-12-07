@@ -11,7 +11,7 @@ import { useIdentity } from "./shell";
 
 type Values = Record<string, unknown>;
 type JobFields = {
-  source?: string; title?: string; employer?: string; country?: string; city?: string;
+  source?: string; publisher?: string; title?: string; employer?: string; country?: string; city?: string;
   location?: string; employment_type?: string; work_arrangement?: string;
   salary_min?: number; salary_max?: number; currency?: string; salary_period?: string;
   source_url?: string; application_url?: string; application_method?: string;
@@ -234,7 +234,7 @@ function VacancyList() {
       <details>
         <summary>More filters</summary>
         <div className="field-grid">
-          <label>Source<select name="source"><option value="">All sources</option>{["linkedin", "indeed", "stepstone", "greenhouse", "lever", "manual"]
+          <label>Source<select name="source"><option value="">All sources</option>{["linkedin", "indeed", "stepstone", "greenhouse", "lever", "adzuna", "jooble", "arbeitnow", "personio", "rest", "mcp", "manual"]
             .map(source => <option key={source} value={source}>{title(source)}</option>)}</select></label>
           <label>Availability<select name="availability"><option value="">All</option>
             {["active", "unknown", "closed", "removed", "expired", "temporarily_unavailable"].map(status =>
@@ -354,6 +354,7 @@ function DiscoverySettings() {
     "discovery-limits": "Resource limits" } as const;
   return <>
     <Panel heading="Source availability">
+      <Link className="text-link" href="/integrations">Configure discovery APIs, MCP and Gmail</Link>
       <Notice error={sources.error ?? settings.error ?? schemas.error} waiting={sources.isPending || settings.isPending} />
       <ul className="record-list">{Object.entries(sources.data?.capabilities ?? {}).map(([key, info]) =>
         <li className="phase-record" key={key}><strong>{info.name}</strong> · {info.status}
@@ -453,7 +454,7 @@ export function VacancyDetails({ id }: { id: string }) {
       </Panel>
       <Panel heading="Source listings">
         <ul className="record-list">{data.sources.map(source => <li className="phase-record" key={source.id}>
-          <strong>{title(source.source)}</strong>
+          <strong>{title(source.source)}</strong>{source.details.publisher && ` · ${source.details.publisher}`}
           <p>First seen {date(source.created_at)} · Last seen {date(source.last_seen_at)}</p>
           <div className="phase-actions">{source.details.source_url && <a className="text-link" href={source.details.source_url}
             target="_blank" rel="noreferrer">Open original listing</a>}

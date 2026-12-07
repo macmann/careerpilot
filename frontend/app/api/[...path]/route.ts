@@ -24,7 +24,7 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     );
     const output = new Headers();
     for (const name of ["content-type", "content-disposition", "content-range", "accept-ranges",
-      "cache-control", "x-correlation-id", "retry-after"]) {
+      "cache-control", "x-correlation-id", "retry-after", "location", "referrer-policy"]) {
       const value = result.headers.get(name);
       if (value) output.set(name, value);
     }
