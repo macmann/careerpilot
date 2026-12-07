@@ -59,3 +59,7 @@ See [API-first discovery](docs/API_FIRST_DISCOVERY.md), [Gmail setup](docs/GMAIL
 ## Application documents
 
 Phase 05 prepares vacancy-specific CVs and cover letters for qualified vacancies. Open **Documents** to review packages, evidence, downloads, approvals and batch runs. Configure document preferences in **Agent Settings**. See [Document generation](docs/DOCUMENT_GENERATION.md).
+
+## Application execution
+
+Open a ready document package, select **Plan application**, and use **Applications** to review and authorize it. External sites currently use manual handoff. A separate disposable fixture overlay provides authorized test API and Chromium paths. See [Application execution](docs/APPLICATION_EXECUTION_ENGINE.md) and [Browser worker deployment](docs/BROWSER_WORKER.md).

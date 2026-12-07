@@ -6,6 +6,7 @@ x-backend: &backend
   init: true
   environment: &backend-env
     APP_NAME: ${APP_NAME:-CareerPilot AI}
+    APPLICATION_FIXTURE_ENABLED: ${APPLICATION_FIXTURE_ENABLED:-false}
     APP_ENV: ${APP_ENV:-production}
     APP_BASE_URL: ${APP_BASE_URL:?Set the public frontend origin}
     APP_SECRET_KEY: ${APP_SECRET_KEY:?Generate a random session secret}

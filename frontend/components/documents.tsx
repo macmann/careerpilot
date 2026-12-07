@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
+import { PrepareApplication } from "./applications";
 
 type Claim = { evidence_id: string; text: string };
 type Artifact = { format: string; sha256: string };
@@ -180,6 +181,7 @@ export function PreparedDocuments() {
         <Link className="text-link" href={`/jobs/${item.job_id}`}>{item.manifest.title ?? "Vacancy"}</Link>
         {item.manifest.employer && <p>{item.manifest.employer}</p>}
         <p><strong>{label(item.status)}</strong> · Quality {label(item.quality_result)}</p>
+        {item.status === "ready" && <PrepareApplication packageId={item.id} jobId={item.job_id} />}
         <ul>{item.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>
         {Object.entries(item.documents).map(([kind, document]) =>
           <DocumentVersion key={document.id} kind={kind} document={document} status={item.status} />)}

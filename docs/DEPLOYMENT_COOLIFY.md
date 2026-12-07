@@ -73,3 +73,7 @@ Apply `0005_integrations` through the existing migration service. Provider crede
 ## Phase 05 rollout
 
 Back up PostgreSQL and private storage, then deploy the existing Compose services together. The migrate service upgrades to `0006_documents` before the application starts. Keep backend and worker on the shared persistent file volume. ReportLab, python-docx and the embedded PDF font are included in the backend image. No new environment variables are required. Validate migrate, backend, worker, scheduler and frontend health before accepting document workloads.
+
+## Phase 06 rollout
+
+Use the existing Compose production services and run the additive application and browser migrations before serving traffic. Production provides the manual handoff and requires no provider-specific environment variables. Use the fixture overlay on a separate development or test stack only. Do not publish the fixture worker, service ports, or profiles. See [Browser worker](BROWSER_WORKER.md).

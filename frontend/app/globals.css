@@ -230,3 +230,15 @@ textarea { resize: vertical; }
   align-items: center;
   gap: 8px;
 }
+
+.browser-frame {
+  display: block;
+  width: 100%;
+  max-width: 1100px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: crosshair;
+}
+.browser-frame:disabled { cursor: default; opacity: 1; }
+.browser-frame img { display: block; width: 100%; height: auto; }

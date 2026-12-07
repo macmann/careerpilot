@@ -30,3 +30,7 @@ Gmail uses Google authorization code and PKCE with a one-time browser-bound stat
 ## Phase 05 document pipeline
 
 The existing authenticated API and durable execution queue coordinate candidate-scoped content, renders, approvals and package records. Approved facts and typed model selections feed deterministic templates. See [Document quality](DOCUMENT_QUALITY_GATE.md).
+
+## Application execution and controlled browser
+
+Application execution consumes the existing Phase 05 handoff. It persists candidate-owned plans, authorizations and events before calling a fixed private fixture adapter. The optional browser service owns its isolated Chromium runtime and profiles. See [Application execution](APPLICATION_EXECUTION_ENGINE.md).

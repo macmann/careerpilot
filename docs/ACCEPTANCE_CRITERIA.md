@@ -47,3 +47,7 @@
 ## Phase 05 application documents
 
 Acceptance requires qualification freshness, evidence rejection and bounded repair, valid extractable PDF and DOCX output, exact-copy original mode, immutable revisions, selective cache hits, and refusal of stale or unapproved handoff. See [quality gate](DOCUMENT_QUALITY_GATE.md).
+
+## Phase 06 application execution
+
+Tests cover stale and expired approval, ownership, irreversible-attempt claims, exact file evidence, review controls, duplicate prevention, and uncertain receipt recovery. Automated submissions use only the isolated fixture.

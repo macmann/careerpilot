@@ -9,7 +9,7 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     return new Response(null, { status: 404 });
   }
   const headers = new Headers();
-  for (const name of ["content-type", "cookie", "origin", "x-csrf-token", "range"]) {
+  for (const name of ["content-type", "cookie", "origin", "x-csrf-token", "range", "x-browser-ticket"]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }

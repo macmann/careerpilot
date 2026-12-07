@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy.dialects.postgresql import insert
 
+from app.application_models import applications
 from app.candidate import candidate, configuration, fingerprint, scope, validated, version
 from app.db import audit, config, engine, now, owned
 from app.discovery import CONFIGS, TASK, enqueue, next_discovery, publish, query_view, settings_for
@@ -602,6 +603,19 @@ def resolve_duplicate(duplicate_id: UUID, action: str, request: Request, actor: 
     if order.get(other.state, 0) > order.get(job.state, 0):
         job, other = other, job
     if action == "confirm":
+        has_active_application = db.scalar(
+            sa.select(
+                sa.exists().where(
+                    scope(applications, owner),
+                    applications.c.job_id.in_((job.id, other.id)),
+                    applications.c.state.not_in(("cancelled", "submitted")),
+                )
+            )
+        )
+        if has_active_application:
+            raise HTTPException(
+                409, "Resolve or cancel the active application before merging vacancies"
+            )
         db.execute(
             listings.update()
             .where(

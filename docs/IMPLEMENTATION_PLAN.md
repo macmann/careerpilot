@@ -31,3 +31,7 @@ The API-first discovery and Gmail job-alert work precedes Phase 05. Phase 08 ext
 ## Phase 05 application documents
 
 The implementation extends the existing assessment and Celery workflow with evidence selection, fixed-format rendering, validation, exact approvals and an independent read-only delivery contract for Phase 06.
+
+## Phase 06 delivery
+
+The current delivery adds the application domain, manual handoff, controlled adapters, confirmation recovery, and a private fixture browser. Remaining provider and browser capabilities are tracked in [Implementation status](IMPLEMENTATION_STATUS.md).

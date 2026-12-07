@@ -35,3 +35,7 @@ Custom remote endpoints require administrator configuration. The backend accepts
 ## Prepared document security
 
 Document artifacts are candidate-private and SHA-256 verified before download and handoff. PDF active content, external DOCX relationships and unsafe archive entries fail validation. Provider payloads treat all inputs as untrusted evidence. Dedicated identity, contact, and screening fields are excluded from model evidence. Candidate-entered writing instructions can be sent with consent.
+
+## Application and browser boundaries
+
+Application plans and live review sessions are candidate-private. Submission claims are persisted before remote effects. Exact file uploads are validated and uncertain attempts retain duplicate protection. The browser worker uses fixed fixture routes on an internal network. Human control cannot initiate a mutating navigation. See [Live Browser transport](NOVNC_SECURITY.md).

@@ -1,0 +1,205 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState } from "react";
+import { api } from "@/lib/api";
+import { useIdentity } from "./shell";
+
+type Destination = { url: string; provider: string; source: string; methods: string[] };
+type Artifact = { filename: string; download: string; sha256: string };
+type Application = {
+  id: string; state: string; manifest_key: string; authorization_current: boolean;
+  manifest: { title: string; employer: string; destination: Destination; method: string;
+    documents: Record<string, { artifacts: Artifact[] }>;
+    identity?: { full_name: string; email: string };
+    screening?: { question: string; answer: { value: boolean; source: string } | null } };
+  receipt?: { reference: string; source: string };
+};
+
+const mode: Record<string, string> = {
+  manual: "Manual application",
+  fixture_api: "Controlled API test",
+  fixture_playwright: "Controlled Chromium test",
+};
+const stateLabels: Record<string, string> = {
+  needs_input: "Screening answer required",
+  prepared: "Awaiting application approval",
+  approved: "Application authorized",
+  manual_handoff: "Candidate action required",
+  submission_uncertain: "Submission needs verification",
+};
+const displayState = (state: string) => stateLabels[state] ?? state.replaceAll("_", " ");
+const errorText = (error: unknown) => error instanceof Error ? error.message : "The request failed.";
+
+function useWrite() {
+  const identity = useIdentity();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path, data }: { path: string; data?: object }) => api(path, {
+      method: "POST", headers: { "x-csrf-token": identity.csrf }, body: JSON.stringify(data ?? {}),
+    }),
+    onSuccess: () => client.invalidateQueries({
+      predicate: (query) => ["applications", "packages"].includes(String(query.queryKey[0])),
+    }),
+  });
+}
+
+export function PrepareApplication({ packageId, jobId }: { packageId: string; jobId: string }) {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState("");
+  const [method, setMethod] = useState("");
+  const action = useWrite();
+  const query = useQuery({
+    queryKey: ["applications", "destinations", packageId],
+    queryFn: () => api<Destination[]>(`/application-packages/${packageId}/destinations`),
+    enabled: open,
+  });
+  const choice = query.data?.find(item => item.url === selected) ?? query.data?.[0];
+  const selectedMethod = choice?.methods.includes(method) ? method : choice?.methods[0];
+  return <div className="phase-record">
+    <button className="button" aria-expanded={open} onClick={() => setOpen(!open)}>Plan application</button>
+    {open && <form className="form" onSubmit={(event) => {
+      event.preventDefault();
+      if (choice && selectedMethod) action.mutate({
+        path: `/jobs/${jobId}/applications/prepare`,
+        data: { package_id: packageId, destination: choice.url, method: selectedMethod },
+      });
+    }}>
+      {query.isPending && <p role="status">Checking destinations…</p>}
+      {query.data?.length === 0 && <p>Add a valid HTTPS application link to this vacancy.</p>}
+      {choice && <>
+        <label>Application destination<select value={choice.url} onChange={(event) => {
+          setSelected(event.target.value); setMethod("");
+        }}>{query.data?.map(item => <option key={item.url} value={item.url}>{item.url}</option>)}</select></label>
+        <label>Application method<select value={selectedMethod} onChange={(event) => setMethod(event.target.value)}>
+          {choice.methods.map(item => <option key={item} value={item}>{mode[item]}</option>)}
+        </select></label>
+        <button className="button primary" disabled={action.isPending}>Create application review</button>
+      </>}
+      {(query.error || action.error) && <p className="notice error" role="alert">{errorText(query.error ?? action.error)}</p>}
+      {action.isSuccess && <p role="status">Review created. <Link className="text-link" href="/applications">Open applications</Link></p>}
+    </form>}
+  </div>;
+}
+
+function ApplicationCard({ item }: { item: Application }) {
+  const action = useWrite();
+  const [confirmed, setConfirmed] = useState(false);
+  const [reference, setReference] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const history = useQuery({
+    queryKey: ["applications", "events", item.id],
+    queryFn: () => api<{ id: string; event: string; created_at: string }[]>(`/application-executions/${item.id}/events`),
+    enabled: historyOpen,
+  });
+  const path = `/application-executions/${item.id}`;
+  const authorize = (command: string) => {
+    action.mutate({ path: `${path}/${command}`, data: { manifest_key: item.manifest_key, authorize: true } });
+    setConfirmed(false);
+  };
+  const automated = item.manifest.method !== "manual";
+  const canApprove = item.state === "prepared" || (item.state === "approved" && !item.authorization_current);
+  const canResolve = ["manual_handoff", "submission_uncertain"].includes(item.state);
+  return <li className="phase-record">
+    <h3>{item.manifest.title ?? "Application"}{item.manifest.employer && ` · ${item.manifest.employer}`}</h3>
+    <p role="status"><strong>{displayState(item.state)}</strong> · {mode[item.manifest.method]}</p>
+    <p className="document-master-text">{item.manifest.destination.url}</p>
+    {item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved"].includes(item.state) &&
+      <Link className="text-link" href={`/browser?application=${item.id}`}>Inspect in Live Browser</Link>}
+    <details><summary>Review exact documents</summary>
+      <ul className="record-list">{Object.values(item.manifest.documents).flatMap(doc => doc.artifacts).map(file =>
+        <li key={file.download}><a className="text-link" href={file.download}>{file.filename}</a>
+          <small className="document-master-text"> SHA-256 {file.sha256}</small></li>)}</ul>
+    </details>
+    {item.manifest.identity && <p>{item.manifest.identity.full_name} · {item.manifest.identity.email}</p>}
+    {item.manifest.screening && ["needs_input", "prepared", "approved"].includes(item.state) &&
+      <form className="form" onSubmit={(event) => {
+        event.preventDefault();
+        if (answer !== "") {
+          action.mutate({ path: `${path}/answer`, data: { answer: answer === "yes" } });
+          setConfirmed(false);
+          setAnswer("");
+        }
+      }}>
+        <label>{item.manifest.screening.question}
+          <select value={answer} onChange={(event) => setAnswer(event.target.value)} required>
+            <option value="">{item.manifest.screening.answer ?
+              `Current answer ${item.manifest.screening.answer.value ? "Yes" : "No"}` : "Choose an answer"}</option>
+            <option value="yes">Yes</option><option value="no">No</option>
+          </select>
+        </label>
+        <button className="button" disabled={answer === "" || action.isPending}>Save screening answer</button>
+      </form>}
+    {canApprove && <div className="form">
+      <label className="document-selection"><input type="checkbox" checked={confirmed}
+        onChange={(event) => setConfirmed(event.target.checked)} />I authorize this destination, method, and document package</label>
+      <button className="button primary" disabled={!confirmed || action.isPending} onClick={() => authorize("approve")}>Authorize application</button>
+    </div>}
+    {item.state === "approved" && item.authorization_current &&
+      <button className="button primary" disabled={action.isPending} onClick={() => authorize("submit")}>
+        {automated ? "Submit to controlled portal" : "Start manual handoff"}
+      </button>}
+    {["needs_input", "prepared", "approved"].includes(item.state) &&
+      <button className="button" disabled={action.isPending}
+        onClick={() => action.mutate({ path: `${path}/cancel` })}>Cancel application</button>}
+    {item.state === "manual_handoff" && <p><a className="text-link" href={item.manifest.destination.url}
+      target="_blank" rel="noopener noreferrer">Open application website</a></p>}
+    {canResolve && <form className="form" onSubmit={(event) => {
+      event.preventDefault();
+      action.mutate({ path: `${path}/resolve`, data: { submitted: true, reference } });
+    }}>
+      <label>Confirmation reference<input value={reference} maxLength={160} required={item.state === "submission_uncertain"}
+        onChange={(event) => setReference(event.target.value)} /></label>
+      <label className="document-selection"><input type="checkbox" required />I verified that the application was submitted</label>
+      <div className="phase-actions">
+        <button className="button primary" disabled={action.isPending}>Record confirmed submission</button>
+        {item.state === "manual_handoff" && <button className="button" type="button" disabled={action.isPending}
+          onClick={() => action.mutate({ path: `${path}/resolve`, data: { submitted: false } })}>Confirm no application was sent</button>}
+      </div>
+    </form>}
+    {item.state === "submission_uncertain" && automated &&
+      <button className="button" disabled={action.isPending}
+        onClick={() => action.mutate({ path: `${path}/reconcile` })}>Check portal confirmation</button>}
+    <details onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
+      <summary>Application history</summary>
+      {history.error && <p role="alert">{errorText(history.error)}</p>}
+      <ul>{history.data?.map(entry => <li key={entry.id}>
+        {displayState(entry.event)} · {new Date(entry.created_at).toLocaleString()}
+      </li>)}</ul>
+    </details>
+    {item.receipt && <p>Confirmation source {item.receipt.source.replaceAll("_", " ")}{item.receipt.reference && ` · ${item.receipt.reference}`}</p>}
+    {action.error && <p className="notice error" role="alert">{errorText(action.error)}</p>}
+  </li>;
+}
+
+export function ApplicationsPage() {
+  const [offset, setOffset] = useState(0);
+  const [actionOnly, setActionOnly] = useState(false);
+  const query = useQuery({
+    queryKey: ["applications", offset],
+    queryFn: () => api<Application[]>(`/application-executions?offset=${offset}`),
+    refetchInterval: 5000,
+  });
+  const entries = query.data?.filter(item => !actionOnly ||
+    ["needs_input", "prepared", "approved", "manual_handoff", "submission_uncertain"].includes(item.state));
+  return <div className="phase-content">
+    <div className="page-heading"><div><h1>Applications</h1>
+      <p>Approve application plans from ready document packages and track submissions.</p></div></div>
+    <div className="phase-actions">
+      <Link className="text-link" href="/documents">Open document packages</Link>
+      <label className="document-selection"><input type="checkbox" checked={actionOnly}
+        onChange={(event) => setActionOnly(event.target.checked)} />Show action required</label>
+    </div>
+    {query.isPending && <p role="status">Loading applications…</p>}
+    {query.error && <p className="notice error" role="alert">{errorText(query.error)}</p>}
+    {entries?.length === 0 && <p>No applications in this view.</p>}
+    <ul className="record-list">{entries?.map(item => <ApplicationCard key={item.id} item={item} />)}</ul>
+    <div className="phase-actions">
+      <button className="button" disabled={!offset} onClick={() => setOffset(offset - 25)}>Previous applications</button>
+      <button className="button" disabled={(query.data?.length ?? 0) < 25}
+        onClick={() => setOffset(offset + 25)}>Next applications</button>
+    </div>
+  </div>;
+}

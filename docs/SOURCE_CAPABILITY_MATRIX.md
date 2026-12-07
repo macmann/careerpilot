@@ -10,3 +10,7 @@
 | Other ATS | Manual URL and JD | Generic import covered | An automated adapter requires a documented and authorized endpoint. |
 
 Employer feed availability is observed through validation or discovery. Discovery results may be configured, completed, limited or temporarily unavailable. Application submission permissions are independent of feed access.
+
+## Application execution capability
+
+Greenhouse, Lever, Personio, LinkedIn, Indeed, Stepstone and generic HTTPS destinations currently route to manual handoff. Controlled fixture API and browser methods are enabled only in the isolated test overlay. See [ATS capabilities](ATS_ADAPTERS.md).

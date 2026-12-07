@@ -1690,3 +1690,7 @@ Configure external discovery APIs, authorized remote MCP and read-only job-alert
 ## Phase 05 application documents
 
 Document preparation uses current qualification and verified evidence, records factual and file validation, and enforces review policies at handoff. See [Document generation](DOCUMENT_GENERATION.md).
+
+## Phase 06 application execution
+
+Keep document approval, application authorization and outcome confirmation independent. Validate the package and provider capability before use. Store the exact reviewed manifest, durable attempt, and confirmation evidence. See [Submission safety](SUBMISSION_SAFETY_GATE.md).

@@ -1,8 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type BrowserContext } from "@playwright/test";
 
 const email = process.env.INITIAL_ADMIN_EMAIL;
 const temporaryPassword = process.env.INITIAL_ADMIN_PASSWORD;
 const testPassword = process.env.CAREERPILOT_TEST_NEW_PASSWORD;
+let documentReviewSession: Awaited<ReturnType<BrowserContext["cookies"]>> = [];
 
 test("redirects signed-out workspace requests to sign-in", async ({ page }) => {
   await page.goto("/profile");
@@ -293,4 +294,52 @@ test("reviews package evidence, opens downloads, and updates readiness", async (
   await expect(page.getByText("ready", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Render edited version" }).click();
   await expect(page.getByText("Revalidation required after editing.")).toBeVisible();
+  documentReviewSession = await page.context().cookies();
+});
+
+test("authorizes a manual application and records its confirmation on mobile", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  const identifier = "7277fa73-db96-40d5-bd2a-0ee32b29b17d";
+  const destination = "https://boards.greenhouse.io/example/jobs/123";
+  let state = "prepared";
+  await page.route(/\/api\/v1\/application-executions\?/, async route => route.fulfill({ json: [{
+    id: identifier, state, manifest_key: "c".repeat(64), authorization_current: state === "approved",
+    manifest: { title: "Reporting analyst", employer: "Example AG", method: "manual",
+      destination: { url: destination, provider: "greenhouse", methods: ["manual"] },
+      documents: { cv: { artifacts: [{ filename: "Candidate-CV.pdf", download: "/api/v1/example", sha256: "a".repeat(64) }] } },
+    },
+    receipt: state === "submitted" ? { source: "candidate_attested", reference: "receipt-43" } : null,
+  }] }));
+  for (const [command, next] of [["approve", "approved"], ["submit", "manual_handoff"], ["resolve", "submitted"]]) {
+    await page.route(`**/application-executions/${identifier}/${command}`, async route => {
+      if (command === "resolve") expect(route.request().postDataJSON()).toEqual({ submitted: true, reference: "receipt-43" });
+      else expect(route.request().postDataJSON()).toEqual({ authorize: true, manifest_key: "c".repeat(64) });
+      state = next;
+      await route.fulfill({ json: { state } });
+    });
+  }
+  // Reuse the disposable workspace session to respect the production login limit.
+  if (documentReviewSession.length) {
+    await page.context().addCookies(documentReviewSession);
+    await page.goto("/");
+  } else {
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(email!);
+    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
+  await page.getByRole("link", { name: "Applications", exact: true }).click();
+  await page.getByText("Review exact documents").click();
+  await expect(page.getByRole("link", { name: "Candidate-CV.pdf" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Authorize application" })).toBeDisabled();
+  await page.getByLabel("I authorize this destination, method, and document package").check();
+  await page.getByRole("button", { name: "Authorize application" }).click();
+  await page.getByRole("button", { name: "Start manual handoff" }).click();
+  await expect(page.getByRole("link", { name: "Open application website" })).toHaveAttribute("href", destination);
+  await page.getByLabel("Confirmation reference").fill("receipt-43");
+  await page.getByLabel("I verified that the application was submitted").check();
+  await page.getByRole("button", { name: "Record confirmed submission" }).click();
+  await expect(page.getByText("Confirmation source candidate attested · receipt-43")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
