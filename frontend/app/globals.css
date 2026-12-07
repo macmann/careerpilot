@@ -210,3 +210,10 @@ textarea { resize: vertical; }
 .phase-fields legend { font-weight: 650; }
 .phase-array-item { display: grid; gap: 8px; margin-bottom: 10px; }
 .phase-array-item > button { justify-self: start; }
+
+.job-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin: 0; }
+.job-stats dt { color: var(--muted); font-size: .86rem; }
+.job-stats dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.job-card p { margin: 4px 0; }
+.job-card small { color: var(--muted); }
+.job-description { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 76ch; line-height: 1.65; }

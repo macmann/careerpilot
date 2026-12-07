@@ -10,3 +10,9 @@ Candidate profiles own independently versioned JSONB settings and typed candidat
 Celery uses persisted execution IDs for extraction, parsing and instruction interpretation. A database status transition claims the job and Beat can redeliver queued jobs. Parsing fingerprints include the CV and parsing configuration. The prompt service builds task-specific system messages and places CV or instruction data in a separate input message. Runs identify model and schema versions and record structured results. Preference proposals require a separate user save.
 
 AI uses the existing vault and public HTTPS OpenAI-compatible endpoints. A per-candidate transaction lock serializes AI budget checks and usage writes. Actual application execution remains a later phase.
+
+## Phase 03 decisions
+
+Discovery uses candidate-private canonical vacancies, with separate sources, JD versions, duplicate proposals, imports and history events. Candidate versions hold the board, schedule and resource policies. Search queries retain their own lifecycle. A candidate row lock serializes listing reconciliation. Alembic adds discovery tables and keeps the existing ownership root.
+
+The Celery worker claims existing execution records. A durable discovery record holds the request and a report. Feed entries commit incrementally, intermediate reports expose results, and the scheduler retries delivery of queued work. Discovery scheduling has its own schedule type and uses the existing Beat process. Public employer endpoints are fixed by their adapters, and manual link imports remain offline. Phase 4 consumes current assessment fingerprints from the vacancy API.

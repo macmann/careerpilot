@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
 type Value = Record<string, unknown>;
-type Schema = {
+export type Schema = {
   type?: string; title?: string; enum?: string[]; const?: string; default?: unknown;
   minLength?: number; maxLength?: number; minimum?: number; maximum?: number;
   format?: string; properties?: Record<string, Schema>; required?: string[];
@@ -184,7 +184,7 @@ function confirmDiscard() {
   return !document.querySelector("form[data-unsaved]") || window.confirm("Discard your unsaved changes?");
 }
 
-function Editor({ model, initial, save, busy, title = "Save" }: {
+export function Editor({ model, initial, save, busy, title = "Save" }: {
   model: Schema; initial: Value; save: (value: Value, done: () => void) => void;
   busy: boolean; title?: string;
 }) {
@@ -432,7 +432,7 @@ export function CandidateReadiness() {
         {" "}{value.ready_for_assessment ? "Profile ready for future assessments" : "Profile setup or verification required"}</p>
       <p>AI provider {labelFor(value.provider_status).toLowerCase()}{value.model && ` · ${value.model}`} ·
         {" "}{labelFor(value.mode)} mode · Threshold {value.threshold === null ? "unset" : `${value.threshold}%`}</p>
-      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : `step ${value.onboarding.step} of 10`}. Job discovery and application execution are planned.</p>
+      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : `step ${value.onboarding.step} of 10`}. Job discovery is available under Discovered Jobs. Application execution is planned.</p>
     </>}
   </Box>;
 }

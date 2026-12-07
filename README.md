@@ -37,3 +37,9 @@ See [implementation status](docs/IMPLEMENTATION_STATUS.md) for verified scope an
 Open **Candidate Profile → Onboarding** to set up personal information, master CV and verified facts. A provider is optional for manual entry. To use AI, open **Integrations**, save and test a provider key, then select an available model. When you choose to parse a CV, its extracted text is sent to that provider and suggested facts wait for your review. **Agent Settings** contains job, assessment, document, automation and source preferences. Live job discovery and application execution are planned.
 
 See [deployment](docs/DEPLOYMENT_COOLIFY.md) for the Phase 02 migration and target-host checks.
+
+## Discover jobs
+
+Open **Discovered Jobs** to import a link, description, alert or previous application. Configure an authorized employer feed under **Discovery settings and runs**, validate the board, and run discovery manually or on a schedule. Vacancy details show the selected JD, other source listings, history and duplicate review. Professional assessment and application submission are planned.
+
+See [source capabilities](docs/SOURCE_CAPABILITY_MATRIX.md) and [deployment](docs/DEPLOYMENT_COOLIFY.md).

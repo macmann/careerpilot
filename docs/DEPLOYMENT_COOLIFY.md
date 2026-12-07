@@ -55,3 +55,9 @@ See [implementation status](IMPLEMENTATION_STATUS.md) for local evidence. Coolif
 The existing Compose migration job applies `0002_candidate` before the backend and worker become ready. Back up PostgreSQL and the private file volume together. No new environment variables, ports or services are required. The backend image adds pypdf and the existing file volume can hold DOCX and PDF originals. PostgreSQL stores extracted text, fact history, configuration and usage. Document extraction can increase worker memory transiently, and provider calls occupy a worker slot until completion. Begin with the existing concurrency of one.
 
 On the target host, check the migration job, readiness, worker and scheduler, and a private download. In Integrations, add the provider key, test connectivity, select a model, and verify a consented test CV using a disposable account. The host needs outbound HTTPS access to the configured provider and valid CA trust. AI charges are managed by the provider and estimated in CareerPilot from configured pricing and reported usage.
+
+## Phase 03 rollout
+
+Deploy with the existing Compose topology and apply `0003_discovery` through the one-shot migration job. Back up PostgreSQL and the private volume together. No new dependencies, mandatory environment variables, ports or services are required. PostgreSQL will grow with normalized descriptions, source sightings and historical revisions.
+
+The existing Celery worker and Beat process handle discovery. Default limits include one active run per candidate, serial outbound requests and a bounded response/sample per feed. Provision approved outbound HTTPS access for the configured official feeds and verify the backend and worker health, a manual import, and at least one authorized manual discovery run before enabling production scheduling.

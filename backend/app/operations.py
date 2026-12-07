@@ -25,7 +25,7 @@ app = Celery(
 )
 app.conf.update(
     task_ignore_result=True,
-    imports=("app.candidate_jobs",),
+    imports=("app.candidate_jobs", "app.discovery"),
     timezone="UTC",
     task_serializer="json",
     accept_content=["json"],
@@ -218,6 +218,7 @@ def dispatch():
                     ),
                 )
                 .where(
+                    schedules.c.task_type == "diagnostic",
                     schedules.c.enabled,
                     schedules.c.next_execution_at <= current,
                     memberships.c.role == "admin",
@@ -247,6 +248,7 @@ def dispatch():
             sa.select(runs.c.id, runs.c.run_type)
             .where(
                 runs.c.status == "queued",
+                runs.c.run_type != "job-discovery",
             )
             .order_by(runs.c.created_at)
             .limit(100)
@@ -259,3 +261,8 @@ def dispatch():
             send(run_id)
         else:
             publish(run_id)
+
+    from app.discovery import dispatch_due, outbox
+
+    dispatch_due()
+    outbox()

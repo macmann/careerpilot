@@ -17,3 +17,9 @@ The provider transport accepts only public HTTPS destinations on port 443, rejec
 Original files are private immutable attachments. DOCX extraction examines bounded archive contents and rejects active macro packages and XML declarations that can expand entities. PDF extraction is bounded by the worker time limit and document size/page limits. Image-only PDFs need a text-based replacement or manual entry. Uploaded files are not malware-scanned.
 
 Profile export includes candidate facts and links to private originals. An earlier CV can be deleted after replacement, which removes its original, extracted text and evidence excerpts while retaining provenance metadata. Superseded facts and historical settings remain in PostgreSQL. Full account erasure, automated retention and coordinated backup deletion are not yet implemented.
+
+## Phase 03 discovery
+
+User-provided links and alert resources are parsed locally. Server retrieval uses only adapter-defined HTTPS hosts and validated public board identifiers. Each result of DNS resolution is checked for a public address, and the connection is pinned with TLS hostname verification. Redirects are refused. Per-request size, time, request count, cooldown, and worker duration caps apply.
+
+The application strips HTML navigation and active elements and displays job descriptions as text. It stores a content checksum and structured alert results without keeping the raw mailbox message. Source and application links accept public HTTP or HTTPS without credentials. Job content is untrusted data and never triggers agent instructions. All Phase 3 writes are candidate-scoped, and a queue claim and candidate lock protect execution and identity. Third-party pages and feeds remain subject to employer and platform permission and retention requirements.

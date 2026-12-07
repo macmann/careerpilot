@@ -130,7 +130,8 @@ def test_cv_provider_and_review(client, account, monkeypatch):  # noqa: F811
     )
     assert client.post(f"{provider}/test", headers=headers).json()["status"] == "connected"
     path = f"{ROOT}/profile/cv"
-    response = client.post(path, headers=headers, files={"file": ("profile.docx", docx(), DOCX)})
+    original = docx()
+    response = client.post(path, headers=headers, files={"file": ("profile.docx", original, DOCX)})
     assert response.status_code == 201, response.text
     version = response.json()["id"]
     assert client.get(f"{path}/versions").json()[0]["active"]
@@ -199,7 +200,7 @@ def test_cv_provider_and_review(client, account, monkeypatch):  # noqa: F811
     assert len(client.get(f"{ROOT}/integrations/ai/usage").json()) == 1
 
     owner_file = client.get(f"{path}/versions").json()[0]["file_id"]
-    assert client.get(f"{ROOT}/files/{owner_file}").content == docx()
+    assert client.get(f"{ROOT}/files/{owner_file}").content == original
     login(client, account()[0])
     assert client.get(f"{ROOT}/files/{owner_file}").status_code == 404
     assert client.get(knowledge).json() == []

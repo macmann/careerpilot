@@ -133,7 +133,7 @@ def update_settings(data: Settings, request: Request, actor: Actor, db: DB) -> S
     ):
         db.execute(
             schedules.update()
-            .where(owned(schedules, actor))
+            .where(owned(schedules, actor), schedules.c.task_type == "diagnostic")
             .values(
                 configuration={"interval_minutes": data.diagnostic_interval_minutes},
                 timezone=data.timezone,
@@ -295,7 +295,15 @@ def list_audits(
 
 @router.get("/schedules")
 def get_schedule(actor: Admin, db: DB) -> ScheduleView:
-    row = db.execute(sa.select(schedules).where(owned(schedules, actor))).mappings().one_or_none()
+    row = (
+        db.execute(
+            sa.select(schedules).where(
+                owned(schedules, actor), schedules.c.task_type == "diagnostic"
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
     value = read_settings(db, actor)
     return ScheduleView(
         next_execution_at=row.next_execution_at if row else None,

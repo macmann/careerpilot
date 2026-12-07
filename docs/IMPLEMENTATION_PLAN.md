@@ -12,3 +12,10 @@
 3. Manage candidate policies under Agent Settings and configure provider credentials, routes and budgets under Integrations.
 4. Use the existing Redis and Celery services to execute candidate processing and publish status through Execution History.
 5. Verify the migration against Phase 01 data and exercise both the API and frontend on the standalone stack.
+
+## Phase 03 rollout
+
+1. Apply the additive vacancy migration with the existing migration service.
+2. Import candidate history and authorized job alerts, then review possible duplicates.
+3. Add authorized employer feeds and local search queries in Discovered Jobs. Check each feed and run discovery manually before enabling a schedule.
+4. Use discovery reports to check source readiness and resource limits. Phase 4 consumes unique complete JD versions and candidate decision state.

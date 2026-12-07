@@ -52,3 +52,27 @@ All paths below are under `/api/v1` and use the existing authenticated session a
 | `/executions/{id}` | GET | Read asynchronous results |
 
 Policy domains include jobs, instructions, professional-scoring, professional-threshold, language-policy, documents, automation, sources, ai-routing, ai-budgets, and onboarding.
+
+## Phase 03
+
+Paths use the existing `/api/v1` prefix, authenticated session, and CSRF headers for changes.
+
+| Path | Methods | Purpose |
+| --- | --- | --- |
+| `/jobs`, `/jobs/{id}` | GET | Filtered vacancy list and detailed history with current stage inputs |
+| `/jobs/import-url`, `/jobs/import-description` | POST | Logical job and source import |
+| `/jobs/import-alert` | POST | Paste text, HTML or decoded email source |
+| `/jobs/import-previous-application` | POST | Import separately completed application history |
+| `/jobs/import-history` | GET | Read paginated import receipts |
+| `/jobs/{id}/edit`, `/jobs/{id}/applied` | POST | Edit a stored vacancy or add a previous application marker |
+| `/jobs/{id}/skip`, `/jobs/{id}/restore`, `/jobs/{id}/request-assessment` | POST | Set candidate review state |
+| `/jobs/{id}/refresh`, `/jobs/{id}/separate` | POST | Queue authorized feed refresh or separate one listing |
+| `/jobs/{id}/versions/{version_id}` | GET | Read a persisted source JD revision |
+| `/jobs/duplicates` | GET | List potential duplicates |
+| `/jobs/duplicates/{id}/confirm`, `/jobs/duplicates/{id}/reject` | POST | Resolve a duplicate proposal |
+| `/job-sources`, `/job-sources/validate` | GET, POST respectively | List capabilities and validate an authorized public board |
+| `/job-search-queries`, `/job-search-queries/{id}` | GET, POST, PUT, DELETE as applicable | Create, edit and archive search queries |
+| `/job-search-queries/{id}/run` | POST | Run an enabled query |
+| `/discovery/configuration`, `/discovery/configuration/{domain}` | GET, PUT respectively | Configure sources, schedule and bounded resources |
+| `/discovery/run`, `/discovery/runs/{id}/cancel` | POST | Queue or cancel discovery |
+| `/discovery/runs`, `/discovery/runs/{id}`, `/discovery/statistics` | GET | Read run reports and readiness metrics |

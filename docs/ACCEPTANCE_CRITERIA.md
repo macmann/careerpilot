@@ -15,3 +15,11 @@
 - Onboarding progress persists and confirmation checks stored profile completeness. Professional scoring excludes language, and the language gate handles structured mandatory and ambiguous requirements separately.
 - Provider saves, masked credentials, model listing, consent, structured parsing, unconfirmed preference proposals, and token budgets are covered through the API. Provider behavior is exercised with test doubles.
 - The standalone stack and target Coolify deployment should verify additive migration, worker registration, configured provider connectivity, and private storage access.
+
+## Phase 03 checks
+
+- Import manual vacancies, previously applied jobs and native alerts. Keep all data candidate-private.
+- Consolidate a cross-source requisition, reuse an unchanged JD and persist a changed JD. Ambiguous matches can be reviewed and split. Previously applied history remains protected.
+- Persist partial source results, enforce limits and keep diagnostic and discovery schedules independent.
+- Display vacancy filters, source and revision history, duplicate review and discovery reports using real data.
+- Verify the live employer feeds in the deployment environment. Test fixtures cover parsing and failure recovery while Cloud feed access is restricted.

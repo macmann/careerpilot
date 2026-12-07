@@ -135,3 +135,44 @@ test("persists Phase 02 onboarding and edits verified candidate facts", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("imports a vacancy, preserves both sources, and restores a skipped job", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Discovered Jobs", exact: true }).click();
+  await page.getByRole("combobox", { name: "Jobs view" }).selectOption("import");
+  await page.getByLabel("Job posting URL").fill("https://www.linkedin.com/jobs/view/101010");
+  await page.getByLabel("Job title", { exact: true }).fill("Finance Analyst");
+  await page.getByLabel("Employer", { exact: true }).fill("Discovery Example");
+  await page.getByLabel("Employer requisition").fill("FIN-67");
+  await page.getByLabel("Job description", { exact: true }).fill(
+    "Maintain accurate financial reporting and coordinate monthly reconciliation with the company controller.",
+  );
+  await page.getByRole("button", { name: "Import job", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Finance Analyst", exact: true })).toBeVisible();
+  const url = page.url();
+
+  await page.getByRole("link", { name: "Back to discovered jobs" }).click();
+  await page.getByRole("combobox", { name: "Jobs view" }).selectOption("import");
+  await page.getByLabel("Job posting URL").fill("https://de.indeed.com/viewjob?jk=example");
+  await page.getByLabel("Job title", { exact: true }).fill("Finance Analyst");
+  await page.getByLabel("Employer", { exact: true }).fill("Discovery Example");
+  await page.getByLabel("Employer requisition").fill("FIN-67");
+  await page.getByRole("button", { name: "Import job", exact: true }).click();
+  await expect(page).toHaveURL(url);
+  await expect(page.getByRole("link", { name: "Open original listing" })).toHaveCount(2);
+  page.once("dialog", dialog => dialog.accept("Saved a manual skip for testing"));
+  await page.getByRole("button", { name: "Skip vacancy" }).click();
+  await expect(page.getByRole("button", { name: "Restore vacancy" })).toBeVisible();
+  await page.getByRole("button", { name: "Restore vacancy" }).click();
+  await expect(page.getByRole("button", { name: "Skip vacancy" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("link", { name: "Back to discovered jobs" }).click();
+  await page.getByLabel("Search vacancies").fill("Finance Analyst");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByText("1 matching vacancies")).toBeVisible();
+});

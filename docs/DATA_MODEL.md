@@ -29,3 +29,14 @@ Future migrations will introduce vacancies, source listings and JD versions, ind
 - `candidate_ai_usage` records inference attempts, provider and model, reported tokens, duration, request success and optional estimated cost.
 
 All five tables reference the existing candidate profile. Workspace and user ownership derive from that profile. The migration adds these tables without modifying stored Phase 01 rows.
+
+## Phase 03
+
+- `job_vacancies` owns the canonical details, processing state, candidate decision data and optional merge lineage.
+- `job_source_listings` links platform-scoped identities and first and last sightings to a vacancy.
+- `job_description_versions` holds normalized and display text, checksum, selected source provenance and extraction metadata. A canonical decision points to the selected JD.
+- `job_duplicate_candidates` records evidence and review results. `job_processing_events` records lifecycle decisions independently from recruitment outcomes.
+- `job_import_records` stores a checksum and sanitized import result. `job_search_queries` stores explicit terms and archive/use timestamps.
+- `job_discovery_runs` references the existing execution record and carries a source configuration snapshot, cancellation marker and persisted report.
+
+Every new table references the candidate profile. A canonical vacancy and candidate process state share a row in Phase 3 because vacancy ownership is candidate-private. The source capability catalog is code-defined. The enabled employer feeds and policies are candidate configuration revisions.

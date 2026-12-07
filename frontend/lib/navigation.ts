@@ -9,7 +9,7 @@ export const navigation = [
   { path: "/settings", label: "Agent Settings", icon: Settings2, group: "Workspace" },
   { path: "/integrations", label: "Integrations", icon: Plug, group: "Workspace" },
   { path: "/administration", label: "Administration", icon: Shield, group: "Workspace", admin: true },
-  { path: "/jobs", label: "Discovered Jobs", icon: ScanSearch, group: "Planned", planned: true },
+  { path: "/jobs", label: "Discovered Jobs", icon: ScanSearch, group: "Workspace" },
   { path: "/applications", label: "Applications", icon: BriefcaseBusiness, group: "Planned", planned: true },
   { path: "/approvals", label: "Approval Queue", icon: ListChecks, group: "Planned", planned: true },
   { path: "/browser", label: "Live Browser", icon: SquareTerminal, group: "Planned", planned: true },

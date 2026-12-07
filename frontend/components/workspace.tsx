@@ -7,6 +7,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type Identity } from "@/lib/api";
 import { navigation } from "@/lib/navigation";
 import { CandidateProfile, CandidateReadiness, CandidateSettings, ProviderSettings } from "./candidate";
+import { DiscoveredJobs, DiscoverySummary } from "./jobs";
 import { useIdentity } from "./shell";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
@@ -154,6 +155,7 @@ export function Dashboard() {
         <h2>{title}</h2><strong>{value}</strong><p>{detail}</p></Link>)}</div>
     <div className="dashboard-grid">
       <CandidateReadiness />
+      <DiscoverySummary />
       <Panel title="Workspace onboarding" description="Set up your profile and review your preferences.">
         {!loaded && <><ErrorMessage error={profile.error ?? settings.error} />
           {(profile.isPending || settings.isPending) && <Loading />}</>}
@@ -418,6 +420,7 @@ export function Section({ section }: { section: string }) {
       <Link className="text-link" href="/">Return to dashboard <ArrowRight size={15} /></Link></div></Panel></>;
   switch (section) {
     case "profile": return <CandidateProfile legacy={<LegacyProfile />} />;
+    case "jobs": return <DiscoveredJobs />;
     case "settings": return <><SettingsPage /><CandidateSettings /></>;
     case "documents": return <DocumentsPage />;
     case "integrations": return <IntegrationsPage />;

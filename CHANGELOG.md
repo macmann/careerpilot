@@ -13,3 +13,9 @@
 - Added candidate onboarding, verified knowledge and a private, versioned PDF and DOCX master CV workflow.
 - Added independent candidate policies, AI provider settings, model routing, prompt assembly, usage and budgets.
 - Added a candidate schema migration and ensured Alembic releases its advisory lock before returning pooled connections.
+
+## Phase 03
+
+- Added authorized employer feed adapters, offline board imports, native alert parsing and previous application history.
+- Added canonical vacancies, duplicate review, source sightings, JD versioning and assessment fingerprints.
+- Added discovery scheduling, bounded Celery runs, cancellation and candidate-facing discovery workspace.
