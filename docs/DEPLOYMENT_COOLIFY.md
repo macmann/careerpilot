@@ -81,3 +81,5 @@ Use the existing Compose production services and run the additive application an
 The Phase 06.2 browser image installs pinned Browser Use and local Chromium. The controlled fixture override enables the submitting worker and API together on an isolated test stack. The stock production stack keeps the controlled fixture disabled. Browser Use Cloud and additional provider environment variables are unnecessary.
 
 When deploying the controlled graphical browser service, expose only the frontend and enable HTTPS WebSocket upgrades on the application domain. Keep the fixture service on its private Compose network. See [the Live Browser proxy requirements](NOVNC_SECURITY.md#deployment).
+
+Phase 06.4 requires applying migration `0011_browser_preparation` before restarting the updated services. Keep the existing private fixture network and single browser worker slot. The production Coolify deployment and target-host WebSocket behavior still require validation.

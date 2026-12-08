@@ -9,7 +9,7 @@ import { useIdentity } from "./shell";
 type Destination = { url: string; provider: string; source: string; methods: string[] };
 type Artifact = { filename: string; download: string; sha256: string };
 type Application = {
-  id: string; state: string; manifest_key: string; authorization_current: boolean;
+  id: string; state: string; manifest_key: string; authorization_current: boolean; browser_prepared_key?: string;
   manifest: { title: string; employer: string; destination: Destination; method: string;
     documents: Record<string, { artifacts: Artifact[] }>;
     identity?: { full_name: string; email: string };
@@ -27,8 +27,11 @@ const stateLabels: Record<string, string> = {
   needs_input: "Screening answer required",
   prepared: "Awaiting application approval",
   auth_required: "Browser sign-in required",
-  preparing: "Preparing with Browser Use",
-  queued: "Queued for submission",
+  preparing: "Browser preparation running",
+  paused: "Browser intervention pending",
+  queued: "Waiting for the worker",
+  submitting: "Submitting authorized application",
+  submitted: "Application confirmed",
   blocked: "Blocked before submission",
   approved: "Application authorized",
   manual_handoff: "Candidate action required",
@@ -105,13 +108,15 @@ function ApplicationCard({ item }: { item: Application }) {
     setConfirmed(false);
   };
   const automated = item.manifest.method !== "manual";
+  const browserMethod = ["fixture_playwright", "fixture_adaptive"].includes(item.manifest.method);
   const canApprove = item.state === "prepared" || (item.state === "approved" && !item.authorization_current);
   const canResolve = ["manual_handoff", "submission_uncertain"].includes(item.state);
   return <li className="phase-record">
     <h3>{item.manifest.title ?? "Application"}{item.manifest.employer && ` · ${item.manifest.employer}`}</h3>
     <p role="status"><strong>{displayState(item.state)}</strong> · {mode[item.manifest.method]}</p>
     <p className="document-master-text">{item.manifest.destination.url}</p>
-    {item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved", "auth_required"].includes(item.state) &&
+    {(browserMethod && ["queued", "preparing", "paused", "auth_required"].includes(item.state) ||
+      item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved"].includes(item.state)) &&
       <Link className="text-link" href={`/browser?application=${item.id}`}>Inspect in Live Browser</Link>}
     <details><summary>Review exact documents</summary>
       <ul className="record-list">{Object.values(item.manifest.documents).flatMap(doc => doc.artifacts).map(file =>
@@ -137,6 +142,9 @@ function ApplicationCard({ item }: { item: Application }) {
         </label>
         <button className="button" disabled={answer === "" || action.isPending}>Save screening answer</button>
       </form>}
+    {browserMethod && ["prepared", "paused"].includes(item.state) && item.browser_prepared_key !== item.manifest_key &&
+      <button className="button" disabled={action.isPending}
+        onClick={() => action.mutate({ path: `${path}/prepare-browser` })}>Run browser preparation</button>}
     {canApprove && <div className="form">
       <label className="document-selection"><input type="checkbox" checked={confirmed}
         onChange={(event) => setConfirmed(event.target.checked)} />I authorize this destination, method, and document package</label>
@@ -146,7 +154,7 @@ function ApplicationCard({ item }: { item: Application }) {
       <button className="button primary" disabled={action.isPending} onClick={() => authorize("submit")}>
         {automated ? "Submit to controlled portal" : "Start manual handoff"}
       </button>}
-    {["needs_input", "prepared", "approved", "queued", "preparing", "blocked", "auth_required"].includes(item.state) &&
+    {["needs_input", "prepared", "approved", "queued", "preparing", "paused", "blocked", "auth_required"].includes(item.state) &&
       <button className="button" disabled={action.isPending}
         onClick={() => action.mutate({ path: `${path}/cancel` })}>Cancel application</button>}
     {item.state === "manual_handoff" && <p><a className="text-link" href={item.manifest.destination.url}
@@ -189,7 +197,7 @@ export function ApplicationsPage() {
     refetchInterval: 5000,
   });
   const entries = query.data?.filter(item => !actionOnly ||
-    ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain", "auth_required"].includes(item.state));
+    ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain", "auth_required", "paused"].includes(item.state));
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Applications</h1>
       <p>Approve application plans from ready document packages and track submissions.</p></div></div>

@@ -22,3 +22,5 @@ Require a current Phase 05 package, professional qualification and passing manda
 Adaptive browser tools must enforce the execution's destination, controller ownership and current stage. Keep document bytes, credentials and sensitive answers outside the model context. Preserve the independent submission gate when an adaptive step reports completion.
 
 For graphical browser access, authorize the same-origin WebSocket with a single-use ticket bound to the session, mode and controller lease. Enforce observation on the server. Revoke interactive input before revalidating the destination and current approval, and keep credential-bearing profiles private.
+
+Treat active takeover as an acknowledged preparation checkpoint. The worker must stop issuing browser actions before enabling interactive VNC. Return to the same execution through the durable queue, and preserve separate approval and attempt persistence for final browser submission.

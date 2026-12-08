@@ -8,7 +8,12 @@ import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
 type Session = { id: string; state: string; application_id: string; authenticated_at?: string | null };
-const active = (state: string) => ["observing", "paused", "takeover"].includes(state);
+const stateLabels: Record<string, string> = {
+  running: "Automation running", pause_requested: "Waiting for a safe pause",
+  paused: "Paused", takeover: "Human control active", observing: "Ready to observe",
+  stopped: "Browser stopped", expired: "Browser session expired",
+};
+const active = (state: string) => ["observing", "paused", "takeover", "running", "pause_requested"].includes(state);
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "The browser worker did not respond.";
 
 function SessionFrame({ session }: { session: Session }) {
@@ -17,9 +22,21 @@ function SessionFrame({ session }: { session: Session }) {
   const [status, setStatus] = useState("Connecting to Chromium…");
   const [retry, setRetry] = useState(0);
   const mode = session.state === "takeover" ? "control" : "observe";
+  const starting = session.state === "running" || session.state === "pause_requested";
   useEffect(() => {
     const abort = new AbortController();
     let client: InstanceType<typeof import("@novnc/novnc").default> | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    function connectionFailed(message: string) {
+      if (abort.signal.aborted) return;
+      if (starting && attempts < 5) {
+        setStatus("Waiting for Chromium…");
+        retryTimer = setTimeout(() => { void attempt(); }, 600);
+      } else {
+        setStatus(message);
+      }
+    }
     async function connect() {
       const module = await import("@novnc/novnc");
       const path = `/browser/sessions/${session.id}`;
@@ -36,14 +53,20 @@ function SessionFrame({ session }: { session: Session }) {
       client.scaleViewport = true;
       client.addEventListener("connect", () => setStatus(mode === "observe" ? "Watching Chromium" : "You control Chromium"));
       client.addEventListener("disconnect", () => {
-        if (!abort.signal.aborted) setStatus("The browser stream disconnected.");
+        connectionFailed("The browser stream disconnected.");
       });
     }
-    void connect().catch((error: unknown) => {
-      if (!abort.signal.aborted) setStatus(errorMessage(error));
-    });
-    return () => { abort.abort(); client?.disconnect(); };
-  }, [session.id, identity.csrf, mode, retry]);
+    async function attempt() {
+      attempts += 1;
+      try {
+        await connect();
+      } catch (error) {
+        connectionFailed(errorMessage(error));
+      }
+    }
+    void attempt();
+    return () => { abort.abort(); clearTimeout(retryTimer); client?.disconnect(); };
+  }, [session.id, identity.csrf, mode, retry, starting]);
 
   return <div className="form">
     <p role="status">{status}</p>
@@ -70,6 +93,14 @@ export function LiveBrowserPage() {
     enabled: settings.data?.interactive_fixture_enabled === true,
     refetchInterval: 3000,
   });
+  const execution = useQuery({
+    queryKey: ["applications", application],
+    queryFn: () => api<{
+      state: string; manifest: { title?: string; employer?: string; method: string };
+    }>(`/application-executions/${application}`),
+    enabled: Boolean(application),
+    refetchInterval: 3000,
+  });
   const action = useMutation({
     mutationFn: ({ suffix, method = "POST", start }: { suffix: string; method?: string; start?: boolean }) =>
       api<Session>(`/browser/sessions${suffix}`, {
@@ -78,7 +109,10 @@ export function LiveBrowserPage() {
       }),
     onSuccess: (session) => {
       if (session.id) setSelected(session.id);
-      return client.invalidateQueries({ queryKey: ["browser-sessions"] });
+      return Promise.all([
+        client.invalidateQueries({ queryKey: ["browser-sessions"] }),
+        client.invalidateQueries({ queryKey: ["applications"] }),
+      ]);
     },
   });
   const chosen = sessions.data?.find(session => session.id === selected && session.state !== "deleted") ??
@@ -86,28 +120,38 @@ export function LiveBrowserPage() {
     sessions.data?.find(session => active(session.state));
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Live Browser</h1>
-      <p>Inspect a controlled portal before an authorized test submission.</p></div></div>
+      <p>{execution.data?.manifest.title}{execution.data?.manifest.employer && ` · ${execution.data.manifest.employer}`}</p></div></div>
     {settings.data?.interactive_fixture_enabled === false &&
       <p>Interactive browser review is available in the controlled test environment.</p>}
     {settings.data?.interactive_fixture_enabled && <>
-      {application && <button className="button primary" disabled={action.isPending}
+      {application && execution.data?.manifest.method === "fixture_playwright" &&
+        ["auth_required", "prepared", "approved", "needs_input"].includes(execution.data.state) && <button className="button primary" disabled={action.isPending}
         onClick={() => action.mutate({ suffix: "", start: true })}>Start review browser</button>}
+      {execution.data?.state === "queued" && <p role="status">Waiting for the browser worker.</p>}
+      {execution.data?.state === "auth_required" && <p role="status">Sign in to the controlled portal, then return control to continue.</p>}
       <label>Browser session<select value={chosen?.id ?? ""} onChange={(event) => setSelected(event.target.value)}>
         <option value="">Select a session</option>
         {sessions.data?.filter(item => item.state !== "deleted").map(item =>
-          <option value={item.id} key={item.id}>{item.state} · {item.id.slice(0, 8)}</option>)}
+          <option value={item.id} key={item.id}>{stateLabels[item.state] ?? item.state} · {item.id.slice(0, 8)}</option>)}
       </select></label>
       {chosen && <section className="panel">
-        <h2>Browser session</h2><p role="status">{chosen.state}</p>
+        <h2>Browser session</h2><p role="status">{stateLabels[chosen.state] ?? chosen.state}</p>
         {chosen.authenticated_at && <p>Controlled portal sign-in verified.</p>}
         <div className="phase-actions">
           {active(chosen.state) ? ([
-            ["pause", "Pause"], ["takeover", "Take control"], ["resume", "Return control"], ["stop", "Stop browser"],
-          ] as const).map(([command, label]) => <button className="button" key={command}
+            ["pause", "Pause automation"], ["takeover", "Take control"],
+            ["resume", "Return control"], ["stop", "Stop browser"],
+          ] as const).filter(([command]) =>
+            chosen.state === "running" || chosen.state === "pause_requested"
+              ? command === "pause" || command === "takeover"
+              : command !== "pause"
+          ).map(([command, label]) => <button className="button" key={command}
             disabled={action.isPending} onClick={() => action.mutate({ suffix: `/${chosen.id}/${command}` })}>{label}</button>)
             : <>
-              <button className="button" disabled={action.isPending || chosen.state === "deleted"}
-                onClick={() => action.mutate({ suffix: `/${chosen.id}/restart` })}>Reopen saved browser</button>
+              {execution.data?.manifest.method === "fixture_playwright" &&
+                ["auth_required", "prepared", "approved", "needs_input"].includes(execution.data.state) &&
+                <button className="button" disabled={action.isPending}
+                  onClick={() => action.mutate({ suffix: `/${chosen.id}/restart` })}>Reopen saved browser</button>}
               <button className="button" disabled={action.isPending || chosen.state === "deleted"}
               onClick={() => action.mutate({ suffix: `/${chosen.id}/profile`, method: "DELETE" })}>Clear browser profile</button></>}
           <Link className="text-link" href="/applications">Back to applications</Link>

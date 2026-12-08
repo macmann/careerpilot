@@ -7,7 +7,7 @@ import json
 import os
 import re
 import sqlite3
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from html import escape
 from pathlib import Path
 from typing import Annotated
@@ -32,7 +32,9 @@ media = {
 
 
 def authenticate(request: Request):
-    if not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {secret}"):
+    if not hmac.compare_digest(
+        request.headers.get("authorization", ""), f"Bearer {secret}"
+    ):
         raise HTTPException(403, "Private fixture service")
 
 
@@ -58,7 +60,9 @@ def connect():
 async def file_data(upload):
     payload = await upload.read(max_file + 1)
     if not payload or len(payload) > max_file or upload.content_type not in media:
-        raise HTTPException(422, "A supported document within the size limit is required")
+        raise HTTPException(
+            422, "A supported document within the size limit is required"
+        )
     return payload
 
 
@@ -66,7 +70,8 @@ def save_receipt(execution, vacancy, fingerprints):
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
-            "SELECT vacancy, payload, receipt FROM receipts WHERE execution = ?", (str(execution),)
+            "SELECT vacancy, payload, receipt FROM receipts WHERE execution = ?",
+            (str(execution),),
         ).fetchone()
         payload = ":".join(fingerprints)
         if row and row[:2] != (vacancy, payload):
@@ -92,7 +97,8 @@ def receipt_view(execution, vacancy, hashes, confirmation):
 def lookup(execution):
     with closing(connect()) as db:
         row = db.execute(
-            "SELECT vacancy, payload, receipt FROM receipts WHERE execution = ?", (str(execution),)
+            "SELECT vacancy, payload, receipt FROM receipts WHERE execution = ?",
+            (str(execution),),
         ).fetchone()
     if not row:
         raise HTTPException(404, "Confirmation not found")
@@ -131,7 +137,9 @@ async def api_apply(
 ):
     if vacancy.startswith("auth-"):
         raise HTTPException(403, "This fixture requires a browser sign-in")
-    return await receive(execution_id, vacancy, cv, letter, [full_name, email, interview_available])
+    return await receive(
+        execution_id, vacancy, cv, letter, [full_name, email, interview_available]
+    )
 
 
 def fixture_auth_cookie(vacancy):
@@ -147,8 +155,13 @@ def fixture_authenticated(request, vacancy):
 
 
 @app.post("/fixture-login/{vacancy}")
-def fixture_login(vacancy: str, password: Annotated[str, Form(max_length=100)], _: Private):
-    if not re.fullmatch(r"auth-[A-Za-z0-9_-]{1,55}", vacancy) or password != "fixture-demo":
+def fixture_login(
+    vacancy: str, password: Annotated[str, Form(max_length=100)], _: Private
+):
+    if (
+        not re.fullmatch(r"auth-[A-Za-z0-9_-]{1,55}", vacancy)
+        or password != "fixture-demo"
+    ):
         raise HTTPException(403, "Use the supplied synthetic fixture password")
     response = RedirectResponse(f"/jobs/{vacancy}", status_code=303)
     response.set_cookie(
@@ -171,17 +184,23 @@ def form(vacancy: str, request: Request, _: Private):
 <form action="/fixture-login/{escape(vacancy)}" method="post">
 <label>Fixture password <input type="password" name="password" autofocus required></label>
 <button>Sign in</button></form>"""
+    adaptive = request.query_params.get("layout") == "contact"
+    labels = (
+        ("Correspondence name", "Reply mailbox", "Career history attachment")
+        if adaptive
+        else ("Full name", "Email", "CV")
+    )
     return f"""<!doctype html><html lang="en"><title>Controlled application portal</title>
 <h1>Controlled application portal</h1>
 <form action="/received" method="post" enctype="multipart/form-data">
 <input name="vacancy" type="hidden" value="{escape(vacancy)}">
 <label>Execution reference <input name="execution_id" required></label>
-<label>Full name <input name="full_name" required></label>
-<label>Email <input name="email" type="email" required></label>
+<label>{labels[0]} <input id="a1" name="full_name" required></label>
+<label>{labels[1]} <input id="a2" name="email" type="email" required></label>
 <label>Are you available for a follow-up interview?
-<select name="interview_available" required><option value="">Choose one</option><option value="true">Yes</option>
+<select id="a4" name="interview_available" required><option value="">Choose one</option><option value="true">Yes</option>
 <option value="false">No</option></select></label>
-<label>CV <input name="cv" type="file" required></label>
+<label>{labels[2]} <input id="a3" name="cv" type="file" required></label>
 <label>Cover letter <input name="letter" type="file"></label>
 <button type="submit">Submit fixture application</button>
 </form></html>"""
@@ -215,8 +234,10 @@ async def browser_receive(
     )
 
 
+@app.post("/v1/browser-prepare")
 @app.post("/v1/browser-apply")
 async def browser_apply(
+    request: Request,
     execution_id: Annotated[UUID, Form()],
     vacancy: Vacancy,
     full_name: FullName,
@@ -226,6 +247,10 @@ async def browser_apply(
     _: Private,
     letter: Letter = None,
     profile_id: Annotated[UUID | None, Form()] = None,
+    session_id: Annotated[UUID | None, Form()] = None,
+    adaptive_contact: Annotated[bool, Form()] = False,
+    visible: Annotated[bool, Form(alias="headed")] = True,
+    intervention_timeout_seconds: Annotated[int, Form(ge=30, le=600)] = 600,
 ):
     async def upload(field):
         return {
@@ -236,70 +261,148 @@ async def browser_apply(
 
     cv_data = await upload(cv)
     letter_data = await upload(letter) if letter else None
-    if parallel.locked():
-        raise HTTPException(503, "The fixture browser is busy")
-    async with parallel, asyncio.timeout(22), async_playwright() as playwright:
-        launch = {"headless": not headed, "executable_path": "/usr/bin/chromium"}
-        context_options = {
+    from review import automation, checkpoint
+
+    preparing = request.url.path == "/v1/browser-prepare"
+    playwright = None
+    browser = None
+    context = None
+
+    async def shutdown():
+        try:
+            if context:
+                await context.close()
+            if browser:
+                await browser.close()
+        finally:
+            if playwright:
+                await playwright.stop()
+
+    @asynccontextmanager
+    async def submission_slot():
+        if parallel.locked():
+            raise HTTPException(503, "The fixture browser is busy")
+        async with parallel:
+            try:
+                yield None
+            finally:
+                await shutdown()
+
+    if preparing and session_id is None:
+        raise HTTPException(422, "A preparation session is required")
+    slot = (
+        automation(
+            session_id,
+            vacancy,
+            shutdown,
+            headed=visible,
+            intervention_timeout_seconds=intervention_timeout_seconds,
+        )
+        if preparing
+        else submission_slot()
+    )
+    async with slot as runtime, asyncio.timeout(22):
+        playwright = await async_playwright().start()
+        launch = {
+            "headless": not (visible if preparing else headed),
+            "executable_path": "/usr/bin/chromium",
+        }
+        options = {
             "service_workers": "block",
             "accept_downloads": False,
             "extra_http_headers": {"Authorization": f"Bearer {secret}"},
         }
-        browser = None
         if vacancy.startswith("auth-"):
             directory = Path("/data/profiles") / str(profile_id)
             if profile_id is None or not directory.is_dir():
                 raise HTTPException(409, "fixture_authentication_required")
             context = await playwright.chromium.launch_persistent_context(
-                str(directory),
-                **launch,
-                **context_options,
+                str(directory), **launch, **options
             )
         else:
             browser = await playwright.chromium.launch(**launch)
-            context = await browser.new_context(**context_options)
-        try:
-            page = await context.new_page()
-            page.set_default_timeout(5000)
+            context = await browser.new_context(**options)
+        page = await context.new_page()
+        page.set_default_timeout(5000)
 
-            async def restrict(route):
-                request = route.request
-                allowed = {("GET", f"{origin}/jobs/{vacancy}"), ("POST", f"{origin}/received")}
-                if (request.method, request.url) in allowed:
-                    await route.continue_()
-                else:
-                    await route.abort()
+        destination = f"{origin}/jobs/{vacancy}"
+        if adaptive_contact:
+            destination += "?layout=contact"
 
-            await context.route("**/*", restrict)
-            await page.goto(f"{origin}/jobs/{vacancy}", wait_until="domcontentloaded")
-            if (
-                vacancy.startswith("auth-")
-                and not await page.get_by_role(
-                    "heading",
-                    name="Controlled application portal",
-                ).count()
+        async def restrict(route):
+            request = route.request
+            if (request.method, request.url) == ("GET", destination) or (
+                not preparing
+                and (request.method, request.url) == ("POST", f"{origin}/received")
             ):
-                raise HTTPException(409, "fixture_authentication_required")
-            await page.get_by_label("Execution reference").fill(str(execution_id))
-            await page.get_by_label("Full name").fill(full_name)
-            await page.get_by_label("Email").fill(email)
-            await page.get_by_label("Are you available for a follow-up interview?").select_option(
-                "true" if interview_available else "false",
+                await route.continue_()
+            else:
+                await route.abort()
+
+        await context.route("**/*", restrict)
+        await page.goto(destination, wait_until="domcontentloaded")
+        if (
+            vacancy.startswith("auth-")
+            and not await page.get_by_role(
+                "heading", name="Controlled application portal"
+            ).count()
+        ):
+            raise HTTPException(409, "fixture_authentication_required")
+        if runtime:
+
+            async def destination_current():
+                return page.url == destination and bool(
+                    await page.get_by_role(
+                        "heading", name="Controlled application portal"
+                    ).count()
+                )
+
+            runtime.destination_current = destination_current
+            runtime.page = page
+            if vacancy.startswith("slow-"):
+                await asyncio.sleep(3)
+            checkpoint(runtime)
+        for label, value in (
+            ("Execution reference", str(execution_id)),
+            ("a1", full_name),
+            ("a2", email),
+        ):
+            field = (
+                page.get_by_label(label)
+                if label == "Execution reference"
+                else page.locator(f"#{label}")
             )
-            await page.get_by_label("CV", exact=True).set_input_files(cv_data)
-            if letter_data:
-                await page.get_by_label("Cover letter").set_input_files(letter_data)
-            await page.get_by_role("button", name="Submit fixture application", exact=True).click()
-            await page.get_by_role("heading", name="Fixture application received").wait_for()
+            await field.fill(value)
+            if runtime:
+                checkpoint(runtime)
+        await page.get_by_label(
+            "Are you available for a follow-up interview?"
+        ).select_option(
+            "true" if interview_available else "false",
+        )
+        if runtime:
+            checkpoint(runtime)
+        await page.locator("#a3").set_input_files(cv_data)
+        if runtime:
+            checkpoint(runtime)
+        if letter_data:
+            await page.get_by_label("Cover letter").set_input_files(letter_data)
+        if not preparing:
+            await page.get_by_role(
+                "button", name="Submit fixture application", exact=True
+            ).click()
+            await page.get_by_role(
+                "heading", name="Fixture application received"
+            ).wait_for()
             reference = await page.get_by_label("Confirmation").inner_text()
             receipt = lookup(execution_id)
-            if receipt["confirmation"] != str(UUID(reference)) or receipt["vacancy"] != vacancy:
+            if (
+                receipt["confirmation"] != str(UUID(reference))
+                or receipt["vacancy"] != vacancy
+            ):
                 raise HTTPException(502, "Inconsistent fixture confirmation")
             return receipt
-        finally:
-            await context.close()
-            if browser:
-                await browser.close()
+    return {"state": runtime.state if runtime.requested else "prepared"}
 
 
 def register_review_routes():

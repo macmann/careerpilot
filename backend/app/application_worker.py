@@ -27,6 +27,7 @@ from app.application_api import (
     verify_current,
 )
 from app.application_models import applications, browser_sessions
+from app.candidate import configuration
 from app.db import engine, now, redis
 from app.models import memberships, profiles, users, workspaces
 from app.operations import app
@@ -83,13 +84,22 @@ def outbox():
             .all()
         )
         for row in interrupted:
+            db.execute(
+                browser_sessions.update()
+                .where(
+                    browser_sessions.c.application_id == row.id,
+                    browser_sessions.c.state.in_(("running", "headless", "pause_requested")),
+                )
+                .values(state="expired", expires_at=now())
+            )
             transition(
                 db,
                 request,
                 None,
                 row,
-                "blocked",
-                detail={"reason": "The adaptive worker stopped before submission"},
+                "queued" if row.preparation_only else "blocked",
+                queued_at=now(),
+                detail={"reason": "The browser worker stopped before submission"},
             )
         identifiers = db.scalars(
             sa.select(applications.c.id)
@@ -151,9 +161,10 @@ def execute(identifier):
             )
             return
         try:
-            require_approval(row, row.manifest_key, state="queued")
-            if row.approval["user_id"] != str(actor.user_id):
-                raise HTTPException(409, "The candidate owner changed after approval")
+            if not row.preparation_only:
+                require_approval(row, row.manifest_key, state="queued")
+                if row.approval["user_id"] != str(actor.user_id):
+                    raise HTTPException(409, "The candidate owner changed after approval")
             manifest = verify_current(db, actor, row)
             validate_execution_method(db, actor, row)
             if urlsplit(manifest["destination"]["url"]).path.startswith("/jobs/auth-"):
@@ -177,26 +188,114 @@ def execute(identifier):
             transition(db, request, actor, row, "blocked", detail={"reason": str(error.detail)})
             return
         method = manifest["method"]
-        if method == "fixture_adaptive":
+        adapter = ADAPTERS[method]
+        prepare = row.preparation_only or (
+            row.browser_prepared_key != row.manifest_key
+            and (
+                method == "fixture_adaptive"
+                or (method == "fixture_playwright" and hasattr(adapter, "prepare"))
+            )
+        )
+        if prepare:
+            policy = configuration(db, row.candidate_id, "adaptive-browser")
+            intervention_timeout = policy.get("intervention_timeout_seconds", 600)
+            session_id = db.scalar(
+                browser_sessions.insert()
+                .values(
+                    candidate_id=row.candidate_id,
+                    application_id=row.id,
+                    state="running" if policy.get("headed", True) else "headless",
+                    expires_at=now() + timedelta(minutes=10),
+                )
+                .returning(browser_sessions.c.id)
+            )
             transition(db, request, actor, row, "preparing", queued_at=now())
         else:
             transition(db, request, actor, row, "submitting", attempted_at=now())
 
-    if method == "fixture_adaptive":
-        if not complete_adaptive(request, actor, query, manifest, identifier):
-            return
+    if prepare:
+        profile = manifest.get("_fixture_profile")
+        result = prepare_browser(actor, manifest, identifier, uploads, session_id, policy)
         with engine.begin() as db:
             actor = owner_for(db, identifier)
             row = db.execute(query.with_for_update()).mappings().one()
+            status = result["state"]
+            held = row.state == "preparing" and status in {"paused", "takeover"}
+            db.execute(
+                browser_sessions.update()
+                .where(browser_sessions.c.id == session_id)
+                .values(
+                    state=status if held else "stopped",
+                    expires_at=now() + timedelta(seconds=intervention_timeout) if held else now(),
+                )
+            )
             if row.state != "preparing":
                 return
+            if held:
+                transition(
+                    db,
+                    request,
+                    actor,
+                    row,
+                    "paused",
+                    approval=None,
+                    detail={"reason": "The browser reached a safe preparation checkpoint"},
+                )
+                return
+            if status == "auth_required":
+                db.execute(
+                    browser_sessions.update()
+                    .where(browser_sessions.c.application_id == row.id)
+                    .values(authenticated_at=None)
+                )
+                request_authentication(db, request, actor, row)
+                return
+            if status != "prepared":
+                reason = (
+                    "An unapproved required screening question needs candidate input"
+                    if status == "needs_input"
+                    else "The browser could not safely prepare the fixture"
+                )
+                transition(
+                    db,
+                    request,
+                    actor,
+                    row,
+                    "blocked",
+                    detail={
+                        "reason": reason,
+                        **({"steps": result["steps"]} if "steps" in result else {}),
+                    },
+                )
+                return
+            if "steps" in result:
+                transition(db, request, actor, row, "preparing", detail={"steps": result["steps"]})
             try:
                 if not actor:
                     raise HTTPException(409, "The candidate is inactive")
+                if row.preparation_only:
+                    verify_current(db, actor, row)
+                    validate_execution_method(db, actor, row)
+                    transition(
+                        db,
+                        request,
+                        actor,
+                        row,
+                        "prepared",
+                        preparation_only=False,
+                        browser_prepared_key=row.manifest_key,
+                        approval=None,
+                        detail={
+                            "reason": "Browser preparation finished. Review and authorize submission."
+                        },
+                    )
+                    return
                 require_approval(row, row.manifest_key, state="preparing")
                 manifest = verify_current(db, actor, row)
                 validate_execution_method(db, actor, row)
                 uploads = approved_uploads(db, actor, manifest)
+                if profile:
+                    manifest["_fixture_profile"] = profile
             except HTTPException as error:
                 transition(db, request, actor, row, "blocked", detail={"reason": str(error.detail)})
                 return
@@ -241,30 +340,26 @@ def execute(identifier):
             )
 
 
-def complete_adaptive(request, actor, query, manifest, identifier):
+def prepare_browser(actor, manifest, identifier, uploads, session_id, policy):
+    options = {
+        "headed": policy.get("headed", True),
+        "intervention_timeout_seconds": policy.get("intervention_timeout_seconds", 600),
+    }
     try:
-        with model_access(actor, identifier) as controls:
-            result = prepare_adaptive(manifest, controls)
-            controls["outcome"] = result["state"]
+        if manifest["method"] == "fixture_adaptive":
+            with model_access(actor, identifier) as controls:
+                result = prepare_adaptive(manifest, controls, session_id, options)
+                controls["outcome"] = result["state"]
+                return result
+        return {
+            "state": ADAPTERS["fixture_playwright"].prepare(
+                identifier, manifest, uploads, session_id, options
+            )
+        }
+    except FixtureAuthenticationRequired:
+        return {"state": "auth_required"}
     except Exception:  # noqa: BLE001
-        result = {"state": "blocked", "steps": 0}
-    reason = {
-        "needs_input": "An unapproved required screening question needs candidate input",
-        "blocked": "The adaptive browser could not safely prepare the fixture",
-    }.get(result["state"])
-    with engine.begin() as db:
-        row = db.execute(query.with_for_update()).mappings().one()
-        if row.state != "preparing":
-            return False
-        transition(
-            db,
-            request,
-            actor,
-            row,
-            "blocked" if reason else "preparing",
-            detail={"steps": result["steps"], **({"reason": reason} if reason else {})},
-        )
-    return reason is None
+        return {"state": "blocked"}
 
 
 def request_authentication(db, request, actor, row):

@@ -750,7 +750,8 @@ def rfb_handshake(socket):
 @pytest.mark.skipif(
     getenv("CAREERPILOT_GRAPHICAL_FIXTURE") is None, reason="Requires the Docker graphical fixture"
 )
-def test_graphical_fixture_signin_survives_restart(client, account, monkeypatch):
+@pytest.mark.parametrize("preparation_only", [False, True])
+def test_graphical_fixture_signin_survives_restart(client, account, monkeypatch, preparation_only):
     from struct import pack
     from time import sleep
 
@@ -765,8 +766,11 @@ def test_graphical_fixture_signin_survives_restart(client, account, monkeypatch)
         client, headers, job, package, url, method="fixture_playwright", answer=True
     )
     application = f"{ROOT}/application-executions/{entry['id']}"
-    assert action(client, headers, entry, "approve").is_success
-    assert action(client, headers, entry, "submit").status_code == 202
+    if preparation_only:
+        assert client.post(application + "/prepare-browser", headers=headers).status_code == 202
+    else:
+        assert action(client, headers, entry, "approve").is_success
+        assert action(client, headers, entry, "submit").status_code == 202
     execute.run(entry["id"])
     assert client.get(application).json()["state"] == "auth_required"
     response = client.post(
@@ -799,13 +803,100 @@ def test_graphical_fixture_signin_survives_restart(client, account, monkeypatch)
     assert client.get(application).json()["state"] == "auth_required"
     assert client.post(session + "/takeover", headers=headers).is_success
     send_password("control")
+    if preparation_only:
+        assert client.get(application).json()["state"] == "queued"
+        execute.run(entry["id"])
+    else:
+        assert client.post(session + "/stop", headers=headers).is_success
+        assert client.post(session + "/restart", headers=headers).is_success
+        assert client.post(session + "/stop", headers=headers).is_success
     assert client.get(application).json()["state"] == "prepared"
-    assert client.post(session + "/stop", headers=headers).is_success
-    assert client.post(session + "/restart", headers=headers).is_success
-    assert client.post(session + "/stop", headers=headers).is_success
     assert action(client, headers, entry, "approve").is_success
     assert action(client, headers, entry, "submit").status_code == 202
     execute.run(entry["id"])
     outcome = client.get(application).json()
+    assert outcome["state"] == "submitted", outcome
+    assert outcome["receipt"]["artifacts"][0]["sha256"] == sha256(original).hexdigest()
+
+
+@pytest.mark.skipif(
+    getenv("CAREERPILOT_GRAPHICAL_FIXTURE") is None, reason="Requires the Docker graphical fixture"
+)
+@pytest.mark.parametrize("method", ["fixture_playwright", "fixture_adaptive"])
+def test_active_browser_takeover_returns_to_same_execution(client, account, monkeypatch, method):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import monotonic, sleep
+
+    from websockets.exceptions import InvalidStatus
+    from websockets.sync.client import connect
+
+    from app.application_worker import execute
+
+    monkeypatch.setattr("app.application_worker.publish", lambda _identifier: False)
+    url = f"https://applications.careerpilot.test/jobs/slow-{method}"
+    headers, job, package, original = ready_package(client, account, monkeypatch, url)
+    entry = prepare_application(client, headers, job, package, url, method=method, answer=True)
+    identifier = entry["id"]
+    path = f"{ROOT}/application-executions/{identifier}"
+    assert client.post(path + "/prepare-browser", headers=headers).status_code == 202
+
+    def wait_for_session():
+        deadline = monotonic() + 10
+        while monotonic() < deadline:
+            for item in client.get(ROOT + "/browser/sessions").json():
+                if item["application_id"] == identifier and item["state"] == "running":
+                    return f"{ROOT}/browser/sessions/{item['id']}"
+            sleep(0.1)
+        pytest.fail("The active execution did not publish its browser session")
+
+    def connect_mode(session, mode):
+        deadline = monotonic() + 8
+        while monotonic() < deadline:
+            ticket = client.post(session + "/stream-ticket", headers=headers, json={"mode": mode})
+            assert ticket.is_success, ticket.text
+            try:
+                return connect(
+                    f"{getenv('CAREERPILOT_GRAPHICAL_FIXTURE')}{session}/stream/{mode}",
+                    proxy=None,
+                    origin=config.app_base_url,
+                    subprotocols=["binary", f"cp-ticket.{ticket.json()['ticket']}"],
+                    additional_headers={"Cookie": f"cp_session={client.cookies.get('cp_session')}"},
+                    close_timeout=1,
+                )
+            except InvalidStatus:
+                sleep(0.15)
+        pytest.fail("The active graphical browser did not accept the stream")
+
+    with ThreadPoolExecutor(max_workers=1) as queue:
+        work = queue.submit(execute.run, identifier)
+        session = wait_for_session()
+        with connect_mode(session, "observe") as observer:
+            rfb_handshake(observer)
+            if method == "fixture_adaptive":
+                sleep(1)
+            takeover = client.post(session + "/takeover", headers=headers)
+            assert takeover.json()["state"] == "pause_requested", takeover.text
+        work.result(timeout=45)
+
+    assert client.get(path).json()["state"] == "paused"
+    assert (
+        client.post(
+            session + "/stream-ticket", headers=headers, json={"mode": "observe"}
+        ).status_code
+        == 409
+    )
+    with connect_mode(session, "control") as controller:
+        rfb_handshake(controller)
+        assert client.post(session + "/resume", headers=headers).json()["state"] == "stopped"
+    assert client.get(path).json()["state"] == "queued"
+    assert action(client, headers, entry, "submit").status_code == 409
+    execute.run(identifier)
+    outcome = client.get(path).json()
+    assert outcome["state"] == "prepared", outcome
+    assert outcome["browser_prepared_key"] == entry["manifest_key"]
+    assert action(client, headers, entry, "approve").is_success
+    assert action(client, headers, entry, "submit").status_code == 202
+    execute.run(identifier)
+    outcome = client.get(path).json()
     assert outcome["state"] == "submitted", outcome
     assert outcome["receipt"]["artifacts"][0]["sha256"] == sha256(original).hexdigest()

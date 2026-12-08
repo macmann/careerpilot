@@ -17,6 +17,8 @@ applications = candidate_table(
     sa.Column("manifest", JSONB, nullable=False),
     sa.Column("approval", JSONB),
     sa.Column("receipt", JSONB),
+    sa.Column("preparation_only", sa.Boolean, nullable=False, server_default=sa.false()),
+    sa.Column("browser_prepared_key", sa.String(64)),
     timestamp("queued_at", False),
     timestamp("attempted_at", False),
     timestamp("finished_at", False),

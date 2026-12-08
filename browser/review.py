@@ -4,6 +4,8 @@ import asyncio
 import hmac
 import os
 import shutil
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -11,7 +13,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fixture import Private, origin, parallel, secret
-from playwright.async_api import BrowserContext, Page, Playwright, async_playwright
+from playwright.async_api import Page, async_playwright
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/v1/session")
@@ -27,19 +29,23 @@ class Input(BaseModel):
     x: int | None = Field(default=None, ge=0, lt=1100)
     y: int | None = Field(default=None, ge=0, lt=720)
     text: str | None = Field(default=None, min_length=1, max_length=250)
-    key: Literal["Tab", "Enter", "Backspace", "Escape", "ArrowDown", "ArrowUp"] | None = None
+    key: (
+        Literal["Tab", "Enter", "Backspace", "Escape", "ArrowDown", "ArrowUp"] | None
+    ) = None
 
 
 @dataclass
 class Session:
     identifier: UUID
-    playwright: Playwright
-    context: BrowserContext
-    page: Page
+    shutdown: Callable[[], Awaitable[None]]
+    page: Page | None
     state: str
     vacancy: str
     expiry: asyncio.Task | None = None
     stream: asyncio.subprocess.Process | None = None
+    requested: str | None = None
+    automated: bool = False
+    destination_current: Callable[[], Awaitable[bool]] | None = None
 
 
 active: Session | None = None
@@ -54,16 +60,13 @@ async def close():
         item.expiry.cancel()
     try:
         await stop_stream(item)
-        try:
-            await item.context.close()
-        finally:
-            await item.playwright.stop()
+        await item.shutdown()
     finally:
         parallel.release()
 
 
-async def expire(identifier):
-    await asyncio.sleep(600)
+async def expire(identifier, seconds=600):
+    await asyncio.sleep(seconds)
     async with mutex:
         if active and active.identifier == identifier:
             await close()
@@ -116,7 +119,8 @@ async def start(identifier: UUID, data: Destination, _: Private):
                             active.identifier == identifier
                             and active.state == "takeover"
                             and method == "POST"
-                            and route.request.url == f"{origin}/fixture-login/{data.vacancy}"
+                            and route.request.url
+                            == f"{origin}/fixture-login/{data.vacancy}"
                         )
                     )
                     if (method == "GET" and route.request.url == url) or login:
@@ -136,17 +140,71 @@ async def start(identifier: UUID, data: Destination, _: Private):
             finally:
                 parallel.release()
             raise
-        active = Session(identifier, playwright, context, page, "observing", data.vacancy)
+
+        async def shutdown():
+            try:
+                await context.close()
+            finally:
+                await playwright.stop()
+
+        active = Session(identifier, shutdown, page, "observing", data.vacancy)
         active.expiry = asyncio.create_task(expire(identifier))
     return {"state": "observing"}
+
+
+class InterventionRequested(Exception):
+    pass
+
+
+@asynccontextmanager
+async def automation(
+    identifier, vacancy, shutdown, *, headed, intervention_timeout_seconds
+):
+    """Own the display through preparation, then release or acknowledge intervention."""
+    global active
+    async with mutex:
+        if active or parallel.locked():
+            raise HTTPException(503, "The fixture browser is busy")
+        await parallel.acquire()
+        item = Session(
+            identifier,
+            shutdown,
+            None,
+            "running" if headed else "headless",
+            vacancy,
+            automated=True,
+        )
+        active = item
+    try:
+        try:
+            yield item
+        except InterventionRequested:
+            pass
+    except BaseException:
+        item.requested = None
+        raise
+    finally:
+        async with mutex:
+            if item.requested and item.page is not None:
+                await stop_stream(item)
+                item.state = item.requested
+                item.expiry = asyncio.create_task(expire(identifier, intervention_timeout_seconds))
+            else:
+                item.requested = None
+                await close()
+
+
+def checkpoint(item):
+    if item.requested:
+        raise InterventionRequested
 
 
 @router.get("/{identifier}/frame")
 async def frame(identifier: UUID, _: Private):
     async with mutex:
         item = current(identifier)
-        if item.vacancy.startswith("auth-"):
-            raise HTTPException(403, "Use Live Browser for fixture sign-in")
+        if item.page is None or item.automated or item.vacancy.startswith("auth-"):
+            raise HTTPException(403, "Use Live Browser for this session")
         image = await item.page.screenshot(timeout=2500)
     return Response(image, media_type="image/png")
 
@@ -155,8 +213,8 @@ async def frame(identifier: UUID, _: Private):
 async def send_input(identifier: UUID, data: Input, _: Private):
     async with mutex:
         item = current(identifier)
-        if item.vacancy.startswith("auth-"):
-            raise HTTPException(403, "Use Live Browser for fixture sign-in")
+        if item.page is None or item.automated or item.vacancy.startswith("auth-"):
+            raise HTTPException(403, "Use Live Browser for this session")
         if item.state != "takeover" or item.stream is not None:
             raise HTTPException(409, "Human control is not active")
         if data.x is not None and data.y is not None:
@@ -172,30 +230,51 @@ async def send_input(identifier: UUID, data: Input, _: Private):
 
 @router.post("/{identifier}/{command}")
 async def control(
-    identifier: UUID, command: Literal["stop", "pause", "takeover", "resume"], _: Private
+    identifier: UUID,
+    command: Literal["stop", "pause", "takeover", "resume"],
+    _: Private,
 ):
     async with mutex:
         if command == "stop" and (not active or active.identifier != identifier):
             return {"state": "stopped"}
         item = current(identifier)
+        if item.state in {"running", "headless"}:
+            if command not in {"pause", "takeover"} or item.state == "headless":
+                raise HTTPException(409, "Wait for the automation checkpoint")
+            item.requested = "paused" if command == "pause" else "takeover"
+            return {"state": "pause_requested"}
         if command == "stop":
             await close()
             return {"state": "stopped"}
         await stop_stream(item)
+        destination_valid = True
+        if command == "resume" and item.destination_current:
+            destination_valid = await item.destination_current()
         authenticated = False
-        if command == "resume" and item.vacancy.startswith("auth-"):
+        if command == "resume" and item.page and item.vacancy.startswith("auth-"):
             authenticated = item.page.url == f"{origin}/jobs/{item.vacancy}" and bool(
-                await item.page.get_by_role("heading", name="Controlled application portal").count()
+                await item.page.get_by_role(
+                    "heading", name="Controlled application portal"
+                ).count()
             )
-        item.state = {"pause": "paused", "takeover": "takeover", "resume": "observing"}[command]
-        return {"state": item.state, "authenticated": authenticated}
+        item.state = {"pause": "paused", "takeover": "takeover", "resume": "observing"}[
+            command
+        ]
+        return {
+            "state": item.state,
+            "authenticated": authenticated,
+            "destination_valid": destination_valid,
+        }
 
 
 @router.delete("/{identifier}/profile")
 async def delete_profile(identifier: UUID, _: Private):
     async with mutex:
         if parallel.locked():
-            raise HTTPException(409, "Wait for the browser worker to become idle before clearing a profile")
+            raise HTTPException(
+                409,
+                "Wait for the browser worker to become idle before clearing a profile",
+            )
         async with parallel:
             directory = profiles / str(identifier)
             if directory.exists():
@@ -231,14 +310,25 @@ async def open_vnc(process):
 
 
 @router.websocket("/{identifier}/stream/{mode}")
-async def stream(identifier: UUID, mode: Literal["observe", "control"], socket: WebSocket):
-    if not hmac.compare_digest(socket.headers.get("authorization", ""), f"Bearer {secret}"):
+async def stream(
+    identifier: UUID, mode: Literal["observe", "control"], socket: WebSocket
+):
+    if not hmac.compare_digest(
+        socket.headers.get("authorization", ""), f"Bearer {secret}"
+    ):
         await socket.close(code=1008)
         return
     async with mutex:
         item = active
-        permitted = {"observing", "paused"} if mode == "observe" else {"takeover"}
-        if not item or item.identifier != identifier or item.state not in permitted or item.stream:
+        permitted = (
+            {"running", "observing", "paused"} if mode == "observe" else {"takeover"}
+        )
+        if (
+            not item
+            or item.identifier != identifier
+            or item.state not in permitted
+            or item.stream
+        ):
             await socket.close(code=1008)
             return
         flags = ["-viewonly"] if mode == "observe" else []

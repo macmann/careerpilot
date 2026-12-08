@@ -43,3 +43,5 @@ Application plans and live review sessions are candidate-private. Submission cla
 ## Adaptive browser isolation
 
 The controlled Browser Use registry grants only field mapping and stop. A mapping requires the expected fixture URL, visible elements and a valid approved purpose. The agent gets fixture labels and purpose identifiers. Candidate answers, file contents and provider credentials remain outside its context. Configured inference uses a short-lived internal ticket and the existing candidate budget and usage ledger.
+
+Active browser takeover applies only to controlled preparation. Playwright preparation blocks the fixture submission POST, and the adaptive inspection fixture has no submission form. Returning control discards arbitrary graphical edits and queues a fresh manifest-based preparation. Final submission runs behind the separate authorization and attempt-persistence gates.

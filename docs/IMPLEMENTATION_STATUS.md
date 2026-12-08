@@ -127,3 +127,7 @@ Browser Use now participates in the existing application worker for controlled f
 ## Phase 06.3 graphical browser
 
 The controlled browser service supports same-origin noVNC streaming, server-enforced view-only mode, single-use stream tickets, exclusive graphical control, and persisted Chromium sign-in for the fixture portal. The durable workflow pauses for fixture authentication and requires fresh submission approval after revalidation. Live agent observation, in-flight takeover and real employer sign-in remain open. See [Live Browser transport](NOVNC_SECURITY.md).
+
+## Phase 06.4 unified execution
+
+The controlled worker publishes its active preparation browser to Live Browser. Pause and takeover use a preparation checkpoint, then return to the same application through durable re-preparation. Browser preparation can be queued separately from submission approval. The adaptive controlled final submission uses Playwright. See [Phase 06.4 unified browser execution](PHASE_06_4_UNIFIED_EXECUTION.md).

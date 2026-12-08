@@ -20,14 +20,14 @@ from websockets.exceptions import WebSocketException
 from app.application_adapters import FIXTURE_ENDPOINT
 from app.application_api import current_manifest, owned_application, transition
 from app.application_models import browser_sessions
-from app.candidate import candidate, fingerprint, scope
+from app.candidate import candidate, configuration, fingerprint, scope
 from app.candidate_schemas import Strict
 from app.db import audit, config, engine, now, redis
 from app.document_store import owned_row
 from app.security import COOKIE, DB, Actor, actor_for, rate_limit
 
 router = APIRouter()
-LIVE = {"observing", "paused", "takeover"}
+LIVE = {"observing", "paused", "takeover", "running", "pause_requested"}
 LEASE = timedelta(minutes=10)
 
 
@@ -156,8 +156,15 @@ def restart(identifier: UUID, request: Request, actor: Actor, db: DB):
     if view_session(row)["state"] not in {"stopped", "expired"}:
         raise HTTPException(409, "Stop the review browser before restarting it")
     application = owned_application(db, actor, row.application_id)
-    if application.state not in {"needs_input", "prepared", "approved", "auth_required"}:
+    if application.state not in {
+        "needs_input",
+        "prepared",
+        "approved",
+        "auth_required",
+    }:
         raise HTTPException(409, "The application is no longer open for browser review")
+    if application.manifest["method"] != "fixture_playwright":
+        raise HTTPException(409, "Queue browser preparation to reopen this application")
     if fingerprint(current_manifest(db, actor, application)) != application.manifest_key:
         raise HTTPException(409, "The reviewed application inputs changed")
     now_at = now()
@@ -210,7 +217,14 @@ def require_ticket(request, actor, row):
 def assert_reviewable(db, actor, row):
     assert_live(row)
     application = owned_application(db, actor, row.application_id)
-    if application.state not in {"needs_input", "prepared", "approved", "auth_required"}:
+    if application.state not in {
+        "needs_input",
+        "prepared",
+        "approved",
+        "auth_required",
+        "preparing",
+        "paused",
+    }:
         raise HTTPException(409, "The application is no longer open for browser review")
 
 
@@ -279,15 +293,50 @@ def control(
         raise HTTPException(409, "The browser profile was cleared")
     if command != "stop":
         assert_reviewable(db, actor, row)
-    if command == "resume":
-        application = owned_application(db, actor, row.application_id)
-        if fingerprint(current_manifest(db, actor, application)) != application.manifest_key:
-            raise HTTPException(409, "The reviewed application inputs changed")
+    if command == "takeover" and not configuration(db, row.candidate_id, "adaptive-browser").get(
+        "takeover_enabled", True
+    ):
+        raise HTTPException(409, "Human takeover is disabled in browser settings")
+    if row.state in {"headless", "pause_requested"} or (
+        row.state == "running" and command not in {"pause", "takeover"}
+    ):
+        raise HTTPException(409, "Wait for the browser to reach its preparation checkpoint")
+    application = owned_application(db, actor, row.application_id)
+    if command == "resume" and (
+        fingerprint(current_manifest(db, actor, application)) != application.manifest_key
+    ):
+        raise HTTPException(409, "The reviewed application inputs changed")
     state = {"pause": "paused", "takeover": "takeover", "resume": "observing", "stop": "stopped"}[
         command
     ]
-    redis.set(stream_epoch(identifier), token_urlsafe(16), ex=660)
+    if row.state not in {"running", "pause_requested"}:
+        redis.set(stream_epoch(identifier), token_urlsafe(16), ex=660)
     outcome = runtime("POST", f"/{identifier}/{command}")
+    if row.state in {"running", "pause_requested"}:
+        state = "pause_requested"
+    if application.state == "paused" and command in {"resume", "stop"}:
+        if command == "resume":
+            runtime("POST", f"/{identifier}/stop")
+            valid = outcome.json().get("destination_valid", False)
+            transition(
+                db,
+                request,
+                actor,
+                application,
+                "queued" if valid else "blocked",
+                approval=None,
+                preparation_only=True,
+                browser_prepared_key=None,
+                queued_at=now(),
+                detail={
+                    "reason": (
+                        "Recheck the application in the browser before requesting approval"
+                        if valid
+                        else "The browser left the controlled application page"
+                    )
+                },
+            )
+        state = "stopped"
     changes = {"state": state}
     if (
         command == "resume"
@@ -295,12 +344,17 @@ def control(
         and outcome.json().get("authenticated")
     ):
         changes["authenticated_at"] = now()
+        if application.preparation_only:
+            runtime("POST", f"/{identifier}/stop")
+            state = "stopped"
+            changes["state"] = state
         transition(
             db,
             request,
             actor,
             application,
-            "prepared",
+            "queued" if application.preparation_only else "prepared",
+            queued_at=now(),
             approval=None,
             detail={
                 "reason": "Controlled browser sign-in verified. Review the application before submitting."
@@ -332,7 +386,9 @@ def delete_profile(identifier: UUID, request: Request, actor: Actor, db: DB):
 
 
 def stream_mode(row, mode):
-    return row.state in ({"observing", "paused"} if mode == "observe" else {"takeover"})
+    return row.state in (
+        {"observing", "paused", "running", "pause_requested"} if mode == "observe" else {"takeover"}
+    )
 
 
 def stream_epoch(identifier):
@@ -353,6 +409,10 @@ def authorize_stream(cookie, identifier, mode, token=None):
             raise HTTPException(403, "Sign in to view the browser")
         row = lookup(db, actor, identifier, lock=token is not None)
         assert_reviewable(db, actor, row)
+        if mode == "control" and not configuration(db, row.candidate_id, "adaptive-browser").get(
+            "takeover_enabled", True
+        ):
+            raise HTTPException(403, "Human takeover is disabled")
         if not stream_mode(row, mode):
             raise HTTPException(403, "Browser control changed")
         expected = stream_grant(actor, row, mode)

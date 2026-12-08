@@ -358,6 +358,7 @@ def cancel(identifier: UUID, request: Request, actor: Actor, db: DB):
         "approved",
         "queued",
         "preparing",
+        "paused",
         "blocked",
         "auth_required",
     }:
@@ -371,7 +372,11 @@ def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor
     rate_limit(f"application-submit:{actor.user_id}", 20, 3600)
     with engine.begin() as db:
         row = owned_application(db, actor, identifier, lock=True)
-        if row.state == "queued" and row.manifest_key == data.manifest_key:
+        if (
+            row.state == "queued"
+            and not row.preparation_only
+            and row.manifest_key == data.manifest_key
+        ):
             return JSONResponse({"state": "queued", "id": str(identifier)}, status_code=202)
         require_approval(row, data.manifest_key)
         manifest = verify_current(db, actor, row)
@@ -380,18 +385,48 @@ def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor
             transition(db, request, actor, row, "manual_handoff", attempted_at=now())
             return {"state": "manual_handoff", "destination": manifest["destination"]["url"]}
         validate_execution_method(db, actor, row)
-        transition(db, request, actor, row, "queued", queued_at=now())
+        transition(db, request, actor, row, "queued", queued_at=now(), preparation_only=False)
     from app.application_worker import publish
 
     publish(identifier)
     return JSONResponse({"state": "queued", "id": str(identifier)}, status_code=202)
 
 
+@router.post("/application-executions/{identifier}/prepare-browser", status_code=202)
+def queue_browser_preparation(identifier: UUID, request: Request, actor: Actor):
+    with engine.begin() as db:
+        row = owned_application(db, actor, identifier, lock=True)
+        if row.state not in {"prepared", "approved", "paused"} or row.manifest["method"] not in {
+            "fixture_playwright",
+            "fixture_adaptive",
+        }:
+            raise HTTPException(409, "Browser preparation is unavailable for this execution")
+        verify_current(db, actor, row)
+        validate_execution_method(db, actor, row)
+        transition(
+            db,
+            request,
+            actor,
+            row,
+            "queued",
+            queued_at=now(),
+            approval=None,
+            preparation_only=True,
+            browser_prepared_key=None,
+        )
+    from app.application_worker import publish
+
+    publish(identifier)
+    return {"state": "queued", "id": identifier}
+
+
 def validate_execution_method(db, actor, row):
-    if (
-        row.manifest["method"] == "fixture_adaptive"
-        and configuration(db, row.candidate_id, "adaptive-browser")["model_mode"] == "disabled"
+    browser = configuration(db, row.candidate_id, "adaptive-browser")
+    if row.manifest["method"] in {"fixture_playwright", "fixture_adaptive"} and not browser.get(
+        "browser_enabled", True
     ):
+        raise HTTPException(409, "Candidate browser execution is disabled")
+    if row.manifest["method"] == "fixture_adaptive" and browser["model_mode"] == "disabled":
         raise HTTPException(409, "Adaptive browser preparation is disabled")
     if not read_settings(db, actor).execution_enabled:
         raise HTTPException(409, "Workspace execution is paused")

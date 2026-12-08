@@ -60,14 +60,16 @@ class ControlledPortal:
     def __init__(self, path):
         self.path = path
 
-    def submit(self, run_id, manifest, documents):
+    def transmit(self, path, run_id, manifest, documents, session_id=None, options=None):
         vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
         with httpx.Client(timeout=30, follow_redirects=False, trust_env=False) as client:
             response = client.post(
-                FIXTURE_ENDPOINT + self.path,
+                FIXTURE_ENDPOINT + path,
                 data={
                     "execution_id": str(run_id),
                     "vacancy": vacancy,
+                    "adaptive_contact": str(manifest["method"] == "fixture_adaptive").lower(),
+                    **({"session_id": str(session_id), **options} if session_id else {}),
                     **manifest["identity"],
                     **(
                         {"profile_id": manifest["_fixture_profile"]}
@@ -85,7 +87,17 @@ class ControlledPortal:
             ):
                 raise FixtureAuthenticationRequired
             response.raise_for_status()
-            return fixture_reference(response.json(), run_id, manifest)
+            return response.json()
+
+    def submit(self, run_id, manifest, documents):
+        return fixture_reference(
+            self.transmit(self.path, run_id, manifest, documents), run_id, manifest
+        )
+
+    def prepare(self, run_id, manifest, documents, session_id, options):
+        return self.transmit(
+            "/v1/browser-prepare", run_id, manifest, documents, session_id, options
+        )["state"]
 
     def lookup(self, run_id, manifest):
         with httpx.Client(timeout=5, follow_redirects=False, trust_env=False) as client:
@@ -102,7 +114,7 @@ class ControlledPortal:
 ADAPTERS: dict[str, Adapter] = {
     "fixture_api": ControlledPortal("/v1/apply"),
     "fixture_playwright": ControlledPortal("/v1/browser-apply"),
-    "fixture_adaptive": ControlledPortal("/v1/apply"),
+    "fixture_adaptive": ControlledPortal("/v1/browser-apply"),
 }
 
 
@@ -120,17 +132,25 @@ def approved_uploads(db, actor, manifest):
     return documents
 
 
-def prepare_adaptive(manifest, controls):
+def prepare_adaptive(manifest, controls, session_id, options):
     vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
     layout = "multistep" if vacancy.startswith("multistep") else "contact"
     with httpx.Client(timeout=40, follow_redirects=False, trust_env=False) as client:
         response = client.post(
             FIXTURE_ENDPOINT + "/v1/adaptive-prepare",
-            json={"layout": layout, **controls},
+            json={
+                "layout": layout,
+                "session_id": str(session_id),
+                "slow_fixture": vacancy.startswith("slow-"),
+                **controls,
+                **options,
+            },
             headers={"Authorization": f"Bearer {config.app_secret_key.get_secret_value()}"},
         )
         response.raise_for_status()
         result = response.json()
+        if result.get("state") in {"paused", "takeover"}:
+            return result
         expected_steps = 1 if layout == "contact" else 2
         if result.get("steps") != expected_steps:
             return {"state": "blocked", "steps": 0}

@@ -43,3 +43,5 @@ Phase 06.1 sits between the application execution foundation and Phase 07 orches
 ## Phase 06.2 controlled Browser Use
 
 Phase 06.2 adds bounded adaptive form preparation to the existing durable workflow. Phase 06.3 covers noVNC and third-party login. See [Browser Use integration](PHASE_06_2_ADAPTIVE_EXECUTION.md).
+
+Phase 06.4 connects controlled browser preparation to the same graphical display and execution queue. Phase 07 can queue preparation and consume execution state through the existing application service endpoints. Live employer authorization, live model validation and target-host deployment belong to later phases.

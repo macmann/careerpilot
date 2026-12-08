@@ -14,10 +14,12 @@ Keep browser profiles on the private browser data volume with restricted permiss
 
 The controlled portal exercises candidate-assisted sign-in using an application-scoped Chromium profile. Returning control checks the vacancy and login state. A successful sign-in returns the application to preparation with submission approval cleared. The candidate must approve the current manifest again before queuing submission. Browser Use receives no input or screenshots from the sign-in flow.
 
-The graphical session is a dedicated review runtime. It does not currently stream a separately running Playwright or Browser Use task or take over an in-flight automated action. Graphical input is confined to the controlled fixture path and its sign-in request. External employer authentication and manual submission require a separately authorized integration. The current review display is 1280 × 800.
+The graphical path supports controlled preparation as well as dedicated draft review. Graphical input is confined to the controlled fixture destinations. External employer authentication and manual submission require a separately authorized integration. The current review display is 1280 × 800.
 
 ## Verification
 
 The optional `test_graphical_fixture_signin_survives_restart` test uses a running fixture Compose stack. Run it from a backend test environment against the stack's PostgreSQL and Redis, with `CAREERPILOT_GRAPHICAL_FIXTURE=ws://frontend:3000` and the stack's public origin in `APP_BASE_URL`. It negotiates RFB through Next.js, attempts input in both access modes, and checks the exact submitted document hash after reopening the saved profile and obtaining fresh approval.
 
 The dependencies are [noVNC 1.7.0](https://github.com/novnc/noVNC/tree/v1.7.0) and Debian Bookworm x11vnc 0.9.16-9. FastAPI provides the authenticated WebSocket-to-VNC bridge using the same transport model as [websockify](https://github.com/novnc/websockify).
+
+Phase 06.4 also attaches the real headed preparation process to the display. The running phase remains read-only. Interactive access becomes available after the worker acknowledges release of automated control. The preparation-only Playwright network policy denies the final POST. The adaptive inspection fixture has no submission form. See [Phase 06.4 unified browser execution](PHASE_06_4_UNIFIED_EXECUTION.md).
