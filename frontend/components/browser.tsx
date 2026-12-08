@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { EmptyState, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -130,9 +131,9 @@ export function LiveBrowserPage() {
     sessions.data?.find(session => active(session.state));
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Live Browser</h1>
-      <p>{execution.data?.manifest.title}{execution.data?.manifest.employer && ` · ${execution.data.manifest.employer}`}</p></div></div>
+      <p>{execution.data?.manifest.title ?? "Review and control a browser session for an application."}{execution.data?.manifest.employer && ` · ${execution.data.manifest.employer}`}</p></div></div>
     {settings.data?.interactive_fixture_enabled === false &&
-      <p>Interactive browser review is available in the controlled test environment.</p>}
+      <section className="panel"><EmptyState title="Interactive browser unavailable">Live review is available in the controlled test environment.</EmptyState></section>}
     {settings.data?.interactive_fixture_enabled && <>
       <label>Saved browser profile<select value={profile} onChange={event => setProfile(event.target.value)}>
         <option value="">Use the default or start a new profile</option>
@@ -155,7 +156,9 @@ export function LiveBrowserPage() {
           <option value={item.id} key={item.id}>{stateLabels[item.state] ?? item.state} · {item.id.slice(0, 8)}</option>)}
       </select></label>
       {chosen && <section className="panel">
-        <h2>Browser session</h2><p role="status">{stateLabels[chosen.state] ?? chosen.state}</p>
+        <div className="section-row"><h2>Browser session</h2><p role="status">
+          <StatusBadge tone={chosen.state === "paused" ? "warn" : active(chosen.state) ? "info" : "neutral"}>{stateLabels[chosen.state] ?? chosen.state}</StatusBadge>
+        </p></div>
         {chosen.authenticated_at && <p>Controlled portal sign-in verified.</p>}
         <div className="phase-actions">
           {active(chosen.state) ? ([
@@ -165,7 +168,7 @@ export function LiveBrowserPage() {
             chosen.state === "running" || chosen.state === "pause_requested"
               ? command === "pause" || command === "takeover"
               : command !== "pause"
-          ).map(([command, label]) => <button className="button" key={command}
+          ).map(([command, label]) => <button className={`button ${command === "takeover" ? "primary" : command === "stop" ? "danger" : ""}`} key={command}
             disabled={action.isPending} onClick={() => action.mutate({ suffix: `/${chosen.id}/${command}` })}>{label}</button>)
             : <>
               {execution.data?.manifest.method === "fixture_playwright" &&

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { EmptyState, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -117,9 +118,12 @@ function ApplicationCard({ item }: { item: Application }) {
   const browserMethod = ["fixture_playwright", "fixture_adaptive"].includes(item.manifest.method);
   const canApprove = item.state === "prepared" || (item.state === "approved" && !item.authorization_current);
   const canResolve = ["manual_handoff", "submission_uncertain"].includes(item.state);
-  return <li className="phase-record">
+  const tone = item.state === "submitted" ? "good" : item.state === "blocked" ? "bad" :
+    canResolve || ["needs_input", "auth_required", "paused"].includes(item.state) ? "warn" :
+    ["preparing", "queued", "submitting"].includes(item.state) ? "info" : "neutral";
+  return <li className="panel phase-record work-card">
     <h3>{item.manifest.title ?? "Application"}{item.manifest.employer && ` · ${item.manifest.employer}`}</h3>
-    <p role="status"><strong>{displayState(item.state)}</strong> · {mode[item.manifest.method]}</p>
+    <p role="status"><StatusBadge tone={tone}>{displayState(item.state)}</StatusBadge> <span className="muted">{mode[item.manifest.method]}</span></p>
     <p className="document-master-text">{item.manifest.destination.url}</p>
     {(browserMethod && ["queued", "preparing", "paused", "auth_required"].includes(item.state) ||
       item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved"].includes(item.state)) &&
@@ -227,7 +231,7 @@ export function ApplicationsPage() {
     </div>
     {query.isPending && <p role="status">Loading applications…</p>}
     {query.error && <p className="notice error" role="alert">{errorText(query.error)}</p>}
-    {entries?.length === 0 && <p>No applications in this view.</p>}
+    {entries?.length === 0 && <EmptyState title="No applications in this view">Plans from ready document packages will appear here.</EmptyState>}
     <ul className="record-list">{entries?.map(item => <ApplicationCard key={item.id} item={item} />)}</ul>
     <div className="phase-actions">
       <button className="button" disabled={!offset} onClick={() => setOffset(offset - 25)}>Previous applications</button>

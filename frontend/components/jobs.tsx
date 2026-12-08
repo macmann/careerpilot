@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { EmptyState, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { Editor, type Schema } from "./candidate";
 import { JobAssessment } from "./assessments";
@@ -251,14 +252,20 @@ function VacancyList() {
       <button className="button">Apply filters</button>
     </form>
     <Notice error={list.error} waiting={list.isPending} />
-    {list.data?.items.length === 0 && <p className="muted">No vacancies match these filters.</p>}
+    {list.data?.items.length === 0 && <EmptyState title="No vacancies match these filters">Try broadening your search or import a vacancy to get started.</EmptyState>}
     <ul className="record-list">{list.data?.items.map(job => <li className="phase-record job-card" key={job.id}>
       <Link className="text-link" href={`/jobs/${job.id}`}>{job.details.title || "Untitled vacancy"}</Link>
       <p>{[job.details.employer, job.details.location ?? job.details.city, job.details.employment_type,
         job.details.work_arrangement].filter(Boolean).join(" · ")}</p>
-      <small>{[title(job.assessment_summary?.state ?? job.state),
-        job.assessment_summary?.score != null ? `${job.assessment_summary.score}% professional match` : null,
-        job.assessment_summary?.language ? `Language ${title(job.assessment_summary.language)}` : null, title(job.availability), job.platforms?.map(title).join(", "),
+      <div className="job-signals">
+        <StatusBadge>{title(job.assessment_summary?.state ?? job.state)}</StatusBadge>
+        {job.assessment_summary?.score != null && <span className="match-signal">
+          <span>{job.assessment_summary.score}% professional match</span>
+          <progress aria-label="Professional match" max={100} value={job.assessment_summary.score} />
+        </span>}
+        {job.assessment_summary?.language && <StatusBadge>Language {title(job.assessment_summary.language)}</StatusBadge>}
+      </div>
+      <small>{[title(job.availability), job.platforms?.map(title).join(", "),
         job.details.posted ? `Posted ${job.details.posted}` : null, `Discovered ${date(job.created_at)}`]
         .filter(Boolean).join(" · ")}</small>
     </li>)}</ul>

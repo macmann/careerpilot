@@ -147,3 +147,7 @@ JobRovo branding, owned reusable browser profiles, independent discovery schedul
 ## Phase 10 production release candidate
 
 The production Compose definition uses external PostgreSQL and Redis, bounded application containers and one scheduler. Release checks cover the Compose topology and packaged application. See [production acceptance](PRODUCTION_ACCEPTANCE_REPORT.md) for verified evidence and pending target-host work.
+
+## Phase 10.1 JobRovo design system
+
+The existing workspace uses the approved orbital artwork, local Inter and Plus Jakarta Sans, shared theme tokens and grouped responsive navigation. Agent and Action Required are available through dedicated routes backed by the existing APIs. See [visual regression](VISUAL_REGRESSION_REPORT.md).
