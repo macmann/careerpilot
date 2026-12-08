@@ -1,4 +1,4 @@
-# CareerPilot AI engineering instructions
+# JobRovo engineering instructions
 Read docs/REQUIREMENTS.md, docs/ARCHITECTURE.md and docs/IMPLEMENTATION_STATUS.md before changes. Inspect the existing implementation and extend it in place. Preserve behavior, Coolify compatibility and backwards-compatible Alembic migrations. Avoid destructive schema changes. Keep each phase deployable.
 
 Keep preferences configurable and candidate facts verifiable. Keep professional assessment and mandatory language eligibility separate. Prevent duplicate applications and redundant inference. Protect personal data and credentials. Build actual functionality, add or update targeted tests, and run relevant checks and builds. Update status, architectural decisions and open blockers.
@@ -28,3 +28,5 @@ Treat active takeover as an acknowledged preparation checkpoint. The worker must
 Phase 07 must use existing domain workers and write queue intent and stage reservations atomically. Keep candidate lifecycle and per-application states distinct. Automatic authorization applies only to explicit controlled fixture policy. Hold irreversible or uncertain submissions to the existing attempt and reconciliation rules.
 
 Keep recruitment mail read-only and untrusted. Store bounded evidence and scope all associations to the candidate. A recruitment message must never provide submission authorization. Record outbound notification attempts before calling Telegram and preserve uncertain delivery.
+
+Use the JobRovo brand in user-facing content. Preserve existing database, Redis, storage, OAuth and repository identifiers. Separate controlled validation, live provider evidence and target-host readiness in release documentation.

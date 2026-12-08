@@ -42,3 +42,5 @@ The existing Beat dispatcher admits candidate work on a bounded cadence. Per-can
 ## Phase 08 recruitment and notifications
 
 The existing Gmail worker runs recruitment with a separate cursor. Bounded message evidence commits before cursor advancement. Recruitment events and notification reservations share the candidate ownership root. A separate Celery task delivers the notification and persists ambiguity independently of application state.
+
+Phase 09 shares one candidate-level budget admission lock across inference callers. API discovery and employer-feed discovery use independent schedule cursors. Browser profile ownership remains with the candidate and the browser service arbitrates the single active runtime.

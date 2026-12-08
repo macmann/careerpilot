@@ -5,7 +5,7 @@ x-backend: &backend
   image: careerpilot-backend:local
   init: true
   environment: &backend-env
-    APP_NAME: ${APP_NAME:-CareerPilot AI}
+    APP_NAME: ${APP_NAME:-JobRovo}
     APPLICATION_FIXTURE_ENABLED: ${APPLICATION_FIXTURE_ENABLED:-false}
     APP_ENV: ${APP_ENV:-production}
     APP_BASE_URL: ${APP_BASE_URL:?Set the public frontend origin}

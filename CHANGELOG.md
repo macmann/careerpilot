@@ -53,3 +53,9 @@
 - Added separate read-only recruitment sync, bilingual classification, candidate association and interview outcomes.
 - Added private Telegram pairing, a durable notification outbox and daily and weekly summaries.
 - Added distinct real and controlled application cohorts.
+
+### Phase 09
+
+- Adopted JobRovo branding and the configurable deployment example `jobrovo.online`.
+- Added owned browser-profile reuse, session bounds, runtime capacity reporting and an independent employer-feed schedule.
+- Serialized AI budget checks across workloads and added task caps and source and estimated cost attribution.

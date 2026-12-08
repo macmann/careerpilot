@@ -14,7 +14,7 @@ export default function Login() {
   const { register, handleSubmit, formState } = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
   return <main className="signin">
     <section className="signin-intro">
-      <div className="brand"><span className="brand-icon"><Compass size={22} /></span> CareerPilot <small>AI</small></div>
+      <div className="brand"><span className="brand-icon"><Compass size={22} /></span> JobRovo</div>
       <div><p className="eyebrow">PERSONAL WORKSPACE</p><h1>Your career, in focus.</h1>
         <p>Set up your candidate profile, manage documents, and keep track of your career operations in one private workspace.</p></div>
       <div className="signin-note"><ShieldCheck size={18} /> Self-hosted workspace</div>

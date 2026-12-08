@@ -28,12 +28,14 @@ type Policy = {
   from_time: string;
   until_time: string;
   discovery_minutes: number;
+  employer_feed_minutes: number;
   fixture_authorized: boolean;
   fixture_interview_available: boolean | null;
 } & Record<keyof typeof limits, number>;
 type Agent = {
   state: string;
   next_discovery_at: string | null;
+  next_feed_at: string | null;
   policy: Policy;
   issues: { severity: string; message: string }[];
   counts: Record<string, number>;
@@ -85,6 +87,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
       from_time: String(fields.get("from_time")),
       until_time: String(fields.get("until_time")),
       discovery_minutes: Number(fields.get("discovery_minutes")),
+      employer_feed_minutes: Number(fields.get("employer_feed_minutes")),
       fixture_authorized: fields.has("fixture_authorized"),
       fixture_interview_available: answer === "" ? null : answer === "yes",
     };
@@ -93,7 +96,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
   }
 
   return <section className="panel">
-    <h2>{settings ? "Agent settings" : "CareerPilot agent"}</h2>
+    <h2>{settings ? "Agent settings" : "JobRovo agent"}</h2>
     {error && <p role="alert" className="notice error">{error.message}</p>}
     {agent.isPending && <p role="status">Loading agent…</p>}
     {value && (settings ? <form key={JSON.stringify(value.policy)} className="form" onSubmit={save}>
@@ -103,6 +106,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
       <div className="field-grid">
         <label>Scheduling time zone<input name="timezone" required defaultValue={value.policy.timezone} /></label>
         <label>Discovery interval (minutes)<input name="discovery_minutes" type="number" min={15} max={1440} required defaultValue={value.policy.discovery_minutes} /></label>
+        <label>Employer feed interval (minutes)<input name="employer_feed_minutes" type="number" min={15} max={1440} required defaultValue={value.policy.employer_feed_minutes} /></label>
         <label>Operating hours start<input name="from_time" type="time" required defaultValue={value.policy.from_time.slice(0, 5)} /></label>
         <label>Operating hours end<input name="until_time" type="time" required defaultValue={value.policy.until_time.slice(0, 5)} /></label>
       </div>
@@ -120,11 +124,12 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
     </form> : <>
       <p role="status">{text(value.state)} · {modes[value.policy.mode]}</p>
       {capacity.data && <p>Browser {capacity.data.status}</p>}
-      {value.next_discovery_at && value.state === "active" && <p>Next discovery {new Date(value.next_discovery_at).toLocaleString()}</p>}
+      {value.next_discovery_at && value.state === "active" && <p>Next discovery API run {new Date(value.next_discovery_at).toLocaleString()}</p>}
+      {value.next_feed_at && value.state === "active" && <p>Next employer feed run {new Date(value.next_feed_at).toLocaleString()}</p>}
       <div className="phase-actions">
         {value.state !== "active" && <button className="button primary" disabled={write.isPending || value.issues.some(issue => issue.severity === "blocking")}
           onClick={() => write.mutate({ action: value.state === "paused" ? "resume" : "activate" })}>
-          {value.state === "paused" ? "Resume CareerPilot" : "Activate CareerPilot"}
+          {value.state === "paused" ? "Resume JobRovo" : "Activate JobRovo"}
         </button>}
         {value.state === "active" && <>
           <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "pause" })}>Pause</button>

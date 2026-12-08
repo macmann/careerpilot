@@ -192,30 +192,43 @@ def dispatch():
             log.warning("agent.tick_failed", extra={"error_category": type(error).__name__})
 
 
+def queue_sources(db, actor, owner, agent, policy, correlation):
+    external = active_integrations(db, owner)
+    boards = discovery.settings_for(db, owner, "job-sources").boards
+    feeds = any(row.enabled and row.authorized for row in boards) or any(
+        row.provider in discovery.EMPLOYER_PROVIDERS for row in external
+    )
+    api = any(row.provider not in discovery.EMPLOYER_PROVIDERS for row in external)
+    for channel, field, interval, available in (
+        ("api", "next_discovery_at", policy.discovery_minutes, api),
+        ("feeds", "next_feed_at", policy.employer_feed_minutes, feeds),
+    ):
+        due = agent[field]
+        if due is not None and due > now():
+            continue
+        if available and not save_queue(
+            db,
+            lambda channel=channel: discovery.enqueue(
+                db,
+                actor,
+                owner,
+                correlation,
+                trigger="agent",
+                source_kind=channel,
+            ),
+        ):
+            continue
+        db.execute(
+            agents.update()
+            .where(agents.c.id == agent.id)
+            .values({field: now() + timedelta(minutes=interval)})
+        )
+
+
 def advance(db, actor, owner, agent):
     policy = AgentPolicy.model_validate(agent.policy)
     correlation = uuid4()
-    if not agent.next_discovery_at or agent.next_discovery_at <= now():
-        has_regular_source = active_integrations(db, owner) or any(
-            row.enabled and row.authorized
-            for row in discovery.settings_for(db, owner, "job-sources").boards
-        )
-        if has_regular_source:
-            queued = save_queue(
-                db, lambda: discovery.enqueue(db, actor, owner, correlation, trigger="agent")
-            )
-            if queued:
-                db.execute(
-                    agents.update()
-                    .where(agents.c.id == agent.id)
-                    .values(next_discovery_at=now() + timedelta(minutes=policy.discovery_minutes))
-                )
-        else:
-            db.execute(
-                agents.update()
-                .where(agents.c.id == agent.id)
-                .values(next_discovery_at=now() + timedelta(minutes=policy.discovery_minutes))
-            )
+    queue_sources(db, actor, owner, agent, policy, correlation)
     if not permits(db, owner, "assessment"):
         return
     assessment_limit = min(
@@ -393,8 +406,16 @@ def advance_applications(db, actor, owner, policy, correlation):
         .mappings()
         .all()
     )
+    browser_available = None
     for row in candidates:
         method = row.manifest["method"]
+        if method == "fixture_playwright":
+            if browser_available is None:
+                from app.browser_api import live_capacity
+
+                browser_available = live_capacity()["available"]
+            if not browser_available:
+                continue
         if method == "fixture_playwright" and row.browser_prepared_key != row.manifest_key:
             if not seen(db, owner, row.job_id, "browser", row.manifest_key):
 
@@ -413,8 +434,10 @@ def advance_applications(db, actor, owner, policy, correlation):
                     reserve(
                         db, owner, row.job_id, "browser", row.manifest_key, application_id=row.id
                     )
+                    return True
 
-                save_queue(db, enqueue_browser)
+                if save_queue(db, enqueue_browser):
+                    browser_available = 0
             continue
         if (
             policy.mode != "authorized"

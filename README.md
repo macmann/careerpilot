@@ -1,4 +1,4 @@
-# CareerPilot AI
+# JobRovo
 
 Private, self-hosted career workspace. Phase 01 provides secure account onboarding, candidate profiles, settings, private PDF storage, an encrypted credential vault, and manual and scheduled system diagnostics.
 
@@ -67,3 +67,5 @@ Open a ready document package, select **Plan application**, and use **Applicatio
 Phase 07 adds the candidate agent dashboard and durable workflow progression. Set an operation mode, configure sources and review readiness before activating. See [Autonomous workflow](docs/AUTONOMOUS_WORKFLOW.md).
 
 Phase 08 adds the recruitment inbox, interview history, Telegram notifications and distinct real and fixture analytics. See [Recruitment monitoring](docs/RECRUITMENT_EMAIL_MONITORING.md) and [Telegram setup](docs/TELEGRAM_SETUP.md).
+
+Phase 09 adopts the JobRovo name and prepares the configurable production origin for `jobrovo.online`. See [MVP acceptance](docs/MVP_ACCEPTANCE_REPORT.md) and [Phase 10 handoff](docs/PHASE_10_HANDOFF.md).

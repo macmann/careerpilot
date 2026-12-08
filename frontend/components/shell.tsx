@@ -41,7 +41,7 @@ export function Shell({ initialIdentity, children }: { initialIdentity: Identity
 
   return <QueryClientProvider client={client}><IdentityContext.Provider value={identity}>
     {identity.must_change_password ? <main className="onboarding">
-      <div className="brand"><span className="brand-icon"><Compass size={22} /></span> CareerPilot <small>AI</small></div>
+      <div className="brand"><span className="brand-icon"><Compass size={22} /></span> JobRovo</div>
       <div className="panel"><h1>Secure your account</h1>
         <p className="muted">Change your temporary password to open your workspace.</p>
         <PasswordChange onChange={setIdentity} /><button className="button" onClick={logout}>Sign out</button>
@@ -51,7 +51,7 @@ export function Shell({ initialIdentity, children }: { initialIdentity: Identity
       {mobile && <button className="scrim" onClick={() => setMobile(false)} aria-label="Close navigation" />}
       <aside className={`sidebar ${mobile ? "mobile-open" : ""}`}>
         <Link className="brand" href="/" onClick={() => setMobile(false)}><span className="brand-icon"><Compass size={21} /></span>
-          <span className="sidebar-text">CareerPilot <small>AI</small></span></Link>
+          <span className="sidebar-text">JobRovo</span></Link>
         <div className="workspace-id"><span className="workspace-avatar">{identity.workspace_name[0]}</span>
           <div className="sidebar-text"><strong>{identity.workspace_name}</strong><span>Private workspace</span></div></div>
         <nav aria-label="Main navigation">
@@ -66,7 +66,7 @@ export function Shell({ initialIdentity, children }: { initialIdentity: Identity
                 </Link>)}
           </div>)}
         </nav>
-        <div className="sidebar-bottom"><span className="sidebar-text">CareerPilot AI · v0.1.0</span>
+        <div className="sidebar-bottom"><span className="sidebar-text">JobRovo · v0.1.0</span>
           <button className="icon-button desktop-toggle" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
           <button className="icon-button close-mobile" aria-label="Close navigation" onClick={() => setMobile(false)}><X size={18} /></button>

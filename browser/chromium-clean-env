@@ -1,0 +1,6 @@
+#!/bin/sh
+# Browser Use launches its subprocess with the worker's environment.
+exec /usr/bin/env -i \
+  HOME="${HOME:?}" PATH="/usr/local/bin:/usr/bin:/bin" \
+  DISPLAY="${DISPLAY-}" XAUTHORITY="${XAUTHORITY-}" LANG="${LANG:-C.UTF-8}" \
+  /usr/bin/chromium "$@"

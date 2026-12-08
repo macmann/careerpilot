@@ -76,6 +76,70 @@ def cohort(db, owner, start, end, fixture=False):
     }
 
 
+def attribution(db, owner, start, end):
+    from app.integration_models import usage
+    from app.job_models import listings
+    from app.models import ai_usage
+
+    original = (
+        sa.select(listings.c.source)
+        .where(
+            scope(listings, owner),
+            listings.c.job_id == applications.c.job_id,
+            listings.c.created_at <= applications.c.finished_at,
+        )
+        .order_by(listings.c.created_at, listings.c.id)
+        .limit(1)
+        .correlate(applications)
+        .scalar_subquery()
+    )
+    source = sa.func.coalesce(original, "unknown")
+    is_fixture = sa.func.coalesce(
+        applications.c.manifest["destination"]["provider"].as_string() == "fixture", False
+    )
+    sources = (
+        db.execute(
+            sa.select(
+                source.label("source"),
+                is_fixture.label("fixture"),
+                sa.func.count().label("confirmed"),
+            )
+            .where(
+                scope(applications, owner),
+                applications.c.state == "submitted",
+                applications.c.finished_at >= start,
+                applications.c.finished_at < end,
+            )
+            .group_by(source, is_fixture)
+            .order_by(is_fixture, source)
+        )
+        .mappings()
+        .all()
+    )
+    costs = []
+    for table, domain, name, amount in (
+        (ai_usage, "AI", ai_usage.c.task, ai_usage.c.estimated_cost),
+        (usage, "Integration", usage.c.operation, usage.c.estimated_usd),
+    ):
+        rows = db.execute(
+            sa.select(
+                name.label("operation"),
+                sa.func.count().label("requests"),
+                sa.func.count().filter(amount.is_(None)).label("unknown"),
+                sa.func.sum(amount).label("estimate"),
+            )
+            .where(
+                scope(table, owner),
+                table.c.created_at >= start,
+                table.c.created_at < end,
+            )
+            .group_by(name)
+            .order_by(name)
+        ).mappings()
+        costs.extend({"domain": domain, **dict(row)} for row in rows)
+    return {"sources": [dict(row) for row in sources], "costs": costs}
+
+
 def queue_summaries(db):
     from app.telegram_delivery import enqueue
 
@@ -144,5 +208,5 @@ def queue_summaries(db):
                 connection.candidate_id,
                 identity,
                 category,
-                f"CareerPilot {category} summary: {figures['submitted']} confirmed applications and {updates} linked recruitment updates. Sign in for details.",
+                f"JobRovo {category} summary: {figures['submitted']} confirmed applications and {updates} linked recruitment updates. Sign in for details.",
             )

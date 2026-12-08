@@ -130,30 +130,41 @@ class BudgetError(ProviderError):
     """The configured AI budget would be exceeded."""
 
 
-def budget_cost(db, owner, budget, model, input_bound, output_bound):
+def acquire_ai_budget(db, owner):
+    lock = int.from_bytes(owner.bytes[:8], byteorder="big", signed=True)
+    if not db.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(lock))):
+        raise BudgetError("Another AI request is using the candidate budget")
+
+
+def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=None):
     if budget["token_limit"] is not None and input_bound + output_bound > budget["token_limit"]:
         raise BudgetError("The estimated token bound exceeds the execution limit")
     price = budget["pricing"].get(model)
-    if not any(budget[field] is not None for field in ("daily_usd", "monthly_usd")):
+    current = now()
+    day = current.replace(hour=0, minute=0, second=0, microsecond=0)
+    month = day.replace(day=1)
+    limits = [
+        (budget["daily_usd"], ai_usage.c.created_at >= day),
+        (budget["monthly_usd"], ai_usage.c.created_at >= month),
+        (
+            budget.get("task_daily_usd", {}).get(task),
+            sa.and_(ai_usage.c.created_at >= day, ai_usage.c.task == task),
+        ),
+    ]
+    limits = [(limit, condition) for limit, condition in limits if limit is not None]
+    if not limits:
         return price
     if price is None:
         raise BudgetError("Configure model pricing before using a monetary budget")
     estimate = (
         input_bound * price["input_per_million"] + output_bound * price["output_per_million"]
     ) / 1e6
-    current = now()
-    for field, start in (
-        ("daily_usd", current.replace(hour=0, minute=0, second=0, microsecond=0)),
-        ("monthly_usd", current.replace(day=1, hour=0, minute=0, second=0, microsecond=0)),
-    ):
-        limit = budget[field]
-        if limit is None:
-            continue
+    for limit, condition in limits:
         total, unknown = db.execute(
             sa.select(
                 sa.func.coalesce(sa.func.sum(ai_usage.c.estimated_cost), 0),
                 sa.func.count().filter(ai_usage.c.estimated_cost.is_(None)),
-            ).where(scope(ai_usage, owner), ai_usage.c.created_at >= start)
+            ).where(scope(ai_usage, owner), condition)
         ).one()
         if unknown or float(total) + estimate > limit:
             raise BudgetError("The AI budget is exhausted or recent usage has unknown cost")
@@ -189,6 +200,7 @@ def usage_values(result, price):
 
 
 def infer(db, owner, run, task, settings, key, messages, *, validate=None, allowance=None):
+    acquire_ai_budget(db, owner)
     budget = configuration(db, owner, "ai-budgets")
     max_tokens = settings["max_output_tokens"]
     input_bound = len(json.dumps(messages, ensure_ascii=False).encode()) + 256
@@ -202,7 +214,7 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
                 budget = {**budget, "token_limit": budget["token_limit"] - allowance["tokens"]}
         elif last_error and budget["token_limit"] is not None:
             budget = {**budget, "token_limit": budget["token_limit"] - input_bound - max_tokens}
-        price = budget_cost(db, owner, budget, model, input_bound, max_tokens)
+        price = budget_cost(db, owner, budget, model, input_bound, max_tokens, task=task)
         if allowance is not None:
             allowance["calls"] -= 1
             allowance["tokens"] += input_bound + max_tokens

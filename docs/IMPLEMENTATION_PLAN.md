@@ -49,3 +49,5 @@ Phase 06.4 connects controlled browser preparation to the same graphical display
 Phase 07 connects the existing discovery, assessment, document and application stages through a durable candidate coordinator. Remaining capacity, profile and live-provider work is tracked in [Autonomous workflow](AUTONOMOUS_WORKFLOW.md).
 
 Phase 08 links recruitment messages, candidate outcomes and application events to a separate notification outbox. See [Phase 09 handoff](PHASE_09_HANDOFF.md) for controlled validation boundaries.
+
+Phase 10 begins with authorized integration checks and the target-host release gates documented in [Phase 10 handoff](PHASE_10_HANDOFF.md).

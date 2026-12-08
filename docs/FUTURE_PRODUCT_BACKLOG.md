@@ -9,3 +9,5 @@
 Phase 07 follow-up includes candidate-owned browser profile selection across applications, richer unified cost and confirmed-submission limits, broader intervention consolidation, controlled throughput benchmarks and target-host deployment validation.
 
 Phase 08 follow-up includes live OAuth and notification validation, richer interview extraction, cross-domain event cursoring, external receipt verification, broader analytics attribution, and interactive Telegram and calendar workflows. Earlier Phase 07 capacity and browser-profile gaps remain open.
+
+Open Phase 09 items are tracked in [remaining MVP gaps](REMAINING_MVP_GAPS.md). Authorization and operational release gates are in [Phase 10 handoff](PHASE_10_HANDOFF.md).

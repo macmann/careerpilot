@@ -18,7 +18,7 @@ from app.candidate import candidate, scope
 from app.candidate_schemas import Strict
 from app.db import audit, now, redis
 from app.recruitment import PATTERNS, mail_notice
-from app.recruitment_analytics import cohort
+from app.recruitment_analytics import attribution, cohort
 from app.recruitment_models import events, notifications, telegram
 from app.security import DB, Actor, rate_limit
 from app.telegram_delivery import TelegramError, call, enqueue
@@ -275,6 +275,7 @@ def analytics(db: DB, actor: Actor, days: int = Query(30, ge=1, le=365)):
         "end": end,
         "real": cohort(db, owner, start, end),
         "fixture": cohort(db, owner, start, end, True),
+        "attribution": attribution(db, owner, start, end),
     }
 
 
@@ -449,7 +450,7 @@ def test_notice(db: DB, actor: Actor):
     row = connection(db, owner)
     if not row or not row.chat_id or not row.preferences.get("enabled"):
         raise HTTPException(409, "Pair a Telegram chat and enable notifications first")
-    enqueue(db, owner, f"test:{uuid4()}", "test", "CareerPilot test notification.")
+    enqueue(db, owner, f"test:{uuid4()}", "test", "JobRovo test notification.")
     return {"queued": True}
 
 

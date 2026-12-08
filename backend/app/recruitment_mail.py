@@ -40,6 +40,11 @@ def selected(message, filters):
     )
 
 
+def provider_authenticated(message):
+    result = header_values(message).get("authentication-results", "").casefold()
+    return result.startswith("mx.google.com;") and bool(re.search(r"\bdmarc=pass\b", result))
+
+
 def sync_recruitment(run, owner, row, meter, metrics, settings):
     from app.discovery import eligible_owner, is_running
 
@@ -149,14 +154,7 @@ def sync_recruitment(run, owner, row, meter, metrics, settings):
                 {**message, "id": message_id},
                 subject,
                 body,
-                settings.recruitment_automatic_matching
-                and bool(
-                    filters.senders
-                    or re.search(
-                        r"\bdmarc=pass\b",
-                        header_values(message).get("authentication-results", "").casefold(),
-                    )
-                ),
+                settings.recruitment_automatic_matching and provider_authenticated(message),
                 suggested=suggestion,
             )
         processed += 1

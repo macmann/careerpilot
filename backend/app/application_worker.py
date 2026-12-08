@@ -188,9 +188,12 @@ def execute(identifier):
                     raise HTTPException(409, "The candidate owner changed after approval")
             manifest = verify_current(db, actor, row)
             validate_execution_method(db, actor, row)
+            policy = configuration(db, row.candidate_id, "adaptive-browser")
             if urlsplit(manifest["destination"]["url"]).path.startswith("/jobs/auth-"):
                 profile = db.scalar(
-                    sa.select(browser_sessions.c.id)
+                    sa.select(
+                        sa.func.coalesce(browser_sessions.c.profile_id, browser_sessions.c.id)
+                    )
                     .where(
                         browser_sessions.c.candidate_id == row.candidate_id,
                         browser_sessions.c.application_id == row.id,
@@ -203,7 +206,15 @@ def execute(identifier):
                 if not profile:
                     request_authentication(db, request, actor, row)
                     return
-                manifest["_fixture_profile"] = str(profile)
+                from app.browser_api import profile_source
+
+                manifest["_fixture_profile"] = str(profile_source(db, row.candidate_id, profile))
+            elif manifest["method"] == "fixture_playwright" and policy.get("default_profile_id"):
+                from app.browser_api import profile_source
+
+                manifest["_fixture_profile"] = str(
+                    profile_source(db, row.candidate_id, UUID(policy["default_profile_id"]))
+                )
             uploads = approved_uploads(db, actor, manifest)
         except HTTPException as error:
             transition(db, request, actor, row, "blocked", detail={"reason": str(error.detail)})
@@ -218,7 +229,7 @@ def execute(identifier):
             )
         )
         if prepare:
-            policy = configuration(db, row.candidate_id, "adaptive-browser")
+            lease_end = now() + timedelta(seconds=policy.get("max_session_seconds", 600))
             intervention_timeout = policy.get("intervention_timeout_seconds", 600)
             session_id = db.scalar(
                 browser_sessions.insert()
@@ -226,7 +237,7 @@ def execute(identifier):
                     candidate_id=row.candidate_id,
                     application_id=row.id,
                     state="running" if policy.get("headed", True) else "headless",
-                    expires_at=now() + timedelta(minutes=10),
+                    expires_at=lease_end,
                 )
                 .returning(browser_sessions.c.id)
             )
@@ -247,7 +258,9 @@ def execute(identifier):
                 .where(browser_sessions.c.id == session_id)
                 .values(
                     state=status if held else "stopped",
-                    expires_at=now() + timedelta(seconds=intervention_timeout) if held else now(),
+                    expires_at=min(lease_end, now() + timedelta(seconds=intervention_timeout))
+                    if held
+                    else now(),
                 )
             )
             if row.state != "preparing":
@@ -367,6 +380,7 @@ def execute(identifier):
 def prepare_browser(actor, manifest, identifier, uploads, session_id, policy):
     options = {
         "headed": policy.get("headed", True),
+        "max_session_seconds": policy.get("max_session_seconds", 600),
         "idle_timeout_seconds": policy.get("idle_timeout_seconds", 600),
         "intervention_timeout_seconds": policy.get("intervention_timeout_seconds", 600),
     }
