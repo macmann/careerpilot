@@ -47,3 +47,5 @@ Phase 06.2 adds bounded adaptive form preparation to the existing durable workfl
 Phase 06.4 connects controlled browser preparation to the same graphical display and execution queue. Phase 07 can queue preparation and consume execution state through the existing application service endpoints. Live employer authorization, live model validation and target-host deployment belong to later phases.
 
 Phase 07 connects the existing discovery, assessment, document and application stages through a durable candidate coordinator. Remaining capacity, profile and live-provider work is tracked in [Autonomous workflow](AUTONOMOUS_WORKFLOW.md).
+
+Phase 08 links recruitment messages, candidate outcomes and application events to a separate notification outbox. See [Phase 09 handoff](PHASE_09_HANDOFF.md) for controlled validation boundaries.

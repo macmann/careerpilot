@@ -53,3 +53,5 @@ Acceptance requires qualification freshness, evidence rejection and bounded repa
 Tests cover stale and expired approval, ownership, irreversible-attempt claims, exact file evidence, review controls, duplicate prevention, and uncertain receipt recovery. Automated submissions use only the isolated fixture.
 
 Phase 07 controlled tests cover activation, deduplicated discovery, independent language eligibility, document preparation, supervised approval and authorized fixture confirmation. Cross-application browser profiles, sustained capacity benchmarks and real employer validation remain open. See [Autonomous workflow](AUTONOMOUS_WORKFLOW.md).
+
+Phase 08 controlled acceptance covers paused-agent Gmail intake, bilingual classification and interview evidence, replay deduplication, private Telegram pairing and delivery recovery, provider-gated reconciliation, and distinct fixture and real cohorts. See [Phase 09 handoff](PHASE_09_HANDOFF.md) for outstanding acceptance and live checks.

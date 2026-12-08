@@ -301,6 +301,27 @@ def interventions(db: DB, actor: Actor):
                     "href": "/settings",
                 }
             )
+    from app.recruitment_models import events
+
+    for event in db.execute(
+        sa.select(events.c.id, events.c.category, events.c.evidence)
+        .where(
+            scope(events, owner),
+            events.c.association.in_(("unmatched", "ambiguous", "probable")),
+            events.c.category.not_in(("unrelated",)),
+        )
+        .order_by(events.c.created_at.desc())
+        .limit(15)
+    ).mappings():
+        items.append(
+            {
+                "id": event.id,
+                "state": event.category,
+                "title": event.evidence.get("subject") or "Recruitment message",
+                "reason": "Review this recruitment message and select the related application",
+                "href": "/mailbox",
+            }
+        )
     return items
 
 

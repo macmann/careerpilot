@@ -166,6 +166,32 @@ def save_integration(
             )
             .values(next_sync_at=now())
         )
+    if (
+        old
+        and data.provider == "gmail"
+        and (
+            changed
+            or any(
+                old.settings.get(key) != values["settings"][key]
+                for key in (
+                    "recruitment_labels",
+                    "recruitment_senders",
+                    "recruitment_excluded_labels",
+                    "recruitment_subjects",
+                    "recruitment_lookback_days",
+                    "recruitment_monitor",
+                )
+            )
+        )
+    ):
+        db.execute(
+            mailboxes.update()
+            .where(mailboxes.c.integration_id == identifier)
+            .values(
+                recruitment_checkpoint={},
+                next_recruitment_at=None,
+            )
+        )
     audit(db, request.state.correlation, "integration.saved", "integration", actor, identifier)
     return view(db, actor, lookup(db, owner, identifier))
 

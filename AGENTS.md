@@ -26,3 +26,5 @@ For graphical browser access, authorize the same-origin WebSocket with a single-
 Treat active takeover as an acknowledged preparation checkpoint. The worker must stop issuing browser actions before enabling interactive VNC. Return to the same execution through the durable queue, and preserve separate approval and attempt persistence for final browser submission.
 
 Phase 07 must use existing domain workers and write queue intent and stage reservations atomically. Keep candidate lifecycle and per-application states distinct. Automatic authorization applies only to explicit controlled fixture policy. Hold irreversible or uncertain submissions to the existing attempt and reconciliation rules.
+
+Keep recruitment mail read-only and untrusted. Store bounded evidence and scope all associations to the candidate. A recruitment message must never provide submission authorization. Record outbound notification attempts before calling Telegram and preserve uncertain delivery.

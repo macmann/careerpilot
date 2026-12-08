@@ -47,3 +47,9 @@
 - Added candidate agent activation, pause, stop, operating windows, durable pipeline reservations and review queues.
 - Connected controlled fixture authorization to the existing submission worker and receipt checks.
 - Added private browser capacity reporting and configurable disconnected-session idle expiry.
+
+### Phase 08
+
+- Added separate read-only recruitment sync, bilingual classification, candidate association and interview outcomes.
+- Added private Telegram pairing, a durable notification outbox and daily and weekly summaries.
+- Added distinct real and controlled application cohorts.

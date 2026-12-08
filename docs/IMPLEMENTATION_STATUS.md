@@ -135,3 +135,7 @@ The controlled worker publishes its active preparation browser to Live Browser. 
 ## Phase 07 candidate agent
 
 Agent policy, lifecycle, pipeline reservations and exception handling are integrated with the existing scheduler. Controlled modes range from discovery-only to explicitly authorized fixture submission. Current limits and remaining acceptance gaps are documented in [Autonomous workflow](AUTONOMOUS_WORKFLOW.md) and [Agent capacity validation](AGENT_CAPACITY_BENCHMARKS.md).
+
+## Phase 08 recruitment lifecycle
+
+Independent, read-only Gmail recruitment sync feeds the inbox and interview history. Telegram notifications use private pairing, durable delivery records and generic payloads. Application cohorts distinguish real and fixture activity. See [Phase 09 handoff](PHASE_09_HANDOFF.md) for live validation and remaining scope.

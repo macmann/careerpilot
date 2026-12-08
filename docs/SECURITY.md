@@ -47,3 +47,5 @@ The controlled Browser Use registry grants only field mapping and stop. A mappin
 Active browser takeover applies only to controlled preparation. Playwright preparation blocks the fixture submission POST, and the adaptive inspection fixture has no submission form. Returning control discards arbitrary graphical edits and queues a fresh manifest-based preparation. Final submission runs behind the separate authorization and attempt-persistence gates.
 
 Agent reservations and activity are candidate-owned. Scheduler inputs never grant permission to apply to an external site. Automatic approval is checked against current fixture-only policy, current answers and the exact manifest. Stop and pause affect future managed work. An already started irreversible attempt remains subject to confirmation or reconciliation.
+
+Recruitment sync uses the existing Gmail read-only scope. The email classifier handles untrusted text without interactive tools. Telegram messages contain generic outcome categories or aggregate counts, and pairing requires a private chat and one-time code. Email association cannot authorize a submission or bypass provider receipt verification.

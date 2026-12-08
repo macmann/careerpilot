@@ -371,3 +371,27 @@ test("persists agent mode and scheduling controls in the workspace", async ({ pa
   await page.getByRole("link", { name: "Dashboard", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Discovery only" })).toBeVisible();
 });
+
+test("opens recruitment views and separates fixture analytics", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  if (documentReviewSession.length) {
+    await page.context().addCookies(documentReviewSession);
+    await page.goto("/");
+  } else {
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(email!);
+    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
+  await page.getByRole("link", { name: "Recruitment Inbox", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Recruitment inbox", exact: true })).toBeVisible();
+  await page.getByLabel("Unmatched messages only").check();
+  await expect(page.getByText("No events in this view.")).toBeVisible();
+  await page.getByRole("link", { name: "View interviews" }).click();
+  await expect(page.getByRole("heading", { name: "Interviews", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Analytics", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Real applications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Controlled fixtures" })).toBeVisible();
+  await page.getByLabel("Submission cohort").selectOption("90");
+  await expect(page.getByRole("heading", { name: "Controlled fixtures" })).toBeVisible();
+});
