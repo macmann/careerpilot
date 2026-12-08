@@ -131,3 +131,7 @@ The controlled browser service supports same-origin noVNC streaming, server-enfo
 ## Phase 06.4 unified execution
 
 The controlled worker publishes its active preparation browser to Live Browser. Pause and takeover use a preparation checkpoint, then return to the same application through durable re-preparation. Browser preparation can be queued separately from submission approval. The adaptive controlled final submission uses Playwright. See [Phase 06.4 unified browser execution](PHASE_06_4_UNIFIED_EXECUTION.md).
+
+## Phase 07 candidate agent
+
+Agent policy, lifecycle, pipeline reservations and exception handling are integrated with the existing scheduler. Controlled modes range from discovery-only to explicitly authorized fixture submission. Current limits and remaining acceptance gaps are documented in [Autonomous workflow](AUTONOMOUS_WORKFLOW.md) and [Agent capacity validation](AGENT_CAPACITY_BENCHMARKS.md).

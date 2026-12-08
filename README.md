@@ -63,3 +63,5 @@ Phase 05 prepares vacancy-specific CVs and cover letters for qualified vacancies
 ## Application execution
 
 Open a ready document package, select **Plan application**, and use **Applications** to review and authorize it. External sites currently use manual handoff. A separate disposable fixture overlay provides authorized test API and Chromium paths. See [Application execution](docs/APPLICATION_EXECUTION_ENGINE.md) and [Browser worker deployment](docs/BROWSER_WORKER.md).
+
+Phase 07 adds the candidate agent dashboard and durable workflow progression. Set an operation mode, configure sources and review readiness before activating. See [Autonomous workflow](docs/AUTONOMOUS_WORKFLOW.md).

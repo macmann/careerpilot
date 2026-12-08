@@ -343,3 +343,31 @@ test("authorizes a manual application and records its confirmation on mobile", a
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("persists agent mode and scheduling controls in the workspace", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  if (documentReviewSession.length) {
+    await page.context().addCookies(documentReviewSession);
+    await page.goto("/settings#agent");
+  } else {
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(email!);
+    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "CareerPilot agent", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Agent settings", exact: true }).click();
+  }
+  const agent = page.locator("#agent");
+  await agent.getByLabel("Operation mode").selectOption("discovery");
+  await agent.getByLabel("Scheduling time zone").fill("Europe/Berlin");
+  await agent.getByLabel("Discovery interval (minutes)").fill("60");
+  const saved = page.waitForResponse(response =>
+    response.url().endsWith("/api/v1/agent/settings") && response.request().method() === "PUT");
+  await agent.getByRole("button", { name: "Save agent settings" }).click();
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
+  await expect(agent.getByLabel("Operation mode")).toHaveValue("discovery");
+  await expect(agent.getByLabel("Discovery interval (minutes)")).toHaveValue("60");
+  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Discovery only" })).toBeVisible();
+});

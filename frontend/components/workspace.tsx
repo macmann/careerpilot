@@ -13,6 +13,7 @@ import { DiscoveredJobs, DiscoverySummary } from "./jobs";
 import { useIdentity } from "./shell";
 import { PreparedDocuments } from "./documents";
 import { ApplicationsPage } from "./applications";
+import { AgentPanel } from "./agent";
 import { LiveBrowserPage } from "./browser";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
@@ -155,6 +156,7 @@ export function Dashboard() {
   ];
   return <>
     <Heading title="Dashboard" description="Monitor your workspace setup and system activity." action={admin && <RunAction />} />
+    <AgentPanel />
     <div className="metric-grid">{tiles.map(({ title, value, detail, icon: Icon, href }) =>
       <Link className="panel metric" key={title} href={href}><div><span className="tile-icon"><Icon size={20} /></span><ArrowRight size={16} /></div>
         <h2>{title}</h2><strong>{value}</strong><p>{detail}</p></Link>)}</div>
@@ -430,7 +432,7 @@ export function Section({ section }: { section: string }) {
     case "profile": return <CandidateProfile legacy={<LegacyProfile />} />;
     case "jobs": return <DiscoveredJobs />;
     case "assessments": return <AssessmentsPage />;
-    case "settings": return <><SettingsPage /><LocationPreferences /><CandidateSettings /></>;
+    case "settings": return <><section id="agent"><AgentPanel settings /></section><SettingsPage /><LocationPreferences /><CandidateSettings /></>;
     case "documents": return <DocumentsPage />;
     case "applications": return <ApplicationsPage />;
     case "browser": return <LiveBrowserPage />;

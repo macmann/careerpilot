@@ -385,6 +385,25 @@ def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor
             transition(db, request, actor, row, "manual_handoff", attempted_at=now())
             return {"state": "manual_handoff", "destination": manifest["destination"]["url"]}
         validate_execution_method(db, actor, row)
+        from app.agent_policy import AgentPolicy, get_agent, managed_application, permits
+        from app.agent_service import remaining, reserve
+
+        if managed_application(db, row.id):
+            if not permits(db, row.candidate_id, "submission"):
+                raise HTTPException(
+                    409, "Resume CareerPilot during operating hours before submitting"
+                )
+            policy = AgentPolicy.model_validate(get_agent(db, row.candidate_id).policy)
+            if not remaining(db, row.candidate_id, policy, "submission"):
+                raise HTTPException(409, "The daily application submission limit has been reached")
+            reserve(
+                db,
+                row.candidate_id,
+                row.job_id,
+                "submission",
+                row.manifest_key,
+                application_id=row.id,
+            )
         transition(db, request, actor, row, "queued", queued_at=now(), preparation_only=False)
     from app.application_worker import publish
 

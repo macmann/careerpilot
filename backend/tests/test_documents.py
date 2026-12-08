@@ -37,6 +37,7 @@ def test_factual_guard_and_cover_letter_policies():
             {"claims": [{"evidence_id": "S1", "text": "Managed 35 accountants"}]}, source
         )
     assert letter_plan("disabled", "Cover letter is required.", "not_requested", False)["issue"]
+    assert not letter_plan("disabled", "No cover letter is required.", "unknown", False)["issue"]
     assert letter_plan("when_accepted", "Cover letter is optional.", "unknown", None)["generate"]
     assert not letter_plan("mandatory_only", "Cover letter is optional.", "unknown", None)[
         "generate"

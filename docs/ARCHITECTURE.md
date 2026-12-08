@@ -34,3 +34,7 @@ The existing authenticated API and durable execution queue coordinate candidate-
 ## Application execution and controlled browser
 
 Application execution consumes the existing Phase 05 handoff. It persists candidate-owned plans, authorizations and events before calling a fixed private fixture adapter. The optional browser service owns its isolated Chromium runtime and profiles. See [Application execution](APPLICATION_EXECUTION_ENGINE.md).
+
+## Phase 07 candidate coordination
+
+The existing Beat dispatcher admits candidate work on a bounded cadence. Per-candidate locking serializes stage reservations, decisions and lifecycle changes. Commit each reservation with its existing domain queue record. Existing domain workers own work claims, budget checks and submission attempts.

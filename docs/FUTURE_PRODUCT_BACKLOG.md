@@ -5,3 +5,5 @@
 - Richer evidence-linked prose and candidate-authored templates with an independent factual gate.
 - Cross-viewer DOCX pagination checks and a production-scale throughput run on the target VPS.
 - Additional employer information with verifiable citations and measured live provider quality and cost.
+
+Phase 07 follow-up includes candidate-owned browser profile selection across applications, richer unified cost and confirmed-submission limits, broader intervention consolidation, controlled throughput benchmarks and target-host deployment validation.

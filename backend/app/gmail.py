@@ -644,6 +644,7 @@ def sync_mailbox(run, owner, row, meter, metrics, report, max_new):
 
 
 def dispatch_mail():
+    from app.agent_policy import get_agent, permits
     from app.discovery import enqueue
 
     with engine.begin() as db:
@@ -683,6 +684,8 @@ def dispatch_mail():
             .all()
         )
         for row in rows:
+            if get_agent(db, row.candidate_id) and not permits(db, row.candidate_id, "gmail"):
+                continue
             try:
                 enqueue(
                     db,

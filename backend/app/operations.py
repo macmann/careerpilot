@@ -268,8 +268,10 @@ def dispatch():
         else:
             publish(run_id)
 
+    from app.agent_service import dispatch as dispatch_agents
     from app.discovery import dispatch_due, outbox
 
+    dispatch_agents()
     dispatch_due()
     from app.gmail import dispatch_mail
 

@@ -55,6 +55,7 @@ class AdaptiveRequest(BaseModel):
     slow_fixture: bool = False
     headed: bool = True
     intervention_timeout_seconds: int = Field(600, ge=30, le=600)
+    idle_timeout_seconds: int = Field(600, ge=30, le=600)
     max_steps: int = Field(2, ge=1, le=4)
     timeout_seconds: int = Field(35, ge=8, le=35)
     model_ticket: str | None = Field(None, min_length=43, max_length=43)
@@ -130,6 +131,7 @@ async def inspect_layout(
     session_id,
     headed,
     intervention_timeout_seconds,
+    idle_timeout_seconds,
     max_steps=2,
     timeout_seconds=35,
 ):
@@ -170,6 +172,7 @@ async def inspect_layout(
         shutdown,
         headed=headed,
         intervention_timeout_seconds=intervention_timeout_seconds,
+        idle_timeout_seconds=idle_timeout_seconds,
     ) as runtime:
         browser = BrowserSession(
             executable_path="/usr/bin/chromium",
@@ -306,6 +309,7 @@ async def adaptive_prepare(data: AdaptiveRequest, _: Private):
         session_id=data.session_id,
         headed=data.headed,
         intervention_timeout_seconds=data.intervention_timeout_seconds,
+        idle_timeout_seconds=data.idle_timeout_seconds,
         max_steps=data.max_steps,
         timeout_seconds=data.timeout_seconds,
     )

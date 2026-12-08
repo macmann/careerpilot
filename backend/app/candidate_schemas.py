@@ -395,6 +395,7 @@ class AdaptiveBrowser(Strict):
     headed: bool = True
     takeover_enabled: bool = True
     intervention_timeout_seconds: int = Field(600, ge=30, le=600)
+    idle_timeout_seconds: int = Field(600, ge=30, le=600)
     model_mode: Literal["disabled", "controlled", "configured"] = "controlled"
     max_steps: int = Field(2, ge=1, le=4)
     timeout_seconds: int = Field(35, ge=8, le=35)

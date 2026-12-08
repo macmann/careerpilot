@@ -80,6 +80,15 @@ def process(identifier):
     start = monotonic()
     run_filter = document_runs.c.execution_id == identifier
     with engine.begin() as db:
+        from app.agent_policy import permits
+
+        owner = db.scalar(
+            sa.select(document_runs.c.candidate_id)
+            .join(runs, runs.c.id == document_runs.c.execution_id)
+            .where(runs.c.id == identifier, runs.c.trigger_type == "agent")
+        )
+        if owner and not permits(db, owner, "documents"):
+            return
         run = (
             db.execute(
                 runs.update()
@@ -176,10 +185,13 @@ def process(identifier):
 
 
 def auto_prepare(run, owner, items):
+    from app.agent_policy import get_agent
     from app.assessment_store import view
     from app.job_store import record
 
     with engine.begin() as db:
+        if get_agent(db, owner):
+            return
         settings = Documents.model_validate(configuration(db, owner, "documents"))
         if settings.preparation_mode == "manual" or not owner_active(db, run, owner):
             return

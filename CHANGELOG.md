@@ -41,3 +41,9 @@
 
 - Added candidate-owned application plans, exact manifest approval, manual handoff, history and confirmation recovery.
 - Added controlled API and Chromium execution, a private fixture browser with short-lived access tickets, and additive migrations `0007_applications` and `0008_browser_sessions`.
+
+### Phase 07
+
+- Added candidate agent activation, pause, stop, operating windows, durable pipeline reservations and review queues.
+- Connected controlled fixture authorization to the existing submission worker and receipt checks.
+- Added private browser capacity reporting and configurable disconnected-session idle expiry.

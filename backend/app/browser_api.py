@@ -143,7 +143,16 @@ def start(data: BrowserStart, request: Request, actor: Actor, db: DB):
         .one()
     )
     vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
-    runtime("POST", f"/{row.id}/start", {"vacancy": vacancy})
+    runtime(
+        "POST",
+        f"/{row.id}/start",
+        {
+            "vacancy": vacancy,
+            "idle_timeout_seconds": configuration(db, row.candidate_id, "adaptive-browser").get(
+                "idle_timeout_seconds", 600
+            ),
+        },
+    )
     audit(db, request.state.correlation, "browser.observing", "browser_session", actor, row.id)
     return view_session(row)
 
@@ -187,7 +196,16 @@ def restart(identifier: UUID, request: Request, actor: Actor, db: DB):
     ):
         raise HTTPException(409, "Another review session is already active")
     vacancy = urlsplit(application.manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
-    runtime("POST", f"/{identifier}/start", {"vacancy": vacancy})
+    runtime(
+        "POST",
+        f"/{identifier}/start",
+        {
+            "vacancy": vacancy,
+            "idle_timeout_seconds": configuration(db, row.candidate_id, "adaptive-browser").get(
+                "idle_timeout_seconds", 600
+            ),
+        },
+    )
     db.execute(
         browser_sessions.update()
         .where(browser_sessions.c.id == identifier)

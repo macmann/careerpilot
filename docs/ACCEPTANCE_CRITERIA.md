@@ -51,3 +51,5 @@ Acceptance requires qualification freshness, evidence rejection and bounded repa
 ## Phase 06 application execution
 
 Tests cover stale and expired approval, ownership, irreversible-attempt claims, exact file evidence, review controls, duplicate prevention, and uncertain receipt recovery. Automated submissions use only the isolated fixture.
+
+Phase 07 controlled tests cover activation, deduplicated discovery, independent language eligibility, document preparation, supervised approval and authorized fixture confirmation. Cross-application browser profiles, sustained capacity benchmarks and real employer validation remain open. See [Autonomous workflow](AUTONOMOUS_WORKFLOW.md).

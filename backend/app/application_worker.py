@@ -145,6 +145,25 @@ def owner_for(db, identifier):
     )
 
 
+def agent_permits(db, row):
+    from app.agent_policy import AgentPolicy, get_agent, managed_application, permits
+
+    if not managed_application(db, row.id):
+        return True
+    stage = "application" if row.preparation_only else "submission"
+    if not permits(db, row.candidate_id, stage):
+        return False
+    if row.approval and row.approval.get("source") == "agent_fixture":
+        policy = AgentPolicy.model_validate(get_agent(db, row.candidate_id).policy)
+        return (
+            policy.mode == "authorized"
+            and policy.fixture_authorized
+            and policy.fixture_interview_available is not None
+            and policy.fixture_interview_available == row.manifest["screening"]["answer"]["value"]
+        )
+    return True
+
+
 @app.task(name="careerpilot.application_execute", time_limit=90, soft_time_limit=75)
 def execute(identifier):
     identifier = UUID(identifier)
@@ -159,6 +178,8 @@ def execute(identifier):
             transition(
                 db, request, None, row, "blocked", detail={"reason": "The candidate is inactive"}
             )
+            return
+        if not agent_permits(db, row):
             return
         try:
             if not row.preparation_only:
@@ -273,6 +294,9 @@ def execute(identifier):
             try:
                 if not actor:
                     raise HTTPException(409, "The candidate is inactive")
+                if not agent_permits(db, row):
+                    transition(db, request, actor, row, "prepared", approval=None)
+                    return
                 if row.preparation_only:
                     verify_current(db, actor, row)
                     validate_execution_method(db, actor, row)
@@ -343,6 +367,7 @@ def execute(identifier):
 def prepare_browser(actor, manifest, identifier, uploads, session_id, policy):
     options = {
         "headed": policy.get("headed", True),
+        "idle_timeout_seconds": policy.get("idle_timeout_seconds", 600),
         "intervention_timeout_seconds": policy.get("intervention_timeout_seconds", 600),
     }
     try:

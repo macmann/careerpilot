@@ -61,3 +61,5 @@ Migration `0006_documents` adds `prepared_document_contents`, `prepared_document
 ## Phase 06
 
 Migration `0007_applications` adds application executions and append-only execution events. Migration `0008_browser_sessions` adds candidate-scoped review sessions and one active browser lease per application. The existing document store preserves exact file versions.
+
+Phase 07 adds `candidate_agents` and `candidate_workflow_stages`. The former stores one policy and scheduling cursor per candidate. The latter records an idempotent stage reservation by candidate, vacancy, stage and input fingerprint. It references the existing execution or application identity.

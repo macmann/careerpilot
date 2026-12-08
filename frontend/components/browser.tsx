@@ -38,7 +38,7 @@ function SessionFrame({ session }: { session: Session }) {
       }
     }
     async function connect() {
-      const module = await import("@novnc/novnc");
+      const { default: RFB } = await import("@novnc/novnc");
       const path = `/browser/sessions/${session.id}`;
       const { ticket } = await api<{ ticket: string }>(`${path}/stream-ticket`, {
         method: "POST", headers: { "x-csrf-token": identity.csrf },
@@ -46,7 +46,7 @@ function SessionFrame({ session }: { session: Session }) {
       });
       if (abort.signal.aborted || !surface.current) return;
       const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-      client = new module.default(surface.current, `${scheme}//${window.location.host}/api/v1${path}/stream/${mode}`, {
+      client = new RFB(surface.current, `${scheme}//${window.location.host}/api/v1${path}/stream/${mode}`, {
         wsProtocols: ["binary", `cp-ticket.${ticket}`],
       });
       client.viewOnly = mode === "observe";

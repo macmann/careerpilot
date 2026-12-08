@@ -2,6 +2,7 @@ from sqlalchemy import text
 
 from alembic import context
 from app import (
+    agent_models,  # noqa: F401
     application_models,  # noqa: F401
     assessment_models,  # noqa: F401
     document_models,  # noqa: F401

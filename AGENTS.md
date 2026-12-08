@@ -24,3 +24,5 @@ Adaptive browser tools must enforce the execution's destination, controller owne
 For graphical browser access, authorize the same-origin WebSocket with a single-use ticket bound to the session, mode and controller lease. Enforce observation on the server. Revoke interactive input before revalidating the destination and current approval, and keep credential-bearing profiles private.
 
 Treat active takeover as an acknowledged preparation checkpoint. The worker must stop issuing browser actions before enabling interactive VNC. Return to the same execution through the durable queue, and preserve separate approval and attempt persistence for final browser submission.
+
+Phase 07 must use existing domain workers and write queue intent and stage reservations atomically. Keep candidate lifecycle and per-application states distinct. Automatic authorization applies only to explicit controlled fixture policy. Hold irreversible or uncertain submissions to the existing attempt and reconciliation rules.

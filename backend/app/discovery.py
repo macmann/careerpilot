@@ -94,6 +94,31 @@ def enqueue(
     db, actor, owner, correlation, trigger="manual", query_id=None, target=None, external_id=None
 ):
     limits = settings_for(db, owner, "discovery-limits")
+    if trigger != "manual":
+        from app.agent_policy import AgentPolicy, get_agent
+        from app.agent_service import first_instant
+
+        agent = get_agent(db, owner)
+        if agent:
+            policy = AgentPolicy.model_validate(agent.policy)
+            used = db.scalar(
+                sa.select(
+                    sa.func.coalesce(
+                        sa.func.sum(
+                            discovery_runs.c.report["metrics"]["new_vacancies"].as_integer()
+                        ),
+                        0,
+                    )
+                ).where(
+                    scope(discovery_runs, owner),
+                    discovery_runs.c.created_at >= first_instant(policy),
+                )
+            )
+            if used >= policy.new_vacancy_limit:
+                raise HTTPException(409, "The daily unique vacancy limit has been reached")
+            limits = limits.model_copy(
+                update={"max_new": min(limits.max_new, policy.new_vacancy_limit - used)}
+            )
     configured = settings_for(db, owner, "job-sources").boards
     boards = [
         board.model_dump(mode="json")
@@ -222,7 +247,9 @@ def dispatch_due():
         )
         for row in due:
             owner = candidate(db, row)
-            if not owner:
+            from app.agent_policy import get_agent
+
+            if not owner or get_agent(db, owner):
                 continue
             schedule = settings_for(db, owner, "discovery-schedule")
             if schedule.enabled:
@@ -311,7 +338,7 @@ def finish(db, run, report, started):
 
 
 def eligible_owner(db, run):
-    return db.scalar(
+    owner = db.scalar(
         sa.select(profiles.c.id)
         .join(
             users,
@@ -333,6 +360,13 @@ def eligible_owner(db, run):
         )
         .with_for_update(of=profiles)
     )
+
+    if owner and run.trigger_type != "manual":
+        from app.agent_policy import get_agent, permits
+
+        if get_agent(db, owner) and not permits(db, owner, "discovery"):
+            return None
+    return owner
 
 
 def store_filter_decision(db, owner, posting, result, preferences, execution):
@@ -547,6 +581,20 @@ def process(execution):
                 )
                 .values(last_run_at=now())
             )
+    from app.agent_policy import get_agent, permits
+
+    with engine.connect() as db:
+        managed = get_agent(db, job.candidate_id)
+        permitted = (
+            not managed
+            or run.trigger_type == "manual"
+            or permits(db, job.candidate_id, "discovery")
+        )
+    if not permitted:
+        report.update(status="failed", error="Candidate agent processing is paused")
+        with engine.begin() as db:
+            finish(db, run, report, started)
+        return
     try:
         run_sources(run, job, report, started)
     except Exception as error:  # noqa: BLE001

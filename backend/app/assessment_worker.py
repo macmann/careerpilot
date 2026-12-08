@@ -108,7 +108,11 @@ def publish(identifier):
 
 
 def auto_handoff(discovery_execution, actor, owner):
+    from app.agent_policy import get_agent
+
     with engine.begin() as db:
+        if get_agent(db, owner):
+            return
         settings = settings_for(db, owner)
         if not settings.automatic or not settings.consent:
             return
@@ -154,6 +158,12 @@ def outbox():
 
 
 def owner_active(db, run, owner):
+    if run.trigger_type == "agent":
+        from app.agent_policy import permits
+
+        stage = {"job-assessment": "assessment", "document-preparation": "documents"}[run.run_type]
+        if not permits(db, owner, stage):
+            return False
     return (
         db.scalar(
             sa.select(profiles.c.id)
@@ -208,6 +218,15 @@ def process(identifier):
     identifier = UUID(identifier)
     started = monotonic()
     with engine.begin() as db:
+        from app.agent_policy import permits
+
+        owner = db.scalar(
+            sa.select(assessment_runs.c.candidate_id)
+            .join(runs, runs.c.id == assessment_runs.c.execution_id)
+            .where(runs.c.id == identifier, runs.c.trigger_type == "agent")
+        )
+        if owner and not permits(db, owner, "assessment"):
+            return
         run = (
             db.execute(
                 runs.update()

@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 from typing import Literal
 from uuid import UUID
 
@@ -22,6 +23,7 @@ mutex = asyncio.Lock()
 
 
 class Destination(BaseModel):
+    idle_timeout_seconds: int = Field(600, ge=30, le=600)
     vacancy: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,60}$")
 
 
@@ -45,6 +47,8 @@ class Session:
     stream: asyncio.subprocess.Process | None = None
     requested: str | None = None
     automated: bool = False
+    idle_timeout_seconds: int = 600
+    last_connection: float = 0.0
     destination_current: Callable[[], Awaitable[bool]] | None = None
 
 
@@ -65,17 +69,33 @@ async def close():
         parallel.release()
 
 
-async def expire(identifier, seconds=600):
-    await asyncio.sleep(seconds)
-    async with mutex:
-        if active and active.identifier == identifier:
-            await close()
+async def expire(item, seconds=600):
+    started = monotonic()
+    item.last_connection = started
+    while True:
+        await asyncio.sleep(min(5, seconds, item.idle_timeout_seconds))
+        async with mutex:
+            if active is not item:
+                return
+            current_time = monotonic()
+            disconnected = not item.stream or item.stream.returncode is not None
+            if current_time - started >= seconds or (
+                disconnected
+                and current_time - item.last_connection >= item.idle_timeout_seconds
+            ):
+                await close()
+                return
 
 
 def current(identifier):
     if not active or active.identifier != identifier:
         raise HTTPException(404, "Session not open")
     return active
+
+
+@router.get("/capacity")
+async def capacity(_: Private):
+    return {"limit": 1, "available": int(not parallel.locked())}
 
 
 @router.post("/{identifier}/start")
@@ -147,8 +167,15 @@ async def start(identifier: UUID, data: Destination, _: Private):
             finally:
                 await playwright.stop()
 
-        active = Session(identifier, shutdown, page, "observing", data.vacancy)
-        active.expiry = asyncio.create_task(expire(identifier))
+        active = Session(
+            identifier,
+            shutdown,
+            page,
+            "observing",
+            data.vacancy,
+            idle_timeout_seconds=data.idle_timeout_seconds,
+        )
+        active.expiry = asyncio.create_task(expire(active))
     return {"state": "observing"}
 
 
@@ -158,7 +185,13 @@ class InterventionRequested(Exception):
 
 @asynccontextmanager
 async def automation(
-    identifier, vacancy, shutdown, *, headed, intervention_timeout_seconds
+    identifier,
+    vacancy,
+    shutdown,
+    *,
+    headed,
+    intervention_timeout_seconds,
+    idle_timeout_seconds=600,
 ):
     """Own the display through preparation, then release or acknowledge intervention."""
     global active
@@ -173,6 +206,7 @@ async def automation(
             "running" if headed else "headless",
             vacancy,
             automated=True,
+            idle_timeout_seconds=idle_timeout_seconds,
         )
         active = item
     try:
@@ -188,7 +222,9 @@ async def automation(
             if item.requested and item.page is not None:
                 await stop_stream(item)
                 item.state = item.requested
-                item.expiry = asyncio.create_task(expire(identifier, intervention_timeout_seconds))
+                item.expiry = asyncio.create_task(
+                    expire(item, intervention_timeout_seconds)
+                )
             else:
                 item.requested = None
                 await close()
@@ -247,6 +283,7 @@ async def control(
             await close()
             return {"state": "stopped"}
         await stop_stream(item)
+        item.last_connection = monotonic()
         destination_valid = True
         if command == "resume" and item.destination_current:
             destination_valid = await item.destination_current()
@@ -384,6 +421,7 @@ async def stream(
         async with mutex:
             if active is item and item.stream is process:
                 await stop_stream(item)
+                item.last_connection = monotonic()
         try:
             await socket.close()
         except (RuntimeError, WebSocketDisconnect):

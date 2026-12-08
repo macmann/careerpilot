@@ -87,7 +87,8 @@ def letter_plan(policy, jd, option, requested):
         r"|kein\w* anschreiben|anschreiben\s+(?:ist\s+)?(?:nicht erforderlich|optional))\b",
         re.IGNORECASE,
     )
-    requirement = "required" if required.search(jd) else option
+    without_negative = negative.sub("", jd)
+    requirement = "required" if required.search(without_negative) else option
     if requirement == "unknown" and negative.search(jd):
         requirement = (
             "optional" if re.search(r"\boptional\b", jd, re.IGNORECASE) else "not_requested"

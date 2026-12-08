@@ -251,6 +251,7 @@ async def browser_apply(
     adaptive_contact: Annotated[bool, Form()] = False,
     visible: Annotated[bool, Form(alias="headed")] = True,
     intervention_timeout_seconds: Annotated[int, Form(ge=30, le=600)] = 600,
+    idle_timeout_seconds: Annotated[int, Form(ge=30, le=600)] = 600,
 ):
     async def upload(field):
         return {
@@ -297,6 +298,7 @@ async def browser_apply(
             shutdown,
             headed=visible,
             intervention_timeout_seconds=intervention_timeout_seconds,
+            idle_timeout_seconds=idle_timeout_seconds,
         )
         if preparing
         else submission_slot()
