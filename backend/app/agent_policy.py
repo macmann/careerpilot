@@ -23,6 +23,7 @@ class AgentPolicy(Strict):
     from_time: time = time(6)
     until_time: time = time(22)
     discovery_minutes: int = Field(240, ge=15, le=1440)
+    employer_feed_minutes: int = Field(240, ge=15, le=1440)
     new_vacancy_limit: int = Field(150, ge=1, le=1000)
     assessment_limit: int = Field(50, ge=1, le=300)
     document_limit: int = Field(20, ge=1, le=150)

@@ -237,7 +237,7 @@ export function IntegrationHub() {
     <Panel heading="Google OAuth setup">
       <p>Enable the Gmail API in your Google Cloud project, configure the OAuth consent screen and add your account as a test user where required. Create a Web application OAuth client and register this exact redirect URI.</p>
       <code className="job-description">{mail.data?.callback_url ?? "Loading callback URL…"}</code>
-      <p>CareerPilot asks for {mail.data?.scope ?? "Gmail read-only access"}. Use sender or label filters for native job alerts. Recruitment monitoring uses its own filters and saves event evidence without keeping email bodies or attachments. Google testing-mode refresh tokens can expire and require reconnection.</p>
+      <p>JobRovo asks for {mail.data?.scope ?? "Gmail read-only access"}. Use sender or label filters for native job alerts. Recruitment monitoring uses its own filters and saves event evidence without keeping email bodies or attachments. Google testing-mode refresh tokens can expire and require reconnection.</p>
       <a className="text-link" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Google Cloud credentials</a>
     </Panel>
     {registry.data?.items.map(record => {

@@ -456,11 +456,13 @@ def message_ids(meter, token, checkpoint, settings):
 
 
 def header_values(message):
-    return {
-        item["name"].casefold(): item["value"]
-        for item in message.get("payload", {}).get("headers", [])
-        if "name" in item and "value" in item
-    }
+    headers = {}
+    for item in message.get("payload", {}).get("headers", []):
+        name, value = item.get("name"), item.get("value")
+        if isinstance(name, str) and isinstance(value, str):
+            # Preserve the receiving server's first header when forwarded text repeats it.
+            headers.setdefault(name.casefold(), value)
+    return headers
 
 
 def selected_message(message, settings):

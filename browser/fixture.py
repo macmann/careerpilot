@@ -31,6 +31,14 @@ media = {
 }
 
 
+def chromium_environment():
+    return {
+        key: os.environ[key]
+        for key in ("HOME", "PATH", "DISPLAY", "XAUTHORITY", "LANG")
+        if key in os.environ
+    }
+
+
 def authenticate(request: Request):
     if not hmac.compare_digest(
         request.headers.get("authorization", ""), f"Bearer {secret}"
@@ -252,6 +260,7 @@ async def browser_apply(
     visible: Annotated[bool, Form(alias="headed")] = True,
     intervention_timeout_seconds: Annotated[int, Form(ge=30, le=600)] = 600,
     idle_timeout_seconds: Annotated[int, Form(ge=30, le=600)] = 600,
+    max_session_seconds: Annotated[int, Form(ge=60, le=600)] = 600,
 ):
     async def upload(field):
         return {
@@ -299,6 +308,7 @@ async def browser_apply(
             headed=visible,
             intervention_timeout_seconds=intervention_timeout_seconds,
             idle_timeout_seconds=idle_timeout_seconds,
+            max_session_seconds=max_session_seconds,
         )
         if preparing
         else submission_slot()
@@ -306,6 +316,7 @@ async def browser_apply(
     async with slot as runtime, asyncio.timeout(22):
         playwright = await async_playwright().start()
         launch = {
+            "env": chromium_environment(),
             "headless": not (visible if preparing else headed),
             "executable_path": "/usr/bin/chromium",
         }
@@ -314,7 +325,7 @@ async def browser_apply(
             "accept_downloads": False,
             "extra_http_headers": {"Authorization": f"Bearer {secret}"},
         }
-        if vacancy.startswith("auth-"):
+        if profile_id or vacancy.startswith("auth-"):
             directory = Path("/data/profiles") / str(profile_id)
             if profile_id is None or not directory.is_dir():
                 raise HTTPException(409, "fixture_authentication_required")

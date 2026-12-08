@@ -64,6 +64,11 @@ browser_sessions = candidate_table(
     text("state", 20),
     timestamp("expires_at", False),
     timestamp("authenticated_at", False),
+    sa.Column(
+        "profile_id",
+        UUID,
+        sa.ForeignKey("application_browser_sessions.id", name="fk_browser_session_profile"),
+    ),
 )
 sa.Index(
     "ix_browser_session_active_application",

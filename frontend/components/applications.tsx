@@ -10,6 +10,7 @@ type Destination = { url: string; provider: string; source: string; methods: str
 type Artifact = { filename: string; download: string; sha256: string };
 type Application = {
   id: string; state: string; manifest_key: string; authorization_current: boolean; browser_prepared_key?: string;
+  job_id: string;
   manifest: { title: string; employer: string; destination: Destination; method: string;
     documents: Record<string, { artifacts: Artifact[] }>;
     identity?: { full_name: string; email: string };
@@ -123,7 +124,7 @@ function ApplicationCard({ item }: { item: Application }) {
     {(browserMethod && ["queued", "preparing", "paused", "auth_required"].includes(item.state) ||
       item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved"].includes(item.state)) &&
       <Link className="text-link" href={`/browser?application=${item.id}`}>Inspect in Live Browser</Link>}
-    <details><summary>Review exact documents</summary>
+    <details open={item.state === "manual_handoff" || undefined}><summary>Review exact documents</summary>
       <ul className="record-list">{Object.values(item.manifest.documents).flatMap(doc => doc.artifacts).map(file =>
         <li key={file.download}><a className="text-link" href={file.download}>{file.filename}</a>
           <small className="document-master-text"> SHA-256 {file.sha256}</small></li>)}</ul>
@@ -162,8 +163,17 @@ function ApplicationCard({ item }: { item: Application }) {
     {["needs_input", "prepared", "approved", "queued", "preparing", "paused", "blocked", "auth_required"].includes(item.state) &&
       <button className="button" disabled={action.isPending}
         onClick={() => action.mutate({ path: `${path}/cancel` })}>Cancel application</button>}
-    {item.state === "manual_handoff" && <p><a className="text-link" href={item.manifest.destination.url}
-      target="_blank" rel="noopener noreferrer">Open application website</a></p>}
+    {item.state === "manual_handoff" && <div>
+      <p>{item.manifest.destination.methods?.some(method => method !== "manual")
+        ? "This application was set up for manual submission."
+        : "JobRovo has no authorized automation method for this destination."} Complete the application on the employer’s website.</p>
+      <ul>
+        <li><a className="text-link" href={item.manifest.destination.url}
+          target="_blank" rel="noopener noreferrer">Open application website</a></li>
+        <li><Link className="text-link" href={`/jobs/${item.job_id}`}>Review the job description, assessment and eligibility</Link></li>
+      </ul>
+      {item.manifest.screening?.answer && <p>{item.manifest.screening.question} {item.manifest.screening.answer.value ? "Yes" : "No"}</p>}
+    </div>}
     {canResolve && <form className="form" onSubmit={(event) => {
       event.preventDefault();
       action.mutate({ path: `${path}/resolve`, data: { submitted: true, reference } });

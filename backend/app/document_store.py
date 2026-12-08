@@ -117,7 +117,7 @@ def filename(ctx, kind, extension):
     title = ctx["job"].details.get("title") or "application"
     employer = ctx["job"].details.get("employer") or "employer"
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", f"{employer}-{title}").strip("-")[:90]
-    return f"{slug or 'CareerPilot'}-{'CV' if kind == 'cv' else 'Cover-Letter'}.{extension}"
+    return f"{slug or 'JobRovo'}-{'CV' if kind == 'cv' else 'Cover-Letter'}.{extension}"
 
 
 def original_data(ctx):

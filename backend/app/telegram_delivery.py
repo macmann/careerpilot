@@ -236,7 +236,7 @@ def collect_application_events(db):
             event.candidate_id,
             f"app:{event.id}",
             event.event,
-            f"CareerPilot: {APPLICATION_NOTICES[event.event]} Sign in for details.",
+            f"JobRovo: {APPLICATION_NOTICES[event.event]} Sign in for details.",
         )
 
 

@@ -4,7 +4,7 @@
 
 Phase 01 includes a Next.js interface, FastAPI APIs, Alembic/PostgreSQL migrations, workspace-scoped sessions and account management, candidate profile and settings persistence, a Fernet credential vault, private PDF storage and audit events. Celery handles manual and scheduled diagnostics. Execution and scheduling state live in PostgreSQL. The standalone Compose override adds PostgreSQL and Redis and publishes only the loopback frontend.
 
-The uploaded Phase 01 brief is preserved in [requirements](REQUIREMENTS.md). The initial repository was empty, so a separate CareerPilot AI Requirements V1.1 document was unavailable. The application uses native HTML controls with accessible labels and Tailwind CSS in place of a separate component library. Recharts is deferred until there are production metrics.
+The uploaded Phase 01 brief is preserved in [requirements](REQUIREMENTS.md). The initial repository was empty, so a separate JobRovo Requirements V1.1 document was unavailable. The application uses native HTML controls with accessible labels and Tailwind CSS in place of a separate component library. Recharts is deferred until there are production metrics.
 
 ## Validation
 
@@ -114,7 +114,7 @@ The load fixture prepared 100 qualified vacancies in five batches of 20 using si
 
 Implemented candidate-scoped plans, destination classification, exact manifest approval, manual external handoff, fixture API and Playwright submission, confirmed and uncertain outcomes, and private controlled browser review and takeover. Production adapters, adaptive Browser Use, live ATS login, noVNC, and durable asynchronous application queuing remain open. No live external application submissions are used in verification.
 
-Verification in Cloud passed 69 backend regression tests, nine Chromium UI tests and both fixture-backed CareerPilot round trips. The browser image completed the 100-submission fixture workload in headless mode and a separate headed Xvfb smoke test. Both application migrations preserved a seeded Phase 05 workspace on upgrade. See [Fixture benchmarks](APPLICATION_EXECUTION_BENCHMARKS.md).
+Verification in Cloud passed 69 backend regression tests, nine Chromium UI tests and both fixture-backed JobRovo round trips. The browser image completed the 100-submission fixture workload in headless mode and a separate headed Xvfb smoke test. Both application migrations preserved a seeded Phase 05 workspace on upgrade. See [Fixture benchmarks](APPLICATION_EXECUTION_BENCHMARKS.md).
 
 ## Phase 06.1 progress
 
@@ -139,3 +139,7 @@ Agent policy, lifecycle, pipeline reservations and exception handling are integr
 ## Phase 08 recruitment lifecycle
 
 Independent, read-only Gmail recruitment sync feeds the inbox and interview history. Telegram notifications use private pairing, durable delivery records and generic payloads. Application cohorts distinguish real and fixture activity. See [Phase 09 handoff](PHASE_09_HANDOFF.md) for live validation and remaining scope.
+
+## Phase 09 JobRovo readiness
+
+JobRovo branding, owned reusable browser profiles, independent discovery scheduling, shared AI cost controls and period attribution are implemented. The [MVP acceptance report](MVP_ACCEPTANCE_REPORT.md) separates controlled implementation, live provider validation and production operations.

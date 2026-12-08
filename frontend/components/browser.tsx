@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
-type Session = { id: string; state: string; application_id: string; authenticated_at?: string | null };
+type Session = { id: string; state: string; application_id: string; authenticated_at?: string | null; profile_id?: string | null };
 const stateLabels: Record<string, string> = {
   running: "Automation running", pause_requested: "Waiting for a safe pause",
   paused: "Paused", takeover: "Human control active", observing: "Ready to observe",
@@ -81,11 +81,12 @@ function SessionFrame({ session }: { session: Session }) {
 export function LiveBrowserPage() {
   const application = useSearchParams().get("application");
   const [selected, setSelected] = useState("");
+  const [profile, setProfile] = useState("");
   const identity = useIdentity();
   const client = useQueryClient();
   const settings = useQuery({
     queryKey: ["browser-settings"],
-    queryFn: () => api<{ interactive_fixture_enabled: boolean }>("/browser/settings"),
+    queryFn: () => api<{ interactive_fixture_enabled: boolean; default_profile_id: string | null }>("/browser/settings"),
   });
   const sessions = useQuery({
     queryKey: ["browser-sessions"],
@@ -105,7 +106,7 @@ export function LiveBrowserPage() {
     mutationFn: ({ suffix, method = "POST", start }: { suffix: string; method?: string; start?: boolean }) =>
       api<Session>(`/browser/sessions${suffix}`, {
         method, headers: { "x-csrf-token": identity.csrf },
-        body: JSON.stringify(start ? { application_id: application } : {}),
+        body: JSON.stringify(start ? { application_id: application, ...(profile ? { profile_id: profile } : {}) } : {}),
       }),
     onSuccess: (session) => {
       if (session.id) setSelected(session.id);
@@ -115,6 +116,15 @@ export function LiveBrowserPage() {
       ]);
     },
   });
+  const saveDefault = useMutation({
+    mutationFn: (id: string | null) => api("/browser/default-profile", {
+      method: "PUT", headers: { "x-csrf-token": identity.csrf }, body: JSON.stringify({ profile_id: id }),
+    }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["browser-settings"] }),
+  });
+  const profiles = sessions.data?.filter(item => item.state !== "deleted" && (
+    item.profile_id === item.id || (!item.profile_id && item.authenticated_at)
+  )) ?? [];
   const chosen = sessions.data?.find(session => session.id === selected && session.state !== "deleted") ??
     sessions.data?.find(session => session.application_id === application && session.state !== "deleted") ??
     sessions.data?.find(session => active(session.state));
@@ -124,6 +134,16 @@ export function LiveBrowserPage() {
     {settings.data?.interactive_fixture_enabled === false &&
       <p>Interactive browser review is available in the controlled test environment.</p>}
     {settings.data?.interactive_fixture_enabled && <>
+      <label>Saved browser profile<select value={profile} onChange={event => setProfile(event.target.value)}>
+        <option value="">Use the default or start a new profile</option>
+        {profiles.map(item => <option value={item.id} key={item.id}>{item.id.slice(0, 8)}{settings.data?.default_profile_id === item.id ? " · Default" : ""}</option>)}
+      </select></label>
+      <div className="phase-actions">
+        <button className="button" disabled={!profile || saveDefault.isPending}
+          onClick={() => saveDefault.mutate(profile)}>Use as default</button>
+        {settings.data.default_profile_id && <button className="button" disabled={saveDefault.isPending}
+          onClick={() => saveDefault.mutate(null)}>Clear default</button>}
+      </div>
       {application && execution.data?.manifest.method === "fixture_playwright" &&
         ["auth_required", "prepared", "approved", "needs_input"].includes(execution.data.state) && <button className="button primary" disabled={action.isPending}
         onClick={() => action.mutate({ suffix: "", start: true })}>Start review browser</button>}
@@ -159,7 +179,7 @@ export function LiveBrowserPage() {
         {active(chosen.state) && <SessionFrame key={chosen.id} session={chosen} />}
       </section>}
     </>}
-    {(settings.error || sessions.error || action.error) &&
-      <p className="notice error" role="alert">{errorMessage(settings.error ?? sessions.error ?? action.error)}</p>}
+    {(settings.error || sessions.error || action.error || saveDefault.error) &&
+      <p className="notice error" role="alert">{errorMessage(settings.error ?? sessions.error ?? action.error ?? saveDefault.error)}</p>}
   </div>;
 }

@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -358,6 +359,7 @@ Task = Literal[
     "screening",
     "browser",
     "email",
+    "recruitment",
 ]
 
 
@@ -379,6 +381,7 @@ class Price(Strict):
 
 
 class Budget(Strict):
+    task_daily_usd: dict[Task, Annotated[float, Field(ge=0, le=1e6)]] = Field(default_factory=dict)
     daily_usd: float | None = Field(None, ge=0, le=1e6)
     monthly_usd: float | None = Field(None, ge=0, le=1e6)
     token_limit: int | None = Field(None, ge=1, le=1000000)
@@ -391,6 +394,7 @@ class Onboarding(Strict):
 
 
 class AdaptiveBrowser(Strict):
+    default_profile_id: UUID | None = None
     browser_enabled: bool = True
     headed: bool = True
     takeover_enabled: bool = True
@@ -401,6 +405,8 @@ class AdaptiveBrowser(Strict):
     timeout_seconds: int = Field(35, ge=8, le=35)
     max_workflow_usd: float | None = Field(None, gt=0, le=100)
     max_daily_usd: float | None = Field(None, gt=0, le=1000)
+    max_monthly_usd: float | None = Field(None, gt=0, le=30000)
+    max_session_seconds: int = Field(600, ge=60, le=600)
 
 
 DOMAINS = {

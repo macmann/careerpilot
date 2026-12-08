@@ -55,3 +55,5 @@ Tests cover stale and expired approval, ownership, irreversible-attempt claims, 
 Phase 07 controlled tests cover activation, deduplicated discovery, independent language eligibility, document preparation, supervised approval and authorized fixture confirmation. Cross-application browser profiles, sustained capacity benchmarks and real employer validation remain open. See [Autonomous workflow](AUTONOMOUS_WORKFLOW.md).
 
 Phase 08 controlled acceptance covers paused-agent Gmail intake, bilingual classification and interview evidence, replay deduplication, private Telegram pairing and delivery recovery, provider-gated reconciliation, and distinct fixture and real cohorts. See [Phase 09 handoff](PHASE_09_HANDOFF.md) for outstanding acceptance and live checks.
+
+Use the [Phase 09 acceptance report](MVP_ACCEPTANCE_REPORT.md) to track controlled verification, authorized live integration checks and production operational acceptance separately.

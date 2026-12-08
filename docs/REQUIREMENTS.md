@@ -1,11 +1,11 @@
-# CareerPilot AI — Implementation Phase 01
+# JobRovo — Implementation Phase 01
 ## Application Foundation, Core Architecture and Coolify Deployment
 
 ### 1. Role and objective
 
 Act as a senior full-stack software architect, senior Python engineer, frontend engineer, database architect, DevOps engineer and security-conscious technical lead.
 
-Build the foundational application for CareerPilot AI, a self-hosted autonomous AI career and job application agent.
+Build the foundational application for JobRovo, a self-hosted autonomous AI career and job application agent.
 
 The immediate objective is to create a functional personal-use MVP for an individual candidate searching for employment in Germany. The application must be architecturally extensible into a commercial multi-tenant SaaS platform in the future, but commercial functionality must not be implemented during this phase.
 
@@ -19,7 +19,7 @@ Deliver actual working, maintainable, deployable software. Do not deliver a stat
 
 ## 2. Product context
 
-CareerPilot AI will eventually provide the following capabilities:
+JobRovo will eventually provide the following capabilities:
 
 - Automated job discovery across LinkedIn, Indeed, Stepstone and additional configurable job sources where permitted.
 - Candidate profile and verified candidate knowledge base.
@@ -58,7 +58,7 @@ Germany is the initial target market, but the core architecture must remain coun
 
 Inspect the repository before implementing anything.
 
-If the CareerPilot AI Requirements V1.1 document is available in the repository, read and incorporate it into the implementation plan.
+If the JobRovo Requirements V1.1 document is available in the repository, read and incorporate it into the implementation plan.
 
 The requirements document is the authoritative product baseline.
 
@@ -177,7 +177,7 @@ Document any technology deviation and its justification.
 Create a maintainable monorepo structure similar to:
 
 ```text
-CareerPilot-AI/
+JobRovo-AI/
 ├── AGENTS.md
 ├── README.md
 ├── CHANGELOG.md
@@ -362,7 +362,7 @@ Include documented configuration for the following categories.
 ### Application
 
 ```env
-APP_NAME=CareerPilot AI
+APP_NAME=JobRovo
 APP_ENV=production
 APP_BASE_URL=
 APP_SECRET_KEY=
@@ -1211,7 +1211,7 @@ Document log retention and data privacy considerations.
 
 ## 26. Security and privacy requirements
 
-Treat CareerPilot AI as an application that processes sensitive personal information.
+Treat JobRovo as an application that processes sensitive personal information.
 
 Apply security-by-design principles.
 
@@ -1667,7 +1667,7 @@ Do not claim production readiness if mandatory acceptance criteria remain unveri
 
 Deliver a coherent, working application foundation suitable for incremental deployment and further development.
 
-The final goal of Phase 01 is a secure, functional, responsive CareerPilot AI web application that can be deployed on Coolify and extended through subsequent Codex implementation phases.
+The final goal of Phase 01 is a secure, functional, responsive JobRovo web application that can be deployed on Coolify and extended through subsequent Codex implementation phases.
 
 ## Phase 02 baseline
 

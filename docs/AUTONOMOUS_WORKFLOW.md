@@ -1,6 +1,6 @@
 # Autonomous workflow
 
-Activate CareerPilot from the dashboard after resolving blocking readiness checks. Configure operating mode, time zone, operating hours and daily limits under Agent settings. Existing profile, source, AI, Gmail, document and browser settings remain authoritative for their domains.
+Activate JobRovo from the dashboard after resolving blocking readiness checks. Configure operating mode, time zone, operating hours and daily limits under Agent settings. Existing profile, source, AI, Gmail, document and browser settings remain authoritative for their domains.
 
 Each scheduler tick reconciles candidate-owned vacancies against current assessment decisions and document packages. The coordinator queues work through the existing execution services and writes its stage reservation in the same PostgreSQL transaction. PostgreSQL retains the queue intent if broker publication fails. Qualification and mandatory language and other eligibility decisions remain separate. Only a fresh, validated and approved package can create an application draft.
 

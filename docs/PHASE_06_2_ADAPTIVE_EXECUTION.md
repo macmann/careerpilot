@@ -1,6 +1,6 @@
 # Phase 06.2 Browser Use preparation
 
-CareerPilot uses Browser Use 0.13.14 with local Chromium. This release exposes an explicit action registry. The 1.x Python execution interface is outside the current action policy. The agent runs inside the existing fixture browser worker and shares its exclusive browser slot with Playwright and interactive review. Its temporary profile is distinct from candidate review profiles.
+JobRovo uses Browser Use 0.13.14 with local Chromium. This release exposes an explicit action registry. The 1.x Python execution interface is outside the current action policy. The agent runs inside the existing fixture browser worker and shares its exclusive browser slot with Playwright and interactive review. Its temporary profile is distinct from candidate review profiles.
 
 The agent receives fixture labels without candidate values. The controller checks the exact page and stage, validates the proposed field mapping, and marks the matching visible fields in Chromium. It can reveal a fixed subsequent section without network navigation. The only tools are mapping and a safe stop. There is no arbitrary script, URL, upload or submit tool. The fixture pages have a restrictive content security policy, and the worker is on an internal network. Agent completion alone does not pass preparation. The worker checks the observed number of completed stages and the expected outcome.
 

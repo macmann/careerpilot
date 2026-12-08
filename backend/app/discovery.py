@@ -90,8 +90,19 @@ def query_view(db, owner, query_id=None):
     )
 
 
+EMPLOYER_PROVIDERS = {"greenhouse", "lever", "personio"}
+
+
 def enqueue(
-    db, actor, owner, correlation, trigger="manual", query_id=None, target=None, external_id=None
+    db,
+    actor,
+    owner,
+    correlation,
+    trigger="manual",
+    query_id=None,
+    target=None,
+    external_id=None,
+    source_kind=None,
 ):
     limits = settings_for(db, owner, "discovery-limits")
     if trigger not in {"manual", "recruitment"}:
@@ -147,6 +158,11 @@ def enqueue(
     )
     if external_id:
         external = [item for item in external if item.id == external_id]
+        boards = []
+    if source_kind == "feeds":
+        external = [row for row in external if row.provider in EMPLOYER_PROVIDERS]
+    elif source_kind == "api":
+        external = [row for row in external if row.provider not in EMPLOYER_PROVIDERS]
         boards = []
     external = external[: limits.max_sources]
     boards = boards[: max(0, limits.max_sources - len(external))]

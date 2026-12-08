@@ -20,19 +20,23 @@ from websockets.exceptions import WebSocketException
 from app.application_adapters import FIXTURE_ENDPOINT
 from app.application_api import current_manifest, owned_application, transition
 from app.application_models import browser_sessions
-from app.candidate import candidate, configuration, fingerprint, scope
-from app.candidate_schemas import Strict
+from app.candidate import candidate, configuration, fingerprint, scope, version
+from app.candidate_schemas import AdaptiveBrowser, Strict
 from app.db import audit, config, engine, now, redis
 from app.document_store import owned_row
 from app.security import COOKIE, DB, Actor, actor_for, rate_limit
 
 router = APIRouter()
 LIVE = {"observing", "paused", "takeover", "running", "pause_requested"}
-LEASE = timedelta(minutes=10)
 
 
 class BrowserStart(Strict):
     application_id: UUID
+    profile_id: UUID | None = None
+
+
+class BrowserProfilePreference(Strict):
+    profile_id: UUID | None
 
 
 class BrowserInput(Strict):
@@ -60,9 +64,9 @@ def lookup(db, actor, identifier, lock=False):
     )
 
 
-def runtime(method, path, data=None):
+def runtime(method, path, data=None, *, timeout=12):
     try:
-        with httpx.Client(timeout=12, trust_env=False, follow_redirects=False) as client:
+        with httpx.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
             response = client.request(
                 method,
                 FIXTURE_ENDPOINT + "/v1/session" + path,
@@ -82,9 +86,26 @@ def assert_live(row):
         raise HTTPException(409, "The browser session is inactive")
 
 
+def live_capacity():
+    if not config.application_fixture_enabled:
+        return {"limit": 0, "available": 0, "status": "disabled"}
+    try:
+        value = runtime("GET", "/capacity", timeout=2).json()
+    except HTTPException:
+        return {"limit": 1, "available": 0, "status": "unavailable"}
+    return {**value, "status": "available" if value["available"] else "busy"}
+
+
 @router.get("/browser/settings")
-def settings(actor: Actor):
-    return {"interactive_fixture_enabled": config.application_fixture_enabled, "lease_minutes": 10}
+def settings(actor: Actor, db: DB):
+    policy = AdaptiveBrowser.model_validate(
+        configuration(db, candidate(db, actor), "adaptive-browser")
+    )
+    return {
+        "interactive_fixture_enabled": config.application_fixture_enabled,
+        "lease_minutes": policy.max_session_seconds / 60,
+        "default_profile_id": policy.default_profile_id,
+    }
 
 
 @router.get("/browser/sessions")
@@ -96,6 +117,64 @@ def list_sessions(actor: Actor, db: DB):
         .limit(20)
     ).mappings()
     return [view_session(row) for row in rows]
+
+
+def profile_source(db, owner, identifier):
+    row = (
+        db.execute(
+            sa.select(browser_sessions).where(
+                scope(browser_sessions, owner),
+                browser_sessions.c.id == identifier,
+                browser_sessions.c.state != "deleted",
+                sa.or_(
+                    browser_sessions.c.profile_id == browser_sessions.c.id,
+                    sa.and_(
+                        browser_sessions.c.profile_id.is_(None),
+                        browser_sessions.c.authenticated_at.is_not(None),
+                    ),
+                ),
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if not row:
+        raise HTTPException(404, "Saved browser profile not found")
+    return row.id
+
+
+def review_options(db, owner, vacancy, profile=None):
+    policy = AdaptiveBrowser.model_validate(configuration(db, owner, "adaptive-browser"))
+    return {
+        "vacancy": vacancy,
+        "max_session_seconds": policy.max_session_seconds,
+        "idle_timeout_seconds": policy.idle_timeout_seconds,
+        **({"profile_id": str(profile_source(db, owner, profile))} if profile else {}),
+    }
+
+
+@router.put("/browser/default-profile")
+def default_profile(data: BrowserProfilePreference, request: Request, actor: Actor, db: DB):
+    require_enabled()
+    owner = candidate(db, actor, lock=True)
+    if not owner:
+        raise HTTPException(409, "Set up your candidate profile first")
+    if data.profile_id:
+        profile_source(db, owner, data.profile_id)
+    policy = AdaptiveBrowser.model_validate(configuration(db, owner, "adaptive-browser"))
+    payload = policy.model_copy(update={"default_profile_id": data.profile_id}).model_dump(
+        mode="json"
+    )
+    version(db, owner, "adaptive-browser", payload)
+    audit(
+        db,
+        request.state.correlation,
+        "browser.default_profile_changed",
+        "browser_profile",
+        actor,
+        data.profile_id,
+    )
+    return {"profile_id": data.profile_id}
 
 
 @router.post("/browser/sessions", status_code=201)
@@ -128,6 +207,12 @@ def start(data: BrowserStart, request: Request, actor: Actor, db: DB):
     )
     if existing:
         return view_session(lookup(db, actor, existing))
+    policy = AdaptiveBrowser.model_validate(
+        configuration(db, application.candidate_id, "adaptive-browser")
+    )
+    selected = data.profile_id or policy.default_profile_id
+    vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
+    options = review_options(db, application.candidate_id, vacancy, selected)
     row = (
         db.execute(
             browser_sessions.insert()
@@ -135,26 +220,23 @@ def start(data: BrowserStart, request: Request, actor: Actor, db: DB):
                 candidate_id=application.candidate_id,
                 application_id=application.id,
                 state="observing",
-                expires_at=now() + LEASE,
+                expires_at=now() + timedelta(seconds=options["max_session_seconds"]),
             )
             .returning(browser_sessions)
         )
         .mappings()
         .one()
     )
-    vacancy = urlsplit(manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
-    runtime(
-        "POST",
-        f"/{row.id}/start",
-        {
-            "vacancy": vacancy,
-            "idle_timeout_seconds": configuration(db, row.candidate_id, "adaptive-browser").get(
-                "idle_timeout_seconds", 600
-            ),
-        },
+    runtime("POST", f"/{row.id}/start", options)
+    db.execute(
+        browser_sessions.update()
+        .where(browser_sessions.c.id == row.id)
+        .values(
+            profile_id=selected or row.id,
+        )
     )
     audit(db, request.state.correlation, "browser.observing", "browser_session", actor, row.id)
-    return view_session(row)
+    return view_session(lookup(db, actor, row.id))
 
 
 @router.post("/browser/sessions/{identifier}/restart")
@@ -196,22 +278,16 @@ def restart(identifier: UUID, request: Request, actor: Actor, db: DB):
     ):
         raise HTTPException(409, "Another review session is already active")
     vacancy = urlsplit(application.manifest["destination"]["url"]).path.rsplit("/", 1)[-1]
-    runtime(
-        "POST",
-        f"/{identifier}/start",
-        {
-            "vacancy": vacancy,
-            "idle_timeout_seconds": configuration(db, row.candidate_id, "adaptive-browser").get(
-                "idle_timeout_seconds", 600
-            ),
-        },
-    )
+    selected = row.profile_id if row.profile_id != row.id else None
+    options = review_options(db, row.candidate_id, vacancy, selected)
+    runtime("POST", f"/{identifier}/start", options)
     db.execute(
         browser_sessions.update()
         .where(browser_sessions.c.id == identifier)
         .values(
             state="observing",
-            expires_at=now_at + LEASE,
+            expires_at=now_at + timedelta(seconds=options["max_session_seconds"]),
+            profile_id=row.profile_id or row.id,
         )
     )
     audit(db, request.state.correlation, "browser.restarted", "browser_session", actor, identifier)
@@ -393,7 +469,18 @@ def delete_profile(identifier: UUID, request: Request, actor: Actor, db: DB):
     row = lookup(db, actor, identifier, lock=True)
     if row.state in LIVE and row.expires_at > now():
         raise HTTPException(409, "Stop the browser before clearing its profile")
-    runtime("DELETE", f"/{identifier}/profile")
+    if row.profile_id in {None, row.id}:
+        runtime("DELETE", f"/{identifier}/profile")
+        policy = AdaptiveBrowser.model_validate(
+            configuration(db, row.candidate_id, "adaptive-browser")
+        )
+        if policy.default_profile_id == row.id:
+            version(
+                db,
+                row.candidate_id,
+                "adaptive-browser",
+                policy.model_copy(update={"default_profile_id": None}).model_dump(mode="json"),
+            )
     db.execute(
         browser_sessions.update().where(browser_sessions.c.id == row.id).values(state="deleted")
     )

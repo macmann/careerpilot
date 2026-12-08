@@ -354,7 +354,7 @@ test("persists agent mode and scheduling controls in the workspace", async ({ pa
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password", { exact: true }).fill(testPassword!);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("heading", { name: "CareerPilot agent", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "JobRovo agent", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Agent settings", exact: true }).click();
   }
   const agent = page.locator("#agent");

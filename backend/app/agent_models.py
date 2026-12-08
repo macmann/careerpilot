@@ -10,6 +10,7 @@ agents = candidate_table(
     text("state", 20),
     sa.Column("policy", JSONB, nullable=False),
     timestamp("next_discovery_at", False),
+    timestamp("next_feed_at", False),
     timestamp("next_tick_at", False),
 )
 sa.Index("ix_candidate_agents_owner", agents.c.candidate_id, unique=True)

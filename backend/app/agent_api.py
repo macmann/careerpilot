@@ -73,6 +73,7 @@ def dashboard(db: DB, actor: Actor):
         "policy": policy.model_dump(mode="json"),
         "issues": issues,
         "next_discovery_at": row.next_discovery_at if row else None,
+        "next_feed_at": row.next_feed_at if row else None,
         "counts": counts,
         "activity": [dict(item) for item in activity],
     }
@@ -140,13 +141,19 @@ def control(
         issues = readiness(db, actor, owner, policy)
         if any(item["severity"] == "blocking" for item in issues):
             raise HTTPException(409, "Resolve the blocking setup items before activating")
-        values = {"state": "active", "next_tick_at": now(), "next_discovery_at": now()}
+        values = {
+            "state": "active",
+            "next_tick_at": now(),
+            "next_discovery_at": now(),
+            "next_feed_at": now(),
+        }
     elif action in {"discover", "gmail", "process"}:
         if not row or row.state != "active":
-            raise HTTPException(409, "Activate CareerPilot before requesting work")
+            raise HTTPException(409, "Activate JobRovo before requesting work")
         values = {"next_tick_at": now()}
         if action == "discover":
             values["next_discovery_at"] = now()
+            values["next_feed_at"] = now()
         if action == "gmail":
             from app.integration_models import mailboxes
 
@@ -263,7 +270,7 @@ def interventions(db: DB, actor: Actor):
                 "id": pending_fact,
                 "state": "fact_review",
                 "title": "Candidate profile",
-                "reason": "Verify suggested facts before CareerPilot uses them",
+                "reason": "Verify suggested facts before JobRovo uses them",
                 "href": "/profile",
             }
         )
@@ -326,18 +333,22 @@ def interventions(db: DB, actor: Actor):
 
 
 @router.get("/browser-capacity")
-def browser_capacity(actor: Actor):
-    from app.browser_api import runtime
-    from app.db import config
+def browser_capacity(actor: Actor, db: DB):
+    from app.browser_api import live_capacity
 
-    # Only the private runtime can see all browser consumers, including final submission.
-    if not config.application_fixture_enabled:
-        return {"limit": 0, "available": 0, "status": "disabled"}
-    try:
-        value = runtime("GET", "/capacity").json()
-    except HTTPException:
-        return {"limit": 1, "available": 0, "status": "unavailable"}
-    return {**value, "status": "available" if value["available"] else "busy"}
+    owner = candidate(db, actor)
+    queued = db.scalar(
+        sa.select(sa.func.count())
+        .select_from(applications)
+        .where(
+            scope(applications, owner),
+            applications.c.state == "queued",
+            applications.c.manifest["method"]
+            .as_string()
+            .in_(("fixture_playwright", "fixture_adaptive")),
+        )
+    )
+    return {**live_capacity(), "queued": queued}
 
 
 @router.get("/events")

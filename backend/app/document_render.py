@@ -78,7 +78,7 @@ def render_pdf(blocks, template, language):
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4 if language == "de" else LETTER,
-        title="CareerPilot document",
+        title="JobRovo document",
         leftMargin=template["margin"],
         rightMargin=template["margin"],
         topMargin=42,
@@ -93,6 +93,7 @@ def render_pdf(blocks, template, language):
 
 def render_docx(blocks, template, language):
     output = Document()
+    output.core_properties.title = "JobRovo document"
     section = output.sections[0]
     if language == "de":
         section.page_width = Inches(8.27)

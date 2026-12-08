@@ -81,11 +81,13 @@ def model_access(actor, application_id):
 
 def enforce_browser_budget(db, owner, run_id, settings, messages):
     policy = configuration(db, owner, "adaptive-browser")
+    day = now().replace(hour=0, minute=0, second=0, microsecond=0)
     limits = [
+        (policy.get("max_monthly_usd"), ai_usage.c.created_at >= day.replace(day=1)),
         (policy["max_workflow_usd"], ai_usage.c.execution_id == run_id),
         (
             policy["max_daily_usd"],
-            ai_usage.c.created_at >= now().replace(hour=0, minute=0, second=0, microsecond=0),
+            ai_usage.c.created_at >= day,
         ),
     ]
     limits = [(limit, predicate) for limit, predicate in limits if limit is not None]

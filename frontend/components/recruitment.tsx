@@ -111,11 +111,15 @@ export function RecruitmentPage({ interviews = false }: { interviews?: boolean }
 }
 
 type Metrics = Record<string, number | null>;
+type Attribution = {
+  sources: { source: string; fixture: boolean; confirmed: number }[];
+  costs: { domain: string; operation: string; requests: number; unknown: number; estimate: string | null }[];
+};
 export function RecruitmentAnalytics() {
   const [days, setDays] = useState(30);
   const data = useQuery({
     queryKey: ["recruitment", "analytics", days],
-    queryFn: () => api<{ real: Metrics; fixture: Metrics }>(`/recruitment/analytics?days=${days}`),
+    queryFn: () => api<{ real: Metrics; fixture: Metrics; attribution: Attribution }>(`/recruitment/analytics?days=${days}`),
   });
   return <section className="phase-content">
     <h1>Application analytics</h1>
@@ -128,6 +132,20 @@ export function RecruitmentAnalytics() {
       <section className="panel" key={String(heading)}><h2>{String(heading)}</h2>
         <dl>{Object.entries(metrics).map(([key, value]) => <div key={key}><dt>{label(key)}</dt>
           <dd>{value === null ? "Insufficient data" : key.endsWith("_rate") ? `${Math.round(value * 100)}%` : value}</dd></div>)}</dl></section>)}
+    {data.data?.attribution && <>
+      <section className="panel"><h2>First observed source</h2>
+        {data.data.attribution.sources.length === 0 && <p>No confirmed applications in this cohort.</p>}
+        <ul className="record-list">{data.data.attribution.sources.map(item =>
+          <li key={`${item.source}-${item.fixture}`}>{label(item.source)} · {item.fixture ? "Fixture" : "Real"} · {item.confirmed} confirmed</li>)}</ul>
+      </section>
+      <section className="panel"><h2>Observed usage costs</h2>
+        <p>These are estimates for the selected period across all activity. Match costs to a provider invoice for actual billing.</p>
+        <ul className="record-list">{data.data.attribution.costs.map(item =>
+          <li key={`${item.domain}-${item.operation}`}>{item.domain} · {label(item.operation)} · {item.requests} requests
+            {item.estimate !== null && ` · Estimated USD ${item.estimate}`}
+            {item.unknown !== 0 && ` · ${item.unknown} unknown costs`}</li>)}</ul>
+      </section>
+    </>}
   </section>;
 }
 

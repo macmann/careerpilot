@@ -13,7 +13,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response, WebSocket, WebSocketDisconnect
-from fixture import Private, origin, parallel, secret
+from fixture import Private, chromium_environment, origin, parallel, secret
 from playwright.async_api import Page, async_playwright
 from pydantic import BaseModel, Field
 
@@ -23,6 +23,8 @@ mutex = asyncio.Lock()
 
 
 class Destination(BaseModel):
+    profile_id: UUID | None = None
+    max_session_seconds: int = Field(600, ge=60, le=600)
     idle_timeout_seconds: int = Field(600, ge=30, le=600)
     vacancy: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,60}$")
 
@@ -95,7 +97,18 @@ def current(identifier):
 
 @router.get("/capacity")
 async def capacity(_: Private):
-    return {"limit": 1, "available": int(not parallel.locked())}
+    state = active.state if active else None
+    return {
+        "limit": 1,
+        "available": int(not parallel.locked()),
+        "active": int(parallel.locked()),
+        "reservations": int(state in {"paused", "takeover"}),
+        "controller": "candidate"
+        if state == "takeover"
+        else "automation"
+        if parallel.locked() and state not in {"paused", "observing"}
+        else None,
+    }
 
 
 @router.post("/{identifier}/start")
@@ -110,18 +123,16 @@ async def start(identifier: UUID, data: Destination, _: Private):
         try:
             async with asyncio.timeout(9):
                 playwright = await async_playwright().start()
-                directory = profiles / str(identifier)
+                directory = profiles / str(data.profile_id or identifier)
+                if data.profile_id and not directory.is_dir():
+                    raise HTTPException(404, "Saved browser profile is unavailable")
                 directory.mkdir(mode=0o700, parents=True, exist_ok=True)
                 context = await playwright.chromium.launch_persistent_context(
                     str(directory),
                     executable_path="/usr/bin/chromium",
                     headless=False,
                     args=["--kiosk", "--window-size=1280,800"],
-                    env={
-                        key: os.environ[key]
-                        for key in ("HOME", "PATH", "DISPLAY", "XAUTHORITY", "LANG")
-                        if key in os.environ
-                    },
+                    env=chromium_environment(),
                     viewport={"width": 1280, "height": 800},
                     accept_downloads=False,
                     service_workers="block",
@@ -175,7 +186,7 @@ async def start(identifier: UUID, data: Destination, _: Private):
             data.vacancy,
             idle_timeout_seconds=data.idle_timeout_seconds,
         )
-        active.expiry = asyncio.create_task(expire(active))
+        active.expiry = asyncio.create_task(expire(active, data.max_session_seconds))
     return {"state": "observing"}
 
 
@@ -192,9 +203,11 @@ async def automation(
     headed,
     intervention_timeout_seconds,
     idle_timeout_seconds=600,
+    max_session_seconds=600,
 ):
     """Own the display through preparation, then release or acknowledge intervention."""
     global active
+    started = monotonic()
     async with mutex:
         if active or parallel.locked():
             raise HTTPException(503, "The fixture browser is busy")
@@ -223,7 +236,13 @@ async def automation(
                 await stop_stream(item)
                 item.state = item.requested
                 item.expiry = asyncio.create_task(
-                    expire(item, intervention_timeout_seconds)
+                    expire(
+                        item,
+                        min(
+                            intervention_timeout_seconds,
+                            max(1, max_session_seconds - int(monotonic() - started)),
+                        ),
+                    )
                 )
             else:
                 item.requested = None

@@ -391,7 +391,7 @@ def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor
         if managed_application(db, row.id):
             if not permits(db, row.candidate_id, "submission"):
                 raise HTTPException(
-                    409, "Resume CareerPilot during operating hours before submitting"
+                    409, "Resume JobRovo during operating hours before submitting"
                 )
             policy = AgentPolicy.model_validate(get_agent(db, row.candidate_id).policy)
             if not remaining(db, row.candidate_id, policy, "submission"):

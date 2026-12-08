@@ -8,6 +8,7 @@ RUN --mount=type=secret,id=dependency_ca \
     && useradd --create-home --uid 10002 portal \
     && install -d -o portal -g portal /data
 COPY --chmod=0644 browser/managed-chromium.json /etc/chromium/policies/managed/careerpilot.json
+COPY --chmod=0755 browser/chromium-clean-env /app/chromium-clean-env
 COPY --chmod=0644 browser/fixture.py browser/review.py browser/adaptive.py ./
 USER portal
 CMD ["xvfb-run", "-a", "-s", "-screen 0 1280x800x24 -nolisten tcp", "uvicorn", "fixture:app", "--host", "0.0.0.0", "--port", "8090", "--no-access-log", "--limit-concurrency", "8"]

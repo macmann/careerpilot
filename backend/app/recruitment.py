@@ -237,7 +237,7 @@ def record_event(
 
 
 def mail_notice(category):
-    return f"CareerPilot recruitment update: {category.replace('_', ' ')}. Sign in to view the details."
+    return f"JobRovo recruitment update: {category.replace('_', ' ')}. Sign in to view the details."
 
 
 def suggest(db, owner, run, subject):

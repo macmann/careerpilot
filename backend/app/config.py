@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Config(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", env_ignore_empty=True)
-    app_name: str = "CareerPilot AI"
+    app_name: str = "JobRovo"
     app_env: str = "production"
     app_base_url: str
     app_secret_key: SecretStr
