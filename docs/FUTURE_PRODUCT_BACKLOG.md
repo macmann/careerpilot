@@ -11,3 +11,5 @@ Phase 07 follow-up includes candidate-owned browser profile selection across app
 Phase 08 follow-up includes live OAuth and notification validation, richer interview extraction, cross-domain event cursoring, external receipt verification, broader analytics attribution, and interactive Telegram and calendar workflows. Earlier Phase 07 capacity and browser-profile gaps remain open.
 
 Open Phase 09 items are tracked in [remaining MVP gaps](REMAINING_MVP_GAPS.md). Authorization and operational release gates are in [Phase 10 handoff](PHASE_10_HANDOFF.md).
+
+Keep deployment blockers and known current limitations in the [production acceptance report](PRODUCTION_ACCEPTANCE_REPORT.md) and [known limitations](KNOWN_LIMITATIONS.md).

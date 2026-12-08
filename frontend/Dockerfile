@@ -1,12 +1,14 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
-COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/ ./
 RUN --mount=type=secret,id=dependency_ca \
+    set -eu; \
     if [ -f /run/secrets/dependency_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/dependency_ca; fi; \
-    npm ci
-COPY frontend/ .
-RUN npm run build
+    npm ci --no-audit --no-fund --cache /tmp/npm-cache \
+    && rm -rf /tmp/npm-cache \
+    && npm run build \
+    && rm -rf node_modules .next/cache
 
 FROM node:22-bookworm-slim
 WORKDIR /app

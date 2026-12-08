@@ -69,3 +69,7 @@ Phase 07 adds the candidate agent dashboard and durable workflow progression. Se
 Phase 08 adds the recruitment inbox, interview history, Telegram notifications and distinct real and fixture analytics. See [Recruitment monitoring](docs/RECRUITMENT_EMAIL_MONITORING.md) and [Telegram setup](docs/TELEGRAM_SETUP.md).
 
 Phase 09 adopts the JobRovo name and prepares the configurable production origin for `jobrovo.online`. See [MVP acceptance](docs/MVP_ACCEPTANCE_REPORT.md) and [Phase 10 handoff](docs/PHASE_10_HANDOFF.md).
+
+## Production release candidate
+
+Use the [Coolify runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md) for deployment and the [production acceptance report](docs/PRODUCTION_ACCEPTANCE_REPORT.md) for verification status. Inspect the release topology before deployment with `python3 scripts/check-production-compose.py` using the intended production environment.

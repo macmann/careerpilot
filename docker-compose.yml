@@ -4,6 +4,7 @@ x-backend: &backend
     dockerfile: backend/Dockerfile
   image: careerpilot-backend:local
   init: true
+  security_opt: ["no-new-privileges:true"]
   environment: &backend-env
     APP_NAME: ${APP_NAME:-JobRovo}
     APPLICATION_FIXTURE_ENABLED: ${APPLICATION_FIXTURE_ENABLED:-false}
@@ -33,6 +34,8 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     init: true
+    mem_limit: 768m
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8000
@@ -40,7 +43,7 @@ services:
       - "3000"
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 20s
@@ -50,11 +53,13 @@ services:
 
   migrate:
     <<: *backend
+    mem_limit: 512m
     command: ["alembic", "upgrade", "head"]
     restart: "no"
 
   backend:
     <<: *backend
+    mem_limit: 1g
     restart: unless-stopped
     depends_on:
       migrate:
@@ -70,6 +75,7 @@ services:
 
   worker:
     <<: *backend
+    mem_limit: 2g
     restart: unless-stopped
     command: ["celery", "-A", "app.operations", "worker", "--queues=celery,application_execution", "--concurrency=${WORKER_CONCURRENCY:-1}", "--loglevel=${LOG_LEVEL:-INFO}"]
     depends_on:
@@ -86,6 +92,7 @@ services:
 
   scheduler:
     <<: *backend
+    mem_limit: 512m
     restart: on-failure
     command: ["python", "-m", "app.beat"]
     depends_on:

@@ -143,3 +143,7 @@ Independent, read-only Gmail recruitment sync feeds the inbox and interview hist
 ## Phase 09 JobRovo readiness
 
 JobRovo branding, owned reusable browser profiles, independent discovery scheduling, shared AI cost controls and period attribution are implemented. The [MVP acceptance report](MVP_ACCEPTANCE_REPORT.md) separates controlled implementation, live provider validation and production operations.
+
+## Phase 10 production release candidate
+
+The production Compose definition uses external PostgreSQL and Redis, bounded application containers and one scheduler. Release checks cover the Compose topology and packaged application. See [production acceptance](PRODUCTION_ACCEPTANCE_REPORT.md) for verified evidence and pending target-host work.
