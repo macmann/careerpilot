@@ -243,7 +243,13 @@ def connect_callback(state, code):
             )
         put_secret(db, actor, identifier, tokens, "oauth")
         mailbox = mailbox_row(db, owner, identifier, lock=True)
-        fields = {"email": email, "checkpoint": {}, "next_sync_at": now()}
+        fields = {
+            "email": email,
+            "checkpoint": {},
+            "next_sync_at": now(),
+            "recruitment_checkpoint": {},
+            "next_recruitment_at": now(),
+        }
         if mailbox:
             db.execute(mailboxes.update().where(mailboxes.c.id == mailbox.id).values(**fields))
         else:
@@ -314,7 +320,12 @@ def disconnect(identifier: UUID, request_info: Request, actor: Actor):
                 scope(mailboxes, owner),
                 mailboxes.c.integration_id == identifier,
             )
-            .values(next_sync_at=None, checkpoint={})
+            .values(
+                next_sync_at=None,
+                checkpoint={},
+                next_recruitment_at=None,
+                recruitment_checkpoint={},
+            )
         )
         audit(
             db,
@@ -509,6 +520,11 @@ def sync_mailbox(run, owner, row, meter, metrics, report, max_new):
     from app.discovery import eligible_owner, is_running, report_update
 
     config_value = IntegrationSettings.model_validate(row.settings)
+    if run.trigger_type == "recruitment":
+        from app.recruitment_mail import sync_recruitment
+
+        sync_recruitment(run, owner, row, meter, metrics, config_value)
+        return
     if not (config_value.included_labels or config_value.senders):
         raise IntegrationError(
             "configuration_error", "Configure Gmail labels or sender filters before syncing"
@@ -664,8 +680,19 @@ def dispatch_mail():
                 .where(
                     integrations.c.enabled,
                     integrations.c.deleted_at.is_(None),
-                    integrations.c.settings["monitor"].as_boolean(),
-                    mailboxes.c.next_sync_at <= now(),
+                    sa.or_(
+                        sa.and_(
+                            integrations.c.settings["monitor"].as_boolean(),
+                            mailboxes.c.next_sync_at <= now(),
+                        ),
+                        sa.and_(
+                            integrations.c.settings["recruitment_monitor"].as_boolean(),
+                            sa.or_(
+                                mailboxes.c.next_recruitment_at.is_(None),
+                                mailboxes.c.next_recruitment_at <= now(),
+                            ),
+                        ),
+                    ),
                     sa.func.coalesce(
                         integrations.c.health["status"].as_string(), "configured"
                     ).not_in(
@@ -684,7 +711,14 @@ def dispatch_mail():
             .all()
         )
         for row in rows:
-            if get_agent(db, row.candidate_id) and not permits(db, row.candidate_id, "gmail"):
+            settings = IntegrationSettings.model_validate(row.settings)
+            instant = now()
+            recruitment = settings.recruitment_monitor and (
+                row.next_recruitment_at is None or row.next_recruitment_at <= instant
+            )
+            if not recruitment and (
+                get_agent(db, row.candidate_id) and not permits(db, row.candidate_id, "gmail")
+            ):
                 continue
             try:
                 enqueue(
@@ -692,16 +726,17 @@ def dispatch_mail():
                     row,
                     row.candidate_id,
                     uuid4(),
-                    trigger="scheduled",
+                    trigger="recruitment" if recruitment else "scheduled",
                     external_id=row.integration_id,
                 )
             except HTTPException:
                 continue
-            interval = IntegrationSettings.model_validate(row.settings).interval_minutes
-            db.execute(
-                mailboxes.update()
-                .where(mailboxes.c.id == row.id)
-                .values(
-                    next_sync_at=now() + timedelta(minutes=interval),
-                )
+            values = (
+                {
+                    "next_recruitment_at": instant
+                    + timedelta(minutes=settings.recruitment_interval_minutes)
+                }
+                if recruitment
+                else {"next_sync_at": instant + timedelta(minutes=settings.interval_minutes)}
             )
+            db.execute(mailboxes.update().where(mailboxes.c.id == row.id).values(**values))

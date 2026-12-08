@@ -38,3 +38,7 @@ Application execution consumes the existing Phase 05 handoff. It persists candid
 ## Phase 07 candidate coordination
 
 The existing Beat dispatcher admits candidate work on a bounded cadence. Per-candidate locking serializes stage reservations, decisions and lifecycle changes. Commit each reservation with its existing domain queue record. Existing domain workers own work claims, budget checks and submission attempts.
+
+## Phase 08 recruitment and notifications
+
+The existing Gmail worker runs recruitment with a separate cursor. Bounded message evidence commits before cursor advancement. Recruitment events and notification reservations share the candidate ownership root. A separate Celery task delivers the notification and persists ambiguity independently of application state.

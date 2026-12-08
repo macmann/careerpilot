@@ -94,7 +94,7 @@ def enqueue(
     db, actor, owner, correlation, trigger="manual", query_id=None, target=None, external_id=None
 ):
     limits = settings_for(db, owner, "discovery-limits")
-    if trigger != "manual":
+    if trigger not in {"manual", "recruitment"}:
         from app.agent_policy import AgentPolicy, get_agent
         from app.agent_service import first_instant
 
@@ -361,7 +361,7 @@ def eligible_owner(db, run):
         .with_for_update(of=profiles)
     )
 
-    if owner and run.trigger_type != "manual":
+    if owner and run.trigger_type not in {"manual", "recruitment"}:
         from app.agent_policy import get_agent, permits
 
         if get_agent(db, owner) and not permits(db, owner, "discovery"):
@@ -587,7 +587,7 @@ def process(execution):
         managed = get_agent(db, job.candidate_id)
         permitted = (
             not managed
-            or run.trigger_type == "manual"
+            or run.trigger_type in {"manual", "recruitment"}
             or permits(db, job.candidate_id, "discovery")
         )
     if not permitted:
@@ -612,7 +612,10 @@ def process(execution):
     with engine.begin() as db:
         finish(db, run, report, started)
 
-    if report["status"] in {"completed", "partially_completed"}:
+    if run.trigger_type != "recruitment" and report["status"] in {
+        "completed",
+        "partially_completed",
+    }:
         from app.assessment_worker import auto_handoff
 
         auto_handoff(execution, run, job.candidate_id)

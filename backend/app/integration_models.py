@@ -38,6 +38,10 @@ mailboxes = candidate_table(
     ),
     text("email", 254),
     sa.Column("checkpoint", JSONB, nullable=False),
+    sa.Column(
+        "recruitment_checkpoint", JSONB, nullable=False, server_default=sa.text("'{}'::jsonb")
+    ),
+    timestamp("next_recruitment_at", False),
     timestamp("next_sync_at", False),
     timestamp("last_sync_at", False),
 )

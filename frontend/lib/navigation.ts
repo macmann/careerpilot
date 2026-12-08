@@ -14,7 +14,8 @@ export const navigation = [
   { path: "/applications", label: "Applications", icon: BriefcaseBusiness, group: "Workspace" },
   { path: "/approvals", label: "Approval Queue", icon: ListChecks, group: "Planned", planned: true },
   { path: "/browser", label: "Live Browser", icon: SquareTerminal, group: "Workspace" },
-  { path: "/mailbox", label: "Mailbox", icon: Inbox, group: "Planned", planned: true },
-  { path: "/analytics", label: "Analytics", icon: ChartNoAxesCombined, group: "Planned", planned: true },
+  { path: "/mailbox", label: "Recruitment Inbox", icon: Inbox, group: "Workspace" },
+  { path: "/interviews", label: "Interviews", icon: ListChecks, group: "Workspace" },
+  { path: "/analytics", label: "Analytics", icon: ChartNoAxesCombined, group: "Workspace" },
   { path: "/account", label: "Account Security", icon: BadgeCheck, group: "Account" },
 ];

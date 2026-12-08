@@ -85,3 +85,5 @@ When deploying the controlled graphical browser service, expose only the fronten
 Phase 06.4 requires applying migration `0011_browser_preparation` before restarting the updated services. Keep the existing private fixture network and single browser worker slot. The production Coolify deployment and target-host WebSocket behavior still require validation.
 
 Phase 07 requires migration `0012_candidate_agent` before restarting backend, worker and scheduler. Keep a single scheduler and the existing private browser network. No production deployment was performed during Phase 07 validation.
+
+Phase 08 requires migration `0013_recruitment_lifecycle` before restarting the backend, worker and scheduler. Telegram is optional and uses the existing runtime's outbound HTTPS and the application-managed token.

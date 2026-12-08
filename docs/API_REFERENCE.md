@@ -116,3 +116,5 @@ Authenticated endpoints include provider capabilities, package destinations, and
 `POST /application-executions/{id}/submit` returns HTTP 202 and the execution ID for controlled submissions. Poll the existing execution endpoint for progress. The cancel endpoint can cancel queued work before an attempt. `POST /browser/sessions/{id}/restart` reopens a stopped or expired fixture profile for its owner. Clients must request a new access ticket.
 
 Phase 07 adds `GET /api/v1/agent`, `PUT /api/v1/agent/settings` and `POST /api/v1/agent/control/{action}`. Controls include `activate`, `pause`, `resume`, `stop`, `emergency-stop`, `discover`, `gmail` and `process`. Read `/api/v1/agent/action-required`, `/api/v1/agent/events` and `/api/v1/agent/browser-capacity` for current interventions, recent application events and aggregate browser availability.
+
+Phase 08 adds `/api/v1/recruitment/events`, event association and provider reconciliation routes, per-application timelines and outcomes, `/sync/{integration_id}`, and `/analytics` under the recruitment prefix. The same prefix exposes Telegram settings, pairing, test notification and notification history.

@@ -31,6 +31,7 @@ app.conf.update(
         "app.assessment_worker",
         "app.document_worker",
         "app.application_worker",
+        "app.telegram_delivery",
     ),
     timezone="UTC",
     task_serializer="json",
@@ -287,3 +288,7 @@ def dispatch():
     from app.application_worker import outbox as application_outbox
 
     application_outbox()
+
+    from app.telegram_delivery import dispatch as dispatch_notifications
+
+    dispatch_notifications()

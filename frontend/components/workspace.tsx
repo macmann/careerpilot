@@ -14,6 +14,7 @@ import { useIdentity } from "./shell";
 import { PreparedDocuments } from "./documents";
 import { ApplicationsPage } from "./applications";
 import { AgentPanel } from "./agent";
+import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
 import { LiveBrowserPage } from "./browser";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
@@ -436,7 +437,10 @@ export function Section({ section }: { section: string }) {
     case "documents": return <DocumentsPage />;
     case "applications": return <ApplicationsPage />;
     case "browser": return <LiveBrowserPage />;
-    case "integrations": return <IntegrationsPage />;
+    case "integrations": return <><IntegrationsPage /><TelegramSettings /></>;
+    case "mailbox": return <RecruitmentPage />;
+    case "interviews": return <RecruitmentPage interviews />;
+    case "analytics": return <RecruitmentAnalytics />;
     case "executions": return <ExecutionsPage />;
     case "administration": return <Administration />;
     case "account": return <><Heading title="Account Security" description="Manage your workspace password." />

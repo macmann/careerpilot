@@ -102,6 +102,11 @@ function ApplicationCard({ item }: { item: Application }) {
     queryFn: () => api<{ id: string; event: string; created_at: string; details?: { reason?: string } }[]>(`/application-executions/${item.id}/events`),
     enabled: historyOpen,
   });
+  const recruitment = useQuery({
+    queryKey: ["recruitment", "timeline", item.id],
+    queryFn: () => api<{ id: string; category: string; occurred_at?: string }[]>(`/recruitment/applications/${item.id}/timeline`),
+    enabled: historyOpen,
+  });
   const path = `/application-executions/${item.id}`;
   const authorize = (command: string) => {
     action.mutate({ path: `${path}/${command}`, data: { manifest_key: item.manifest_key, authorize: true } });
@@ -177,6 +182,10 @@ function ApplicationCard({ item }: { item: Application }) {
         onClick={() => action.mutate({ path: `${path}/reconcile` })}>Check portal confirmation</button>}
     <details onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
       <summary>Application history</summary>
+      {recruitment.data?.length ? <><h4>Recruitment outcomes</h4>
+        <ul>{recruitment.data.map(event => <li key={event.id}>
+          {event.category.replaceAll("_", " ")}{event.occurred_at && ` · ${new Date(event.occurred_at).toLocaleString()}`}
+        </li>)}</ul></> : null}
       {history.error && <p role="alert">{errorText(history.error)}</p>}
       <ul>{history.data?.map(entry => <li key={entry.id}>
         {displayState(entry.event)} · {new Date(entry.created_at).toLocaleString()}

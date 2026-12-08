@@ -71,6 +71,9 @@ const fields: Record<Provider, string[]> = {
   rest: [...common, ...rest, "country"], mcp: [...common, ...rest, "search_tool", "detail_tool", "detail_id_parameter", "max_detail_requests"],
   gmail: ["client_id", "mailbox_email", "monitor", "interval_minutes", "lookback_days", "included_labels",
     "excluded_labels", "senders", "subject_keywords", "max_messages", "max_message_kb",
+    "recruitment_monitor", "recruitment_interval_minutes", "recruitment_lookback_days",
+    "recruitment_max_messages", "recruitment_labels", "recruitment_excluded_labels",
+    "recruitment_senders", "recruitment_subjects", "recruitment_automatic_matching", "recruitment_ai", "recruitment_subject_retention_days",
     "timeout_seconds", "daily_limit", "monthly_limit"],
 };
 
@@ -151,7 +154,11 @@ function IntegrationActions({ record, mailbox }: { record: Integration; mailbox?
       </>}
       <button className="button" disabled={action.isPending || !record.enabled} onClick={() => action.mutate({
         path: gmail ? `/integrations/gmail/${record.id}/sync` : `/discovery/providers/${record.id}/run`,
-      })}>{gmail ? "Sync now" : "Run discovery"}</button>
+      })}>{gmail ? "Sync job alerts" : "Run discovery"}</button>
+      {gmail && mailbox && record.settings.recruitment_monitor === true && <button className="button"
+        disabled={action.isPending || !record.enabled} onClick={() => action.mutate({
+          path: `/recruitment/sync/${record.id}`,
+        })}>Sync recruitment mail</button>}
       <button className="button" disabled={action.isPending} onClick={() => action.mutate({
         path: `${path}/${record.enabled ? "disable" : "enable"}`,
       })}>{record.enabled ? "Disable" : "Enable"}</button>
@@ -230,7 +237,7 @@ export function IntegrationHub() {
     <Panel heading="Google OAuth setup">
       <p>Enable the Gmail API in your Google Cloud project, configure the OAuth consent screen and add your account as a test user where required. Create a Web application OAuth client and register this exact redirect URI.</p>
       <code className="job-description">{mail.data?.callback_url ?? "Loading callback URL…"}</code>
-      <p>CareerPilot asks for {mail.data?.scope ?? "Gmail read-only access"}. Use sender or label filters for native job alerts. Google testing-mode refresh tokens can expire and require reconnection.</p>
+      <p>CareerPilot asks for {mail.data?.scope ?? "Gmail read-only access"}. Use sender or label filters for native job alerts. Recruitment monitoring uses its own filters and saves event evidence without keeping email bodies or attachments. Google testing-mode refresh tokens can expire and require reconnection.</p>
       <a className="text-link" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Google Cloud credentials</a>
     </Panel>
     {registry.data?.items.map(record => {

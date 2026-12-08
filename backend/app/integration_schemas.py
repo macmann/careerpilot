@@ -93,6 +93,18 @@ class IntegrationSettings(Strict):
     senders: list[Short] = Field(default_factory=list, max_length=10)
     subject_keywords: list[Short] = Field(default_factory=list, max_length=10)
 
+    recruitment_monitor: bool = False
+    recruitment_interval_minutes: int = Field(15, ge=5, le=1440)
+    recruitment_lookback_days: int = Field(14, ge=1, le=30)
+    recruitment_max_messages: int = Field(20, ge=1, le=50)
+    recruitment_labels: list[Short] = Field(default_factory=list, max_length=10)
+    recruitment_excluded_labels: list[Short] = Field(default_factory=list, max_length=10)
+    recruitment_senders: list[Short] = Field(default_factory=list, max_length=10)
+    recruitment_subjects: list[Short] = Field(default_factory=list, max_length=10)
+    recruitment_automatic_matching: bool = True
+    recruitment_ai: bool = False
+    recruitment_subject_retention_days: int = Field(30, ge=1, le=365)
+
 
 class IntegrationInput(Strict):
     provider: Provider
