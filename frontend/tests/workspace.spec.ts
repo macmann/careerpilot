@@ -47,12 +47,37 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
 
   await page.getByRole("link", { name: "Candidate Profile", exact: true }).click();
   await page.getByLabel("Display name").fill("Integration candidate");
-  await page.getByLabel("Application locale").fill("de-DE");
+  const locale = page.getByRole("combobox", { name: "Application locale" });
+  await locale.fill("de-DE");
+  await page.getByRole("option", { name: /German.*Germany/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const zone = page.getByRole("combobox", { name: "Timezone", exact: true });
+  await zone.fill("Myanmar");
+  await expect(page.getByRole("option", { name: /Yangon/ })).toBeVisible();
+  await zone.press("Enter");
+  await zone.click();
+  await zone.fill("no-result-city");
+  await expect(page.getByText("No matching options.")).toBeVisible();
+  await zone.press("Escape");
+  await expect(zone).toHaveValue(/Yangon/);
   await page.getByLabel("City").fill("Berlin");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("City")).toHaveValue("Berlin");
+  await expect(locale).toHaveValue(/German/);
+  await expect(zone).toHaveValue(/Yangon/);
+  const savedProfile = await (await page.request.get("/api/v1/profile")).json();
+  expect(savedProfile).toMatchObject({ locale: "de-DE", timezone: "Asia/Yangon" });
+  const identity = await (await page.request.get("/api/v1/auth/me")).json();
+  const origin = new URL(page.url()).origin;
+  for (const invalid of [{ timezone: "Invalid/Zone" }, { locale: "!invalid" }]) {
+    const response = await page.request.put("/api/v1/profile", {
+      headers: { origin, "x-csrf-token": identity.csrf }, data: { ...savedProfile, ...invalid },
+    });
+    expect(response.status()).toBe(422);
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
 
   await page.getByRole("link", { name: "Agent Settings", exact: true }).click();
   await page.getByLabel("Interface locale").fill("de-DE");
@@ -194,6 +219,26 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
   await page.getByLabel("Search vacancies").fill("Finance Analyst");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page.getByText("1 matching vacancies")).toBeVisible();
+  await page.getByRole("button", { name: "Advanced filters" }).click();
+  await page.getByLabel("Employer", { exact: true }).fill("No matching employer");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByText("No vacancies match these filters")).toBeVisible();
+  await page.getByRole("button", { name: "Reset filters" }).click();
+  await expect(page.getByLabel("Search vacancies")).toHaveValue("");
+  await expect(page.getByRole("link", { name: "Finance Analyst", exact: true })).toBeVisible();
+  const vacancyPage = await (await page.request.get("/api/v1/jobs?limit=1")).json();
+  await page.route(/\/api\/v1\/jobs\?/, async route => {
+    const offset = new URL(route.request().url()).searchParams.get("offset");
+    await route.fulfill({ json: { ...vacancyPage, total: 26, items: offset === "25" ? [] : vacancyPage.items } });
+  });
+  await page.reload();
+  const pagination = page.getByRole("navigation", { name: "Vacancy pagination" });
+  await expect(pagination.getByRole("button", { name: "Previous" })).toBeDisabled();
+  await pagination.getByRole("button", { name: "Next" }).click();
+  await expect(pagination.getByText("Page 2 of 2")).toBeVisible();
+  await expect(pagination.getByRole("button", { name: "Next" })).toBeDisabled();
+  await pagination.getByRole("button", { name: "Previous" }).click();
+  await expect(pagination.getByText("Page 1 of 2")).toBeVisible();
 });
 
 test("configures assessment permission and explains a blocked vacancy", async ({ page }) => {
@@ -377,7 +422,8 @@ test("persists agent mode and scheduling controls in the workspace", async ({ pa
   }
   const agent = page.locator("#agent");
   await agent.getByLabel("Operation mode").selectOption("discovery");
-  await agent.getByLabel("Scheduling time zone").fill("Europe/Berlin");
+  await agent.getByRole("combobox", { name: "Scheduling time zone" }).fill("Europe/Berlin");
+  await page.getByRole("option", { name: /Berlin/ }).click();
   await agent.getByLabel("Discovery interval (minutes)").fill("60");
   const saved = page.waitForResponse(response =>
     response.url().endsWith("/api/v1/agent/settings") && response.request().method() === "PUT");

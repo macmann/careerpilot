@@ -2,8 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { CheckCircle2, Clock3, Settings2, Workflow } from "lucide-react";
 import type { FormEvent } from "react";
 import { api } from "@/lib/api";
+import { EmptyState, MetricCard, StatusBadge } from "./ui";
+import { RegionalSelect } from "./regional-select";
 import { useIdentity } from "./shell";
 
 const modes = {
@@ -39,7 +42,7 @@ type Agent = {
   policy: Policy;
   issues: { severity: string; message: string }[];
   counts: Record<string, number>;
-  activity: { id: string; job_id: string; stage: string; title: string; run_status?: string; application_state?: string }[];
+  activity: { id: string; job_id: string; stage: string; title: string; created_at?: string; run_status?: string; application_state?: string }[];
 };
 type Intervention = { id: string; state: string; title?: string; employer?: string; reason: string; href: string };
 const text = (value: string) => value.replaceAll("_", " ");
@@ -57,8 +60,7 @@ export function useActionRequired(enabled = true) {
 function ActionItems({ inbox }: { inbox: ReturnType<typeof useActionRequired> }) {
   if (inbox.isPending) return <p className="loading" role="status">Checking for work that needs your attention…</p>;
   if (inbox.error) return <p className="notice error" role="alert">{inbox.error.message}</p>;
-  if (!inbox.data?.length) return <div className="empty"><strong>You’re all caught up</strong>
-    <p>Applications and documents that need a decision will appear here.</p></div>;
+  if (!inbox.data?.length) return <div className="compact-empty"><CheckCircle2 size={18} aria-hidden="true" /><p>You’re all caught up.</p></div>;
   return <ul className="record-list action-list">{inbox.data.map(item => <li key={item.id}>
     <Link className="text-link" href={item.href}>{item.title ?? "Application"}{item.employer && ` · ${item.employer}`}</Link>
     <p>{item.reason}</p>
@@ -118,7 +120,11 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
   }
 
   return <section className="panel">
-    <h2>{settings ? "Agent settings" : "JobRovo agent"}</h2>
+    <div className="panel-heading">
+      <div><h2>{settings ? "Agent settings" : "JobRovo agent"}</h2>
+      {!settings && value && <p role="status">{modes[value.policy.mode]} <StatusBadge tone={value.state === "active" ? "good" : "neutral"}>{text(value.state)}</StatusBadge></p>}</div>
+      {!settings && <Link className="button" href="/settings#agent"><Settings2 size={16} aria-hidden="true" />Agent settings</Link>}
+    </div>
     {error && <p role="alert" className="notice error">{error.message}</p>}
     {agent.isPending && <p role="status">Loading agent…</p>}
     {value && (settings ? <form key={JSON.stringify(value.policy)} className="form" onSubmit={save}>
@@ -126,7 +132,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
         {Object.entries(modes).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
       </select></label>
       <div className="field-grid">
-        <label>Scheduling time zone<input name="timezone" required defaultValue={value.policy.timezone} /></label>
+        <RegionalSelect name="timezone" label="Scheduling time zone" kind="timezone" initial={value.policy.timezone} />
         <label>Discovery interval (minutes)<input name="discovery_minutes" type="number" min={15} max={1440} required defaultValue={value.policy.discovery_minutes} /></label>
         <label>Employer feed interval (minutes)<input name="employer_feed_minutes" type="number" min={15} max={1440} required defaultValue={value.policy.employer_feed_minutes} /></label>
         <label>Operating hours start<input name="from_time" type="time" required defaultValue={value.policy.from_time.slice(0, 5)} /></label>
@@ -144,10 +150,14 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
       <label className="check"><input name="fixture_authorized" type="checkbox" defaultChecked={value.policy.fixture_authorized} />Allow automatic submissions to the isolated test portal</label>
       <button className="button primary" disabled={write.isPending}>Save agent settings</button>
     </form> : <>
-      <p role="status"><span className={`badge ${value.state === "active" ? "good" : "neutral"}`}><i />{text(value.state)}</span> · {modes[value.policy.mode]}</p>
-      {capacity.data && <p>Browser {capacity.data.status}</p>}
-      {value.next_discovery_at && value.state === "active" && <p>Next discovery API run {new Date(value.next_discovery_at).toLocaleString()}</p>}
-      {value.next_feed_at && value.state === "active" && <p>Next employer feed run {new Date(value.next_feed_at).toLocaleString()}</p>}
+      <section className="dashboard-section">
+      <div className="section-row"><h3>Agent readiness</h3><StatusBadge tone={value.issues.some(issue => issue.severity === "blocking") ? "warn" : "good"}>
+        {value.issues.some(issue => issue.severity === "blocking") ? "Setup required" : "Ready"}</StatusBadge></div>
+      {value.issues.length > 0 && <ul className="record-list readiness-list">{value.issues.map(issue =>
+        <li key={issue.message}><StatusBadge tone="warn">{issue.severity === "blocking" ? "Required" : "Review"}</StatusBadge><span>{issue.message}</span></li>)}</ul>}
+      {capacity.data && <p className="muted">{capacity.data.status === "disabled" ? "Browser automation is disabled in this environment." : `Browser capacity: ${text(capacity.data.status)}`}</p>}
+      {value.next_discovery_at && value.state === "active" && <p className="schedule-line"><Clock3 size={15} aria-hidden="true" />Next discovery API run <time dateTime={value.next_discovery_at}>{new Date(value.next_discovery_at).toLocaleString()}</time></p>}
+      {value.next_feed_at && value.state === "active" && <p className="schedule-line"><Clock3 size={15} aria-hidden="true" />Next employer feed run <time dateTime={value.next_feed_at}>{new Date(value.next_feed_at).toLocaleString()}</time></p>}
       <div className="phase-actions">
         {value.state !== "active" && <button className="button primary" disabled={write.isPending || value.issues.some(issue => issue.severity === "blocking")}
           onClick={() => write.mutate({ action: value.state === "paused" ? "resume" : "activate" })}>
@@ -160,18 +170,22 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
           <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "process" })}>Process eligible work</button>
         </>}
         {["active", "paused"].includes(value.state) && <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "emergency-stop" })}>Stop agent</button>}
-        <Link className="text-link" href="/settings#agent">Agent settings</Link>
       </div>
-      {value.issues.length > 0 && <ul className="record-list">{value.issues.map(issue =>
-        <li key={issue.message}><strong>{issue.severity === "blocking" ? "Required" : "Review"}</strong> · {issue.message}</li>)}</ul>}
-      <div className="section-row"><h3>Action required</h3><Link className="text-link" href="/actions">View queue</Link></div>
-      <ActionItems inbox={inbox} />
-      <h3>Pipeline activity</h3>
-      {Object.keys(value.counts).length > 0 && <p>{Object.entries(value.counts).map(([stage, count]) => `${stageName[stage] ?? stage} ${count}`).join(" · ")}</p>}
-      <ul className="record-list">{value.activity.map(item => <li key={item.id}>
-        <Link className="text-link" href={`/jobs/${item.job_id}`}>{item.title ?? "Vacancy"}</Link>
-        <p>{stageName[item.stage] ?? item.stage} · {text(item.application_state ?? item.run_status ?? "queued")}</p>
-      </li>)}</ul>
+      </section>
+      <section className="dashboard-section">
+        <div className="section-row"><h3>Action required</h3><Link className="text-link" href="/actions">View queue</Link></div>
+        <ActionItems inbox={inbox} />
+      </section>
+      <section className="dashboard-section">
+        <div className="section-row"><h3>Pipeline activity</h3></div>
+        <dl className="stat-grid">{Object.entries(stageName).map(([stage, label]) =>
+          <MetricCard key={stage} label={label} value={value.counts[stage] ?? 0} icon={<Workflow size={15} />} />)}</dl>
+        {value.activity.length ? <ul className="record-list">{value.activity.map(item => <li className="report-row" key={item.id}>
+          <div><Link className="text-link" href={`/jobs/${item.job_id}`}>{item.title ?? "Vacancy"}</Link>
+            <small>{stageName[item.stage] ?? text(item.stage)}{item.created_at && <> · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></>}</small></div>
+          <StatusBadge>{text(item.application_state ?? item.run_status ?? "queued")}</StatusBadge>
+        </li>)}</ul> : <EmptyState title="No pipeline activity yet">Work appears here when the agent reserves a pipeline stage.</EmptyState>}
+      </section>
     </>)}
   </section>;
 }

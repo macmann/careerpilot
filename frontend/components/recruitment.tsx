@@ -2,8 +2,9 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { BriefcaseBusiness, CalendarCheck, MailCheck, Trophy } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { EmptyState, StatusBadge } from "./ui";
+import { EmptyState, MetricCard, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -116,36 +117,68 @@ type Attribution = {
   sources: { source: string; fixture: boolean; confirmed: number }[];
   costs: { domain: string; operation: string; requests: number; unknown: number; estimate: string | null }[];
 };
+const cohortCounts = [
+  ["submitted", "Confirmed submissions", BriefcaseBusiness],
+  ["responses", "Applications with responses", MailCheck],
+  ["interviews", "Applications with interviews", CalendarCheck],
+  ["offers", "Applications with offers", Trophy],
+] as const;
+const cohortDetails = {
+  rejections: "Applications rejected", response_rate: "Response rate", interview_rate: "Interview rate",
+  offer_rate: "Offer rate", rejection_rate: "Rejection rate", mean_first_response_hours: "Average first response",
+  response_time_sample: "Response time sample",
+};
+function formatMetric(key: string, value: number | null | undefined) {
+  if (value == null) return "Unavailable";
+  if (key.endsWith("_rate")) return new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 1 }).format(value);
+  return key === "mean_first_response_hours" ? `${value.toLocaleString("en")} h` : value.toLocaleString("en");
+}
+
+function RecruitmentCohort({ title, metrics, fixture = false }: { title: string; metrics: Metrics; fixture?: boolean }) {
+  return <section className="panel phase-panel">
+    <div className="section-row"><h2>{title}</h2><StatusBadge tone={fixture ? "neutral" : "info"}>{fixture ? "Test data" : "Real data"}</StatusBadge></div>
+    <dl className="stat-grid">{cohortCounts.map(([key, title, Icon]) =>
+      <MetricCard key={key} label={title} value={formatMetric(key, metrics[key])} icon={<Icon size={16} />} />)}</dl>
+    <div className="dashboard-section"><h3>Recruitment performance</h3>
+      <dl className="stat-breakdown">{Object.entries(cohortDetails).map(([key, title]) =>
+        <div key={key}><dt>{title}</dt><dd>{formatMetric(key, metrics[key])}</dd></div>)}</dl></div>
+  </section>;
+}
+
 export function RecruitmentAnalytics() {
   const [days, setDays] = useState(30);
   const data = useQuery({
     queryKey: ["recruitment", "analytics", days],
     queryFn: () => api<{ real: Metrics; fixture: Metrics; attribution: Attribution }>(`/recruitment/analytics?days=${days}`),
   });
+  const result = data.data;
   return <section className="phase-content">
-    <div className="page-heading"><div><h1>Application analytics</h1><p>Review confirmed submissions, recruitment outcomes, and recorded costs by period.</p></div></div>
-    <label>Submission cohort<select value={days} onChange={event => setDays(Number(event.target.value))}>
-      <option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last year</option>
-    </select></label>
-    {data.error && <p role="alert">{data.error.message}</p>}
-    {data.isPending && <p role="status">Loading application analytics…</p>}
-    {data.data && [["Real applications", data.data.real], ["Controlled fixtures", data.data.fixture]].map(([heading, metrics]) =>
-      <section className="panel" key={String(heading)}><h2>{String(heading)}</h2>
-        <dl className="job-stats">{Object.entries(metrics).map(([key, value]) => <div key={key}><dt>{label(key)}</dt>
-          <dd>{value === null ? "Insufficient data" : key.endsWith("_rate") ? `${Math.round(value * 100)}%` : value}</dd></div>)}</dl></section>)}
-    {data.data?.attribution && <>
-      <section className="panel"><h2>First observed source</h2>
-        {data.data.attribution.sources.length === 0 && <p>No confirmed applications in this cohort.</p>}
-        <ul className="record-list">{data.data.attribution.sources.map(item =>
-          <li key={`${item.source}-${item.fixture}`}>{label(item.source)} · {item.fixture ? "Fixture" : "Real"} · {item.confirmed} confirmed</li>)}</ul>
-      </section>
-      <section className="panel"><h2>Observed usage costs</h2>
-        <p>These are estimates for the selected period across all activity. Match costs to a provider invoice for actual billing.</p>
-        <ul className="record-list">{data.data.attribution.costs.map(item =>
-          <li key={`${item.domain}-${item.operation}`}>{item.domain} · {label(item.operation)} · {item.requests} requests
-            {item.estimate !== null && ` · Estimated USD ${item.estimate}`}
-            {item.unknown !== 0 && ` · ${item.unknown} unknown costs`}</li>)}</ul>
-      </section>
+    <div className="page-heading"><div><h1>Application analytics</h1><p>Review confirmed submissions, recruitment outcomes, and recorded costs by period.</p></div>
+      <label className="select-label">Submission cohort<select value={days} onChange={event => setDays(Number(event.target.value))}>
+        <option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last year</option>
+      </select></label></div>
+    {data.error && <p className="notice error" role="alert">{data.error.message}</p>}
+    {data.isPending && <p className="loading" role="status">Loading application analytics…</p>}
+    {result && <>
+      <RecruitmentCohort title="Real applications" metrics={result.real} />
+      <RecruitmentCohort title="Controlled fixtures" metrics={result.fixture} fixture />
+      <div className="dashboard-grid">
+        <section className="panel phase-panel"><h2>First observed source</h2>
+          {result.attribution.sources.length === 0 && <EmptyState title="No source attribution yet">Sources appear after confirmed applications are recorded.</EmptyState>}
+          <ul className="record-list">{result.attribution.sources.map(item =>
+            <li className="report-row" key={`${item.source}-${item.fixture}`}><div><strong>{label(item.source)}</strong>
+              <small>{item.fixture ? "Controlled fixture" : "Real application"}</small></div>
+              <span>{item.confirmed.toLocaleString("en")} confirmed</span></li>)}</ul>
+        </section>
+        <section className="panel phase-panel"><h2>Observed usage costs</h2>
+          <p className="muted">Estimates across all activity in the selected period. Check your provider invoice for actual billing.</p>
+          {result.attribution.costs.length === 0 && <EmptyState title="No usage recorded" />}
+          <ul className="record-list">{result.attribution.costs.map(item =>
+            <li className="report-row" key={`${item.domain}-${item.operation}`}><div><strong>{item.domain} · {label(item.operation)}</strong>
+              <small>{item.requests.toLocaleString("en")} requests{item.unknown !== 0 && ` · ${item.unknown} unknown costs`}</small></div>
+              <span>{item.estimate === null ? "Unavailable" : `USD ${item.estimate}`}</span></li>)}</ul>
+        </section>
+      </div>
     </>}
   </section>;
 }

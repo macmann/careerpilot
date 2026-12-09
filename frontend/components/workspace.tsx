@@ -17,6 +17,7 @@ import { ActionRequiredPage, AgentPanel, useActionRequired } from "./agent";
 import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
 import { LiveBrowserPage } from "./browser";
 import { QACenter } from "./qa";
+import { RegionalSelect } from "./regional-select";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
 type Settings = { timezone: string; locale: string; execution_enabled: boolean; notifications_enabled: boolean; diagnostic_interval_minutes: number };
@@ -233,10 +234,11 @@ function LegacyProfile() {
       {profile.isSuccess && settings.isSuccess && <form className="form" onSubmit={(event) => action.mutate(formValues(event))}>
         <div className="field-grid">
           <label>Display name<input name="display_name" required maxLength={120} defaultValue={profile.data?.display_name} /></label>
-          <label>Application locale<input name="locale" required maxLength={32} defaultValue={profile.data?.locale ?? settings.data.locale} /></label>
+          <RegionalSelect name="locale" label="Application locale" kind="locale" initial={profile.data?.locale ?? settings.data.locale}
+            hint="Used for application preferences. Verified language proficiency is managed separately." />
           <label>Country<input name="country" maxLength={80} defaultValue={profile.data?.country} /></label>
           <label>City<input name="city" maxLength={100} defaultValue={profile.data?.city} /></label>
-          <label>Timezone<input name="timezone" required maxLength={64} defaultValue={profile.data?.timezone ?? settings.data.timezone} /></label>
+          <RegionalSelect name="timezone" label="Timezone" kind="timezone" initial={profile.data?.timezone ?? settings.data.timezone} />
         </div>
         <label>Profile description<textarea name="description" rows={4} maxLength={4000} defaultValue={profile.data?.description} /></label>
         <ActionStatus action={action} /><button className="button primary" disabled={action.isPending}>Save profile</button>
@@ -256,7 +258,7 @@ function SettingsPage() {
           execution_enabled: input.execution_enabled === "on", notifications_enabled: input.notifications_enabled === "on" });
       }}>
         <div className="field-grid">
-          <label>Application timezone<input name="timezone" required defaultValue={settings.data.timezone} /></label>
+          <RegionalSelect name="timezone" label="Application timezone" kind="timezone" initial={settings.data.timezone} />
           <label>Interface locale<input name="locale" required defaultValue={settings.data.locale} /><small>Used for date and time formatting.</small></label>
           <label>Diagnostic interval (minutes)<input name="diagnostic_interval_minutes" required type="number" min={1} max={1440}
             defaultValue={settings.data.diagnostic_interval_minutes} /></label>
@@ -369,7 +371,7 @@ function ScheduleEditor() {
       action.mutate({ enabled: values.enabled === "on", interval_minutes: Number(values.interval_minutes), timezone: values.timezone });
     }}><div className="field-grid">
       <label>Interval (minutes)<input type="number" name="interval_minutes" min={1} max={1440} required defaultValue={schedule.data.interval_minutes} /></label>
-      <label>Schedule timezone<input name="timezone" required defaultValue={schedule.data.timezone} /></label></div>
+      <RegionalSelect name="timezone" label="Schedule timezone" kind="timezone" initial={schedule.data.timezone} /></div>
       <label className="check"><input type="checkbox" name="enabled" defaultChecked={schedule.data.enabled} /> Enable scheduled diagnostics</label>
       <ActionStatus action={action} /><button className="button primary" disabled={action.isPending}>Save schedule</button>
     </form></>}

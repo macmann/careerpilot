@@ -2,9 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { CalendarClock, ChevronLeft, ChevronRight, ClipboardList, Layers3, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { EmptyState, StatusBadge } from "./ui";
+import { EmptyState, MetricCard, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { Editor, type Schema } from "./candidate";
 import { JobAssessment } from "./assessments";
@@ -89,26 +90,32 @@ function Panel({ heading, children }: { heading: string; children: ReactNode }) 
   return <section className="panel phase-panel"><h2>{heading}</h2>{children}</section>;
 }
 
-export function DiscoverySummary() {
+export function DiscoverySummary({ expanded = false }: { expanded?: boolean }) {
   const stats = useRead<Stats>("/discovery/statistics", 12000);
   const data = stats.data;
-  return <Panel heading="Job discovery">
+  return <section className={`panel phase-panel discovery-summary ${expanded ? "expanded" : ""}`}>
+    <div className="section-row"><h2>Job discovery</h2>{!expanded && <Link href="/jobs" className="text-link">View discovered jobs <ChevronRight size={14} /></Link>}</div>
     <Notice error={stats.error} waiting={stats.isPending} />
     {data && <>
-      <dl className="job-stats">{([
-        ["Unique vacancies", data.vacancies], ["New today", data.new_today],
-        ["New in the last seven days", data.new_week], ["Pending assessment", data.pending_assessment],
+      <dl className="stat-grid">{[
+        { label: "Unique vacancies", value: data.vacancies, Icon: Layers3 },
+        { label: "New today", value: data.new_today, Icon: Sparkles },
+        { label: "New in the last seven days", value: data.new_week, Icon: CalendarClock },
+        { label: "Pending assessment", value: data.pending_assessment, Icon: ClipboardList },
+      ].map(({ label, value, Icon }) => <MetricCard key={label} label={label} value={value} icon={<Icon size={16} />} />)}</dl>
+      <dl className="stat-breakdown">{([
         ["Previously applied", data.previously_applied], ["Consolidated listings", data.consolidated_listings],
         ["Potential duplicates", data.potential_duplicates], ["Skipped manually", data.skipped],
-        ["Preference checks", data.preference_filtered],
-        ["Expired", data.expired], ["Awaiting details", data.missing_details],
-      ] as const).map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
-      {data.last_run && <p>Last run {date(data.last_run.created_at)} · {title(data.last_run.report.status)}
-        {data.last_run.report.error && ` · ${data.last_run.report.error}`}</p>}
-      <p>Next scheduled run {data.next_run ? date(data.next_run) : "unscheduled"}</p>
+        ["Preference checks", data.preference_filtered], ["Expired", data.expired], ["Awaiting details", data.missing_details],
+      ] as const).map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count.toLocaleString("en")}</dd></div>)}</dl>
+      <footer className="stat-footer">
+        <p className="schedule-line"><CalendarClock size={16} aria-hidden="true" /><span>Next scheduled run</span>
+          {data.next_run ? <time dateTime={data.next_run}>{date(data.next_run)}</time> : <StatusBadge>Not scheduled</StatusBadge>}</p>
+        {data.last_run && <p className="muted">Last run {date(data.last_run.created_at)} · {title(data.last_run.report.status)}
+          {data.last_run.report.error && ` · ${data.last_run.report.error}`}</p>}
+      </footer>
     </>}
-    <Link href="/jobs" className="text-link">View discovered jobs</Link>
-  </Panel>;
+  </section>;
 }
 
 function saveFields(form: HTMLFormElement) {
@@ -213,27 +220,36 @@ function ImportJobs({ onImported }: { onImported: (id: string) => void }) {
   </Panel>;
 }
 
-function VacancyList() {
+function VacancyList({ onImport }: { onImport: () => void }) {
   const [filter, setFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const list = useRead<{ items: Vacancy[]; total: number }>(`/jobs?offset=${offset}&${filter}`, 12000);
+  const [advanced, setAdvanced] = useState(false);
+  const activeFilters = Array.from(new URLSearchParams(filter))
+    .filter(([name, value]) => name !== "order" || value !== "recent");
+  const advancedCount = activeFilters.filter(([name]) => name !== "q" && name !== "state").length;
+  const total = list.data?.total ?? 0;
   return <Panel heading="Vacancies">
-    <form className="form" onSubmit={event => {
+    <form className="filter-form" onReset={() => { setFilter(""); setOffset(0); }} onSubmit={event => {
       event.preventDefault();
       const values = saveFields(event.currentTarget);
       setFilter(new URLSearchParams(values as Record<string, string>).toString());
       setOffset(0);
     }}>
-      <div className="field-grid">
+      <div className="filter-toolbar">
         <label>Search vacancies<input name="q" maxLength={250} placeholder="Job title, employer or location" /></label>
         <label>Processing state<select name="state"><option value="">All</option>
           <option value="pending_assessment">Pending assessment</option><option value="details_pending">Awaiting details</option>
           <option value="applied">Previously applied</option><option value="skipped_manual">Skipped manually</option>
           <option value="skipped_preference">Excluded by preference</option>
           <option value="preference_review">Preference review</option><option value="requires_review">Requires review</option></select></label>
+        <button type="button" className={`button filter-toggle ${advancedCount ? "filter-active" : ""}`}
+          aria-label="Advanced filters" title="Advanced filters" aria-expanded={advanced}
+          aria-controls="vacancy-advanced-filters" onClick={() => setAdvanced(!advanced)}>
+          <SlidersHorizontal size={17} aria-hidden="true" />{advancedCount > 0 && <span aria-label={`${advancedCount} active filters`}>{advancedCount}</span>}</button>
+        <button className="button primary">Apply filters</button>
       </div>
-      <details>
-        <summary>More filters</summary>
+      <div id="vacancy-advanced-filters" className="filter-panel" hidden={!advanced}>
         <div className="field-grid">
           <label>Source<select name="source"><option value="">All sources</option>{["linkedin", "indeed", "stepstone", "greenhouse", "lever", "adzuna", "jooble", "arbeitnow", "personio", "rest", "mcp", "manual"]
             .map(source => <option key={source} value={source}>{title(source)}</option>)}</select></label>
@@ -248,11 +264,15 @@ function VacancyList() {
             <option value="oldest">Oldest first</option><option value="title">Title</option></select></label>
           <label className="check"><input type="checkbox" name="review" value="true" />Potential duplicates</label>
         </div>
-      </details>
-      <button className="button">Apply filters</button>
+      </div>
+      {(advanced || activeFilters.length > 0) && <button className="button" type="reset">Reset filters</button>}
     </form>
     <Notice error={list.error} waiting={list.isPending} />
-    {list.data?.items.length === 0 && <EmptyState title="No vacancies match these filters">Try broadening your search or import a vacancy to get started.</EmptyState>}
+    {list.data?.items.length === 0 && <div className="vacancy-empty"><Search size={22} aria-hidden="true" />
+      {activeFilters.length ? <EmptyState title="No vacancies match these filters">Try broadening your search or reset your filters.</EmptyState>
+        : <><EmptyState title="No discovered vacancies">Import a vacancy to start your workspace.</EmptyState>
+          <button type="button" className="button" onClick={onImport}>Import a vacancy</button></>}
+    </div>}
     <ul className="record-list">{list.data?.items.map(job => <li className="phase-record job-card" key={job.id}>
       <Link className="text-link" href={`/jobs/${job.id}`}>{job.details.title || "Untitled vacancy"}</Link>
       <p>{[job.details.employer, job.details.location ?? job.details.city, job.details.employment_type,
@@ -269,9 +289,14 @@ function VacancyList() {
         job.details.posted ? `Posted ${job.details.posted}` : null, `Discovered ${date(job.created_at)}`]
         .filter(Boolean).join(" · ")}</small>
     </li>)}</ul>
-    <div className="phase-actions"><button className="button" disabled={offset === 0} onClick={() => setOffset(offset - 25)}>Previous</button>
-      <button className="button" disabled={offset + 25 >= (list.data?.total ?? 0)} onClick={() => setOffset(offset + 25)}>Next</button>
-      {list.data && <span>{list.data.total} matching vacancies</span>}</div>
+    {list.data && <footer className="results-toolbar">
+      <small role="status">{total.toLocaleString("en")} matching vacancies</small>
+      {(total > 25 || offset > 0) && <nav aria-label="Vacancy pagination" className="results-pages">
+        <button className="button small-button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 25))}><ChevronLeft size={15} aria-hidden="true" />Previous</button>
+        <small>Page {Math.floor(offset / 25) + 1}{total > 0 && ` of ${Math.max(Math.ceil(total / 25), Math.floor(offset / 25) + 1)}`}</small>
+        <button className="button small-button" disabled={offset + 25 >= total} onClick={() => setOffset(offset + 25)}>Next<ChevronRight size={15} aria-hidden="true" /></button>
+      </nav>}
+    </footer>}
   </Panel>;
 }
 
@@ -395,7 +420,7 @@ export function DiscoveredJobs() {
       <option value="vacancies">Vacancies</option><option value="import">Import jobs</option>
       <option value="duplicates">Duplicate review</option><option value="discovery">Discovery settings and runs</option>
     </select></label>
-    {view === "vacancies" && <><DiscoverySummary /><VacancyList /></>}
+    {view === "vacancies" && <><DiscoverySummary expanded /><VacancyList onImport={() => setView("import")} /></>}
     {view === "import" && <ImportJobs onImported={id => router.push(`/jobs/${id}`)} />}
     {view === "duplicates" && <DuplicateReview />}
     {view === "discovery" && <DiscoverySettings />}
