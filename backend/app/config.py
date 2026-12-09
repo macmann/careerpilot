@@ -23,6 +23,11 @@ class Config(BaseSettings):
     storage_root: str = "/app/storage"
     max_upload_size_mb: int = 20
     scheduler_enabled: bool = True
+    qa_enabled: bool = False
+    qa_target_origin: str = ""
+    qa_artifact_root: str = "/app/qa-artifacts"
+    qa_timeout_seconds: int = Field(default=900, ge=60, le=3600)
+    deployed_revision: str = Field(default="unknown", max_length=80)
     application_fixture_enabled: bool = False
     log_level: str = "INFO"
     task_retry_limit: int = Field(default=2, ge=0, le=10)

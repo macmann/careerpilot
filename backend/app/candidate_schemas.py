@@ -360,6 +360,7 @@ Task = Literal[
     "browser",
     "email",
     "recruitment",
+    "qa-analysis",
 ]
 
 

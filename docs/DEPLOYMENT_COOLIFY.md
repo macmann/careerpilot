@@ -117,3 +117,7 @@ Phase 08 requires migration `0013_recruitment_lifecycle` before restarting the b
 ## Phase 10 release
 
 Use the [production deployment runbook](PRODUCTION_DEPLOYMENT_RUNBOOK.md) with the base `docker-compose.yml`. Run the [production smoke tests](PRODUCTION_SMOKE_TESTS.md) and record actual results before enabling provider schedules. See [rollback](PRODUCTION_ROLLBACK.md) for a failed release.
+
+## Optional QA Automation Center
+
+The self-contained configuration includes an opt-in runner. Use the [QA Automation Center guide](QA_AUTOMATION.md) to enable it, retain its private volume and verify coverage.
