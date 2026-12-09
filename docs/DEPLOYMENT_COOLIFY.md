@@ -1,6 +1,32 @@
 # Deploy on Coolify
 
-## Prerequisites
+## Self-contained deployment
+
+Use `docker-compose.coolify.yml` to deploy JobRovo and its data services together. On first start PostgreSQL 17 initializes the `careerpilot` database and user. Redis 7 requires a password and persists its append-only log. Both pass authenticated health checks before Alembic runs.
+
+1. In Coolify, create a Docker Compose application from this repository and select the branch containing the configuration. Set **Base Directory** to `/` and **Docker Compose Location** to `/docker-compose.coolify.yml`. Use this file on its own.
+2. Enter the variables from [.env.coolify.example](../.env.coolify.example) in Coolify. Set `APP_BASE_URL=https://jobrovo.online` or your exact HTTPS origin without a trailing slash. Generate independent random hex values with `openssl rand -hex 32` for `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `APP_SECRET_KEY`. Generate `ENCRYPTION_KEY` with `openssl rand -base64 32 | tr '+/' '-_'` and retain the trailing padding. Hex datastore passwords can go directly into the internal URLs. For the first administrator on an empty database, set `INITIAL_ADMIN_EMAIL` and a temporary `INITIAL_ADMIN_PASSWORD`.
+3. Assign the HTTPS domain to **frontend**, target port **3000**, in Coolify. Leave the other services without domains. The file defines no host port mappings. PostgreSQL and Redis are on the internal `data` network at `postgres:5432` and `redis:6379`. Backend, worker and scheduler also use the default network for application traffic and outbound integrations.
+4. Deploy and check the Coolify service view. PostgreSQL and Redis should become healthy, `migrate` should exit with code 0, and the backend, frontend, worker and scheduler should become healthy. Verify `https://jobrovo.online/health` and `https://jobrovo.online/api/v1/health/ready` using your deployment domain. Sign in, change the temporary password, run an administrator diagnostic, and remove the bootstrap variables from Coolify.
+5. Configure provider credentials through JobRovo. This deployment fixes `APP_ENV=production` and `APPLICATION_FIXTURE_ENABLED=false`. Controlled browser fixtures are available through the separate test overlay.
+
+For a local render check, populate an untracked `.env.coolify` from the example:
+
+```sh
+docker compose --env-file .env.coolify -f docker-compose.coolify.yml config --quiet
+```
+
+| Named volume | Container path | Contents |
+| --- | --- | --- |
+| `postgres` | `/var/lib/postgresql/data` | PostgreSQL database and migrations |
+| `redis` | `/data` | Redis append-only data, including broker state |
+| `files` | `/app/storage` | Application files shared by backend and worker |
+
+Actual volume names are prefixed by the Coolify Compose project name. Preserve the same project and volume bindings across redeploys. PostgreSQL applies the bootstrap password only when its volume is empty. Rotate an existing password on the database role and update Coolify in the same maintenance window. Keep the existing application encryption key when restoring data. When moving from external services, back up and restore your data into the new volumes before cutover. See [backup and restore](BACKUP_AND_RESTORE.md).
+
+## Deployment with external PostgreSQL and Redis
+
+### Prerequisites
 Use a Coolify-managed Docker host, a GitHub branch containing this repository, DNS pointing to the Coolify reverse proxy, and reachable PostgreSQL 17 and Redis 7 services with credentials. PostgreSQL hosts the durable state. Provision a dedicated database and an account permitted to migrate its schema. Use a dedicated Redis service or logical database for this deployment to isolate queue and heartbeat keys.
 
 ## Generate secrets
