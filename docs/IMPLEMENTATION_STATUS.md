@@ -163,3 +163,7 @@ The self-contained Coolify configuration includes an opt-in QA runner. Administr
 ## Phase 11.2 UI polish
 
 The dashboard, agent activity, discovery, recruitment analytics and regional forms use consistent metric, status and filter components. Backend contracts, storage and QA configuration are unchanged by this frontend commit. Browser checks use the isolated test environment rather than the deployed workspace.
+
+## Phase 11.2 section navigation
+
+Settings, Profile, Integrations and Administration now organize their existing workflows into URL-addressable sections. Shared form sizing aligns native and searchable controls beside helper text. [Phase 11.2 navigation and alignment](PHASE_11_2_TAB_NAVIGATION.md) records the affected pages, observed defects and validation.

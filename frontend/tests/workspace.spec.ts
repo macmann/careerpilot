@@ -46,6 +46,15 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   });
 
   await page.getByRole("link", { name: "Candidate Profile", exact: true }).click();
+  await page.getByRole("link", { name: "Personal", exact: true }).click();
+  await expect(page.getByLabel("Display name")).toBeVisible();
+  const nameBox = await page.getByLabel("Display name").boundingBox();
+  const localeBox = await page.getByRole("combobox", { name: "Application locale" }).boundingBox();
+  expect(nameBox).not.toBeNull();
+  expect(localeBox).not.toBeNull();
+  expect(Math.abs(nameBox!.y - localeBox!.y)).toBeLessThan(1);
+  expect(Math.abs(nameBox!.height - localeBox!.height)).toBeLessThan(1);
+  expect(nameBox!.height).toBe(44);
   await page.getByLabel("Display name").fill("Integration candidate");
   const locale = page.getByRole("combobox", { name: "Application locale" });
   await locale.fill("de-DE");
@@ -61,6 +70,13 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await zone.press("Escape");
   await expect(zone).toHaveValue(/Yangon/);
   await page.getByLabel("City").fill("Berlin");
+  await page.getByRole("link", { name: "Eligibility", exact: true }).click();
+  await expect(page).toHaveURL(/tab=eligibility$/);
+  await page.goBack();
+  await expect(page.getByLabel("City")).toHaveValue("Berlin");
+  await page.goForward();
+  await expect(page.getByRole("link", { name: "Eligibility", exact: true })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Personal", exact: true }).click();
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
   await page.reload();
@@ -80,14 +96,25 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await page.setViewportSize({ width: 1366, height: 768 });
 
   await page.getByRole("link", { name: "Agent Settings", exact: true }).click();
-  await page.getByLabel("Interface locale").fill("de-DE");
+  const settingsLocale = page.getByRole("textbox", { name: "Interface locale", exact: true });
+  const settingsTimezone = page.getByRole("combobox", { name: "Application timezone", exact: true });
+  await expect(settingsLocale).toHaveAccessibleDescription("Used for date and time formatting.");
+  const settingsLocaleBox = await settingsLocale.boundingBox();
+  const settingsTimezoneBox = await settingsTimezone.boundingBox();
+  expect(settingsLocaleBox?.height).toBe(44);
+  expect(settingsTimezoneBox?.height).toBe(44);
+  expect(Math.abs(settingsLocaleBox!.y - settingsTimezoneBox!.y)).toBeLessThan(1);
+  await settingsLocale.fill("de-DE");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
 
-  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByRole("link", { name: "Upload", exact: true }).click();
   const pdf = Buffer.from("%PDF-1.4\n%%EOF");
   await page.getByLabel("PDF file").setInputFiles({ name: "integration.pdf", mimeType: "application/pdf", buffer: pdf });
   await page.getByRole("button", { name: "Upload PDF" }).click();
+  await expect(page.getByText("File uploaded.")).toBeVisible();
+  await page.getByRole("link", { name: "Stored documents", exact: true }).click();
   const documentLink = page.getByRole("link", { name: "integration.pdf" });
   await expect(documentLink).toBeVisible();
   const download = await page.request.get((await documentLink.getAttribute("href"))!);
@@ -104,6 +131,7 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await expect(page.getByText("PostgreSQL", { exact: true })).toBeVisible();
 
   await page.getByRole("link", { name: "Administration" }).click();
+  await page.getByRole("link", { name: "Schedules", exact: true }).click();
   await page.getByLabel("Interval (minutes)").fill("1");
   await page.getByLabel("Enable scheduled diagnostics").check();
   await page.getByRole("button", { name: "Save schedule" }).click();
@@ -156,7 +184,7 @@ test("persists Phase 02 onboarding and edits verified candidate facts", async ({
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Candidate Profile", exact: true }).click();
-  await page.getByRole("button", { name: "Open onboarding" }).click();
+  await page.getByRole("link", { name: "Open onboarding" }).click();
   await page.getByLabel("Go to step").selectOption("4");
   await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
   await page.getByRole("button", { name: "Add fact" }).click();
@@ -165,14 +193,11 @@ test("persists Phase 02 onboarding and edits verified candidate facts", async ({
   await page.getByRole("button", { name: "Add verified fact" }).click();
   await expect(page.getByText("German · Verified")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Open onboarding" }).click();
   await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
   await expect(page.getByText("German · Verified")).toBeVisible();
   await page.getByLabel("Go to step").selectOption("6");
   await page.getByLabel("Minimum", { exact: true }).fill("75");
-  const threshold = page.getByRole("region").filter({ has: page.getByRole("heading", {
-    name: "Professional JD Matching · Minimum score",
-  }) });
+  const threshold = page.getByRole("region", { name: "Professional JD Matching · Minimum score", exact: true });
   // Scope the save to the threshold editor rather than the independent policy forms.
   await threshold.getByRole("button", { name: "Save", exact: true }).click();
   await expect(threshold.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
@@ -187,10 +212,10 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Discovered Jobs", exact: true }).click();
-  await page.getByRole("combobox", { name: "Jobs view" }).selectOption("import");
+  await page.getByRole("link", { name: "Import jobs", exact: true }).click();
   await page.getByLabel("Job posting URL").fill("https://www.linkedin.com/jobs/view/101010");
   await page.getByLabel("Job title", { exact: true }).fill("Finance Analyst");
-  await page.getByLabel("Employer", { exact: true }).fill("Discovery Example");
+  await page.getByRole("textbox", { name: "Employer", exact: true }).fill("Discovery Example");
   await page.getByLabel("Employer requisition").fill("FIN-67");
   await page.getByLabel("Job description", { exact: true }).fill(
     "Maintain accurate financial reporting and coordinate monthly reconciliation with the company controller.",
@@ -200,10 +225,10 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
   const url = page.url();
 
   await page.getByRole("link", { name: "Back to discovered jobs" }).click();
-  await page.getByRole("combobox", { name: "Jobs view" }).selectOption("import");
+  await page.getByRole("link", { name: "Import jobs", exact: true }).click();
   await page.getByLabel("Job posting URL").fill("https://de.indeed.com/viewjob?jk=example");
   await page.getByLabel("Job title", { exact: true }).fill("Finance Analyst");
-  await page.getByLabel("Employer", { exact: true }).fill("Discovery Example");
+  await page.getByRole("textbox", { name: "Employer", exact: true }).fill("Discovery Example");
   await page.getByLabel("Employer requisition").fill("FIN-67");
   await page.getByRole("button", { name: "Import job", exact: true }).click();
   await expect(page).toHaveURL(url);
@@ -220,7 +245,7 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page.getByText("1 matching vacancies")).toBeVisible();
   await page.getByRole("button", { name: "Advanced filters" }).click();
-  await page.getByLabel("Employer", { exact: true }).fill("No matching employer");
+  await page.getByRole("textbox", { name: "Employer", exact: true }).fill("No matching employer");
   await page.getByRole("button", { name: "Apply filters" }).click();
   await expect(page.getByText("No vacancies match these filters")).toBeVisible();
   await page.getByRole("button", { name: "Reset filters" }).click();
@@ -248,7 +273,7 @@ test("configures assessment permission and explains a blocked vacancy", async ({
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Assessments", exact: true }).click();
-  await page.getByRole("combobox", { name: "Assessment view" }).selectOption("settings");
+  await page.getByRole("link", { name: "Assessment settings", exact: true }).click();
   await page.getByLabel(/Allow sending job description/).check();
   await page.getByLabel("Maximum vacancies per run").fill("3");
   await page.getByRole("button", { name: "Save assessment settings" }).click();
@@ -273,11 +298,13 @@ test("configures a discovery integration and multiple geographic targets", async
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "Integrations", exact: true }).click();
+  await page.getByRole("link", { name: "Job sources", exact: true }).click();
   await page.getByRole("combobox", { name: "Integration provider" }).selectOption("arbeitnow");
   await page.getByRole("button", { name: "Add integration", exact: true }).click();
   await page.getByRole("button", { name: "Save integration", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Arbeitnow", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Agent Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Locations", exact: true }).click();
   await page.getByLabel("Country code or name").fill("DE");
   await page.getByRole("button", { name: "Add country", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Germany", exact: true })).toBeVisible();
@@ -294,7 +321,7 @@ test("shows document preparation and saves writing preferences on mobile", async
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Documents", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Application packages" })).toBeVisible();
   await page.getByLabel("Cover letter requirement").selectOption("optional");
   await page.getByRole("button", { name: "Prepare qualified batch" }).click();
@@ -344,7 +371,7 @@ test("reviews package evidence, opens downloads, and updates readiness", async (
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Documents", exact: true }).click();
   await expect(page.getByText("awaiting approval", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Preview PDF" })).toHaveAttribute("href", /preview=true$/);
   await expect(page.getByRole("link", { name: "Download DOCX" })).toHaveAttribute("href", /format=docx$/);
@@ -420,7 +447,7 @@ test("persists agent mode and scheduling controls in the workspace", async ({ pa
     await expect(page.getByRole("heading", { name: "JobRovo agent", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Agent settings", exact: true }).click();
   }
-  const agent = page.locator("#agent");
+  const agent = page.getByRole("region", { name: "Agent policy", exact: true });
   await agent.getByLabel("Operation mode").selectOption("discovery");
   await agent.getByRole("combobox", { name: "Scheduling time zone" }).fill("Europe/Berlin");
   await page.getByRole("option", { name: /Berlin/ }).click();
@@ -455,7 +482,76 @@ test("opens recruitment views and separates fixture analytics", async ({ page })
   await expect(page.getByRole("heading", { name: "Interviews", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Analytics", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Real applications" })).toBeVisible();
+  await page.getByRole("link", { name: "Controlled fixtures", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Controlled fixtures" })).toBeVisible();
   await page.getByLabel("Submission cohort").selectOption("90");
   await expect(page.getByRole("heading", { name: "Controlled fixtures" })).toBeVisible();
+});
+
+test("opens compatible section links and pauses inactive QA polling", async ({ page }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  if (documentReviewSession.length) {
+    await page.context().addCookies(documentReviewSession);
+    await page.goto("/");
+  } else {
+    await page.goto("/login");
+    await page.getByLabel("Email address").fill(email!);
+    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
+  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+
+  for (const [hash, label] of [
+    ["agent", "Agent policy"], ["general", "General"], ["locations", "Locations"], ["preferences", "Job preferences"],
+  ]) {
+    await page.goto(`/settings#${hash}`);
+    const tabs = page.getByRole("navigation", { name: "Settings sections" });
+    await expect(tabs.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
+  }
+  await page.goto("/settings?tab=assessment");
+  await expect(page.getByRole("heading", { name: "Professional JD Matching · Minimum score" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Professional JD Matching · Minimum score" })).toBeVisible();
+  const assessment = page.getByRole("link", { name: "Assessment", exact: true });
+  await assessment.focus();
+  await page.keyboard.press("ArrowDown");
+  const docs = page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Documents", exact: true });
+  await expect(docs).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/tab=documents$/);
+
+  await page.goto("/integrations?gmail=connected");
+  await expect(page.getByRole("link", { name: "Email", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("Gmail mailbox connected.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Google OAuth setup" })).toBeVisible();
+
+  let requests = 0;
+  let overviewRequests = 0;
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/v1/admin/system") overviewRequests++;
+  });
+  await page.route("**/api/v1/admin/qa", async route => {
+    requests++;
+    await route.fulfill({ json: {
+      enabled: true, online: true, origin: "https://qa.example.test", modules: ["foundation"],
+      runs: [{
+        id: "fixture-run", mode: "smoke", status: "completed", revision: "fixture",
+        created_at: "2026-01-01T10:00:00Z", finished_at: "2026-01-01T10:00:03Z", results: [],
+      }],
+    } });
+  });
+  await page.goto("/administration#qa");
+  await expect(page.getByRole("link", { name: "Debug", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "QA Automation" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download JSON" })).toHaveAttribute("href", "/api/v1/admin/qa/runs/fixture-run/report/json");
+  await expect.poll(() => requests).toBeGreaterThan(0);
+  expect(overviewRequests).toBe(0);
+  await page.getByRole("navigation", { name: "Administration sections" }).getByRole("link", { name: "Overview" }).click();
+  await expect(page.getByRole("heading", { name: "Service health" })).toBeVisible();
+  const atSwitch = requests;
+  await page.waitForTimeout(3000); // QA normally polls every 2500 ms.
+  expect(requests).toBe(atSwitch);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "QA Automation" })).toBeVisible();
+  await expect.poll(() => requests).toBeGreaterThan(atSwitch);
 });

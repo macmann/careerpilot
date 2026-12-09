@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { TabSections } from "./tab-sections";
 import { BriefcaseBusiness, CalendarCheck, MailCheck, Trophy } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { EmptyState, MetricCard, StatusBadge } from "./ui";
@@ -159,27 +160,25 @@ export function RecruitmentAnalytics() {
       </select></label></div>
     {data.error && <p className="notice error" role="alert">{data.error.message}</p>}
     {data.isPending && <p className="loading" role="status">Loading application analytics…</p>}
-    {result && <>
-      <RecruitmentCohort title="Real applications" metrics={result.real} />
-      <RecruitmentCohort title="Controlled fixtures" metrics={result.fixture} fixture />
-      <div className="dashboard-grid">
-        <section className="panel phase-panel"><h2>First observed source</h2>
+    {result && <TabSections label="Analytics sections" tabs={[
+      { id: "recruitment", label: "Recruitment performance", content: <RecruitmentCohort title="Real applications" metrics={result.real} /> },
+      { id: "source-attribution", label: "Source attribution", content: <section className="panel phase-panel"><h2>First observed source</h2>
           {result.attribution.sources.length === 0 && <EmptyState title="No source attribution yet">Sources appear after confirmed applications are recorded.</EmptyState>}
           <ul className="record-list">{result.attribution.sources.map(item =>
             <li className="report-row" key={`${item.source}-${item.fixture}`}><div><strong>{label(item.source)}</strong>
               <small>{item.fixture ? "Controlled fixture" : "Real application"}</small></div>
               <span>{item.confirmed.toLocaleString("en")} confirmed</span></li>)}</ul>
-        </section>
-        <section className="panel phase-panel"><h2>Observed usage costs</h2>
+        </section> },
+      { id: "usage-costs", label: "Usage costs", content: <section className="panel phase-panel"><h2>Observed usage costs</h2>
           <p className="muted">Estimates across all activity in the selected period. Check your provider invoice for actual billing.</p>
           {result.attribution.costs.length === 0 && <EmptyState title="No usage recorded" />}
           <ul className="record-list">{result.attribution.costs.map(item =>
             <li className="report-row" key={`${item.domain}-${item.operation}`}><div><strong>{item.domain} · {label(item.operation)}</strong>
               <small>{item.requests.toLocaleString("en")} requests{item.unknown !== 0 && ` · ${item.unknown} unknown costs`}</small></div>
               <span>{item.estimate === null ? "Unavailable" : `USD ${item.estimate}`}</span></li>)}</ul>
-        </section>
-      </div>
-    </>}
+        </section> },
+      { id: "fixtures", label: "Controlled fixtures", content: <RecruitmentCohort title="Controlled fixtures" metrics={result.fixture} fixture /> },
+    ]} />}
   </section>;
 }
 

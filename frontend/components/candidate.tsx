@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { TabSections } from "./tab-sections";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -181,7 +183,9 @@ function SchemaFields({ model, root = model, values, change }: {
 }
 
 function confirmDiscard() {
-  return !document.querySelector("form[data-unsaved]") || window.confirm("Discard your unsaved changes?");
+  const forms = Array.from(document.querySelectorAll("form[data-unsaved]"));
+  const hasVisibleDraft = forms.some(form => form.getClientRects().length > 0);
+  return !hasVisibleDraft || window.confirm("Discard your unsaved changes?");
 }
 
 export function Editor({ model, initial, save, busy, title = "Save" }: {
@@ -194,7 +198,8 @@ export function Editor({ model, initial, save, busy, title = "Save" }: {
     if (!dirty) return;
     function protect(event: BeforeUnloadEvent) { event.preventDefault(); }
     function protectLink(event: MouseEvent) {
-      if (!(event.target instanceof Element) || !event.target.closest("a[href]")) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!link || link.closest(".section-tabs")) return;
       if (!confirmDiscard()) { event.preventDefault(); event.stopPropagation(); }
     }
     window.addEventListener("beforeunload", protect);
@@ -252,7 +257,7 @@ function Facts({ section }: { section: keyof typeof sections }) {
   </Box>;
 }
 
-function Settings({ domain, title, proposal }: { domain: string; title: string; proposal?: Value }) {
+export function Settings({ domain, title, proposal }: { domain: string; title: string; proposal?: Value }) {
   const path = `/preferences/${domain}`;
   const settings = useQuery(read<Value>(path));
   const schemas = useQuery(read<Schemas>("/profile/field-schemas"));
@@ -328,7 +333,7 @@ function MasterCv() {
   </Box>;
 }
 
-function JobPreferences() {
+export function JobPreferences() {
   const write = useWrite();
   const [id, setId] = useState<string | null>(null);
   const [proposal, setProposal] = useState<Value>();
@@ -353,20 +358,20 @@ function JobPreferences() {
   </>;
 }
 
-function Assessment() {
+export function Assessment() {
   return <>
     <Settings domain="professional-threshold" title="Professional JD Matching · Minimum score" />
     <Settings domain="professional-scoring" title="Professional JD Matching · Scoring weights" />
     <Settings domain="language-policy" title="Language Eligibility · Mandatory language policy" />
     <Facts section="languages" />
-    <Box title="Policy example"><p>A candidate with A1 German fails a mandatory B2 German requirement even with a 95% professional score. Live job assessment is planned.</p></Box>
+    <Box title="Policy example"><p>A candidate with A1 German fails a mandatory B2 German requirement even with a 95% professional score.</p></Box>
   </>;
 }
 
 export function ProviderSettings() {
+  const modelsId = useId();
   const path = "/integrations/ai/provider";
   const provider = useQuery(read<Provider>(path));
-  const usage = useQuery({ ...read<Usage[]>("/integrations/ai/usage"), refetchInterval: 10000 });
   const write = useWrite([path]);
   const entry = provider.data;
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -390,9 +395,9 @@ export function ProviderSettings() {
               <option value="openai-compatible">OpenAI-compatible</option></select></label>
             <label>Compatible provider base URL<input name="base_url" type="url" required defaultValue={entry.base_url} /></label>
             <label>API key<input name="api_key" type="password" autoComplete="new-password" placeholder={entry.masked ?? ""} /></label>
-            <label>Default model<input name="default_model" list="available-models" defaultValue={entry.default_model ?? ""} /></label>
-            <label>Fallback model<input name="fallback_model" list="available-models" defaultValue={entry.fallback_model ?? ""} /></label>
-            <datalist id="available-models">{entry.connection.models.map(model => <option key={model} value={model} />)}</datalist>
+            <label>Default model<input name="default_model" list={modelsId} defaultValue={entry.default_model ?? ""} /></label>
+            <label>Fallback model<input name="fallback_model" list={modelsId} defaultValue={entry.fallback_model ?? ""} /></label>
+            <datalist id={modelsId}>{entry.connection.models.map(model => <option key={model} value={model} />)}</datalist>
           </div>
           <label className="check"><input name="enabled" type="checkbox" defaultChecked={entry.enabled} />Enabled</label>
           <button className="button primary" disabled={write.isPending}>Save provider</button>
@@ -404,19 +409,20 @@ export function ProviderSettings() {
             onClick={() => write.mutate({ path, method: "DELETE" })}>Delete key</button></div>
       </>}
     </Box>
-    <Settings domain="adaptive-browser" title="Browser Automation" />
-    <Settings domain="ai-routing" title="Per-task model routing" />
-    <Settings domain="ai-budgets" title="AI budgets and model pricing" />
-    <Box title="Recent AI usage">
-      <Message error={usage.error} waiting={usage.isPending} />
-      {usage.data?.length === 0 && <p className="muted">No AI requests recorded yet.</p>}
-      <ul className="record-list">{usage.data?.map(item => <li key={item.id} className="phase-record">
-        {labelFor(item.task)} · {item.model} · {item.success ? "Succeeded" : "Failed"} ·
-        {" "}{item.usage?.total_tokens ?? "Unknown"} tokens ·
-        {" "}{item.estimated_cost === null ? "Unknown cost" : `USD ${item.estimated_cost}`}
-      </li>)}</ul>
-    </Box>
   </>;
+}
+
+export function AIUsage() {
+  const usage = useQuery({ ...read<Usage[]>("/integrations/ai/usage"), refetchInterval: 10000 });
+  return <Box title="Recent AI usage">
+    <Message error={usage.error} waiting={usage.isPending} />
+    {usage.data?.length === 0 && <p className="muted">No AI requests recorded yet.</p>}
+    <ul className="record-list">{usage.data?.map(item => <li key={item.id} className="phase-record">
+      {labelFor(item.task)} · {item.model} · {item.success ? "Succeeded" : "Failed"} ·
+      {" "}{item.usage?.total_tokens ?? "Unknown"} tokens ·
+      {" "}{item.estimated_cost === null ? "Unknown cost" : `USD ${item.estimated_cost}`}
+    </li>)}</ul>
+  </Box>;
 }
 
 export function CandidateReadiness() {
@@ -433,28 +439,23 @@ export function CandidateReadiness() {
         {" "}{value.ready_for_assessment ? "Profile ready for future assessments" : "Profile setup or verification required"}</p>
       <p>AI provider {labelFor(value.provider_status).toLowerCase()}{value.model && ` · ${value.model}`} ·
         {" "}{labelFor(value.mode)} mode · Threshold {value.threshold === null ? "unset" : `${value.threshold}%`}</p>
-      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : `step ${value.onboarding.step} of 10`}. Job discovery is available under Discovered Jobs. Application execution is planned.</p>
+      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : `step ${value.onboarding.step} of 10`}. Job discovery is available under Discovered Jobs. Track execution under Applications.</p>
     </>}
   </Box>;
 }
 
-export function CandidateSettings() {
+export function DocumentSettings() {
   return <>
-    <JobPreferences /><Assessment />
     <Settings domain="documents" title="Document Settings" />
     <Box title="Protected CV facts"><p>Employer names, official titles, dates, qualifications, certifications, verified skills and languages, numerical achievements, work authorization, and candidate identity are protected.</p></Box>
-    <Settings domain="automation" title="Automation Settings" />
-    <Settings domain="sources" title="Job Sources" />
   </>;
 }
 
-export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
-  const [tab, setTab] = useState("Overview");
+function Onboarding({ legacy }: { legacy: React.ReactNode }) {
   const state = useQuery(read<Readiness>("/profile/completeness"));
   const write = useWrite();
   const step = state.data?.onboarding.step ?? 1;
   const confirmed = state.data?.onboarding.confirmed ?? false;
-  const tabs = ["Overview", "Onboarding", "Master CV", ...Object.keys(sections)];
   function jump(next: number, done = confirmed) {
     if (!confirmDiscard()) return;
     write.mutate({ path: "/preferences/onboarding", method: "PUT", data: { step: next, confirmed: done } });
@@ -469,30 +470,43 @@ export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
     8: <><Settings domain="automation" title="Automation policies" /><Settings domain="sources" title="Job sources" />
       <Settings domain="ai-budgets" title="AI budgets" /></>, 9: <ProviderSettings />, 10: <CandidateReadiness />,
   } as Record<number, React.ReactNode>;
+  return <>
+    <Box title={`Step ${step} of 10 · ${steps[step - 1]}`}>
+      <label>Go to step<select value={step} disabled={write.isPending} onChange={event => jump(Number(event.target.value))}>
+        {steps.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
+      </select></label>
+      <Message error={write.error} saved={write.isSuccess} />
+    </Box>
+    <div className="phase-content" key={step}>{wizard[step]}</div>
+    <div className="phase-actions">
+      {step > 1 && <button className="button" disabled={write.isPending} onClick={() => jump(step - 1)}>Back</button>}
+      {step < 10 && <button className="button primary" disabled={write.isPending} onClick={() => jump(step + 1)}>
+        {step === 9 ? "Continue or skip provider" : "Save progress and continue"}
+      </button>}
+      {step === 10 && <button className="button primary" disabled={write.isPending}
+        onClick={() => jump(10, true)}>Confirm verified profile</button>}
+    </div>
+  </>;
+}
+
+export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Candidate Profile</h1><p>Manage your verified facts, master CV, and onboarding.</p></div></div>
-    <label>Profile section<select value={tab} onChange={event => { if (confirmDiscard()) setTab(event.target.value); }}>
-      {tabs.map(name => <option key={name} value={name}>{sections[name as keyof typeof sections] ?? name}</option>)}
-    </select></label>
-    {tab === "Overview" && <><CandidateReadiness />{legacy}<a className="button" href="/api/v1/profile/export" download="careerpilot-profile.json">Export profile</a><button className="button primary" onClick={() => setTab("Onboarding")}>Open onboarding</button></>}
-    {tab === "Master CV" && <MasterCv />}
-    {tab in sections && <div key={tab}>{tab === "personal" && legacy}<Facts section={tab as keyof typeof sections} /></div>}
-    {tab === "Onboarding" && <>
-      <Box title={`Step ${step} of 10 · ${steps[step - 1]}`}>
-        <label>Go to step<select value={step} disabled={write.isPending} onChange={event => jump(Number(event.target.value))}>
-          {steps.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
-        </select></label>
-        <Message error={write.error} saved={write.isSuccess} />
-      </Box>
-      <div className="phase-content" key={step}>{wizard[step]}</div>
-      <div className="phase-actions">
-        {step > 1 && <button className="button" disabled={write.isPending} onClick={() => jump(step - 1)}>Back</button>}
-        {step < 10 && <button className="button primary" disabled={write.isPending} onClick={() => jump(step + 1)}>
-          {step === 9 ? "Continue or skip provider" : "Save progress and continue"}
-        </button>}
-        {step === 10 && <button className="button primary" disabled={write.isPending}
-          onClick={() => jump(10, true)}>Confirm verified profile</button>}
-      </div>
-    </>}
+    <TabSections label="Profile sections" tabs={[
+      { id: "overview", label: "Overview", content: <>
+        <CandidateReadiness />
+        <div className="phase-actions">
+          <a className="button" href="/api/v1/profile/export" download="careerpilot-profile.json">Export profile</a>
+          <Link className="button primary" href="/profile?tab=onboarding">Open onboarding</Link>
+        </div>
+      </> },
+      { id: "personal", label: "Personal", content: <>{legacy}<Facts section="personal" /></> },
+      { id: "experience", label: "Experience", content: <><Facts section="employment" /><Facts section="projects" /><Facts section="achievements" /><Facts section="skills" /></> },
+      { id: "qualifications", label: "Qualifications", content: <><Facts section="education" /><Facts section="certifications" /></> },
+      { id: "languages", label: "Languages", content: <Facts section="languages" /> },
+      { id: "documents", label: "Documents", content: <><MasterCv /><Link className="button" href="/documents?tab=stored">Open supporting documents</Link></> },
+      { id: "eligibility", label: "Eligibility", content: <><Facts section="work-authorization" /><Facts section="screening-answers" /></> },
+      { id: "onboarding", label: "Onboarding", content: <Onboarding legacy={legacy} /> },
+    ]} />
   </div>;
 }

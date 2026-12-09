@@ -123,7 +123,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
     <div className="panel-heading">
       <div><h2>{settings ? "Agent settings" : "JobRovo agent"}</h2>
       {!settings && value && <p role="status">{modes[value.policy.mode]} <StatusBadge tone={value.state === "active" ? "good" : "neutral"}>{text(value.state)}</StatusBadge></p>}</div>
-      {!settings && <Link className="button" href="/settings#agent"><Settings2 size={16} aria-hidden="true" />Agent settings</Link>}
+      {!settings && <Link className="button" href="/settings?tab=agent-policy"><Settings2 size={16} aria-hidden="true" />Agent settings</Link>}
     </div>
     {error && <p role="alert" className="notice error">{error.message}</p>}
     {agent.isPending && <p role="status">Loading agent…</p>}
