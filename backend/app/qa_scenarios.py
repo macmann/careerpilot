@@ -10,6 +10,7 @@ from playwright.sync_api import Error as BrowserError
 from playwright.sync_api import expect, sync_playwright
 
 from app.db import engine, now
+from app.qa_runtime import launch, stage
 
 BLOCKED = {
     "integrations": "Live QA credentials, spending limits and recipient authorization are unavailable.",
@@ -170,9 +171,9 @@ def execute(row, accounts, root, select_run, update):
     results = row.results
     candidate_cookies = []
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path="/usr/bin/chromium", args=["--no-sandbox"]
-        )
+        stage("chromium-launch")
+        browser = launch(playwright)
+        stage("browser-scenarios")
         for item in results:
             with engine.begin() as db:
                 if select_run(db, row.id).status != "running":

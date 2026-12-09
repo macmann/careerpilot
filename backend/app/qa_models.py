@@ -15,6 +15,7 @@ qa_runs = sa.Table(
     text("status", 16),
     text("mode", 16),
     sa.Column("outcome_detail", sa.String(160)),
+    sa.Column("diagnostics", JSONB),
     text("origin", 512),
     text("revision", 80),
     sa.Column("retention_days", sa.Integer, nullable=False),

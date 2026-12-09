@@ -16,6 +16,7 @@ from app.db import config, engine, now, redis
 from app.models import memberships, sessions, users, workspaces
 from app.qa import ACTIVE, HEARTBEAT, target
 from app.qa_models import expires_at, qa_runs
+from app.qa_runtime import ChildDiagnostics, safe_error, smoke, stage
 from app.security import hasher
 
 ROOT = Path(config.qa_artifact_root)
@@ -36,7 +37,7 @@ def email_for(identifier, role):
     return f"qa-{identifier.hex}-{role}@example.com"
 
 
-def finish(db, row, state, detail=None):
+def finish(db, row, state, detail=None, diagnostics=None):
     if row.test_workspace_id:
         workspace = row.test_workspace_id
         db.execute(
@@ -60,7 +61,15 @@ def finish(db, row, state, detail=None):
     if state == "completed" and any(item["status"] == "FAIL" for item in results):
         state = "failed"
     finished = now()
-    update(db, row.id, status=state, results=results, finished_at=finished, outcome_detail=detail)
+    update(
+        db,
+        row.id,
+        status=state,
+        results=results,
+        finished_at=finished,
+        outcome_detail=detail,
+        diagnostics=diagnostics,
+    )
     if row.telegram:
         from app.candidate import candidate
         from app.telegram_delivery import enqueue
@@ -101,18 +110,45 @@ def select_run(db, identifier):
     )
 
 
+def drain_output(pipe, diagnostics):
+    for _ in range(16):
+        try:
+            chunk = os.read(pipe.fileno(), 4096)
+        except BlockingIOError:
+            break
+        if not chunk:
+            break
+        diagnostics.observe(chunk)
+
+
 def supervise(run):
     started = time.monotonic()
-    process = subprocess.Popen(
-        [sys.executable, "-m", "app.qa_runner", str(run.id)],
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    diagnostics = ChildDiagnostics()
+    try:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "app.qa_runner", str(run.id)],
+            start_new_session=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+    except OSError:
+        with engine.begin() as db:
+            row = select_run(db, run.id)
+            finish(
+                db,
+                row,
+                "failed",
+                "The runner could not start the scenario process.",
+                {"failure_stage": "child-startup", "exit_code": None},
+            )
+        return
+    pipe = process.stdout
     state = "interrupted"
     detail = "The runner stopped before the suite finished."
     try:
+        os.set_blocking(pipe.fileno(), False)
         while not STOP:
+            drain_output(pipe, diagnostics)
             redis.set(HEARTBEAT, "1", ex=15)
             with engine.begin() as db:
                 row = select_run(db, run.id)
@@ -127,9 +163,7 @@ def supervise(run):
             if process.poll() is not None:
                 state = "completed" if process.returncode == 0 else "failed"
                 detail = (
-                    None
-                    if process.returncode == 0
-                    else "The Chromium scenario process exited unexpectedly."
+                    None if state == "completed" else "The scenario process exited unexpectedly."
                 )
                 break
             time.sleep(2)
@@ -138,13 +172,20 @@ def supervise(run):
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        process.wait()
+        exit_code = process.wait()
+        drain_output(pipe, diagnostics)
+        pipe.close()
         with engine.begin() as db:
             row = select_run(db, run.id)
+            metadata = {"exit_code": exit_code}
             if row.status == "cancelling":
-                finish(db, row, "cancelled")
+                finish(db, row, "cancelled", diagnostics=metadata)
             else:
-                finish(db, row, state, detail)
+                if state in {"failed", "interrupted"}:
+                    metadata["failure_stage"] = diagnostics.failure_stage
+                    if diagnostics.detail:
+                        metadata["runtime_error"] = diagnostics.detail
+                finish(db, row, state, detail, metadata)
 
 
 def run_forever():
@@ -152,12 +193,16 @@ def run_forever():
         while not STOP:
             time.sleep(2)
         return
-    from playwright.sync_api import sync_playwright  # noqa: F401
-
     if not Path("/usr/bin/chromium").is_file() or not os.access(ROOT, os.W_OK):
         raise SystemExit("QA Chromium or artifact storage unavailable")
     if target() != config.app_base_url or not target().startswith("https://"):
         raise SystemExit("QA requires the configured HTTPS application origin")
+    try:
+        smoke()
+    except Exception as error:  # noqa: BLE001 -- never propagate raw driver logs.
+        raise SystemExit(
+            safe_error(str(error).encode()) or "QA runtime smoke failed. Check the reported stage."
+        ) from None
     with engine.connect() as lease:
         if not lease.scalar(sa.select(sa.func.pg_try_advisory_lock(LOCK))):
             raise SystemExit("QA runner is already active")
@@ -234,16 +279,20 @@ def provision(identifier):
 
 
 def child(identifier):
+    stage("account-provisioning")
+    provisioned = provision(identifier)
+    if not provisioned:
+        raise SystemExit("The run could not provision its temporary accounts.")
+    stage("playwright-driver")
     from app.qa_scenarios import execute
 
-    provisioned = provision(identifier)
-    if provisioned:
-        row, accounts = provisioned
-        execute(row, accounts, ROOT, select_run, update)
-        if row.ai_requested:
-            from app.qa_analysis import analyze
+    row, accounts = provisioned
+    execute(row, accounts, ROOT, select_run, update)
+    if row.ai_requested:
+        stage("ai-analysis")
+        from app.qa_analysis import analyze
 
-            analyze(identifier)
+        analyze(identifier)
 
 
 if __name__ == "__main__":

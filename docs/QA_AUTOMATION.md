@@ -33,3 +33,17 @@ Opt-in AI analysis runs only when a deterministic scenario fails. It sends fixed
 ## Phase 11 verification
 
 Four QA backend tests passed against an isolated fresh database. They exercised Alembic upgrade and schema consistency, role and workspace access, the single-run guard, cancellation, temporary account revocation, retention and mocked bounded AI analysis. Ruff, frontend lint, TypeScript, the Next.js production build and Coolify Compose rendering passed. The local Docker filesystem lacked capacity for a clean Chromium runner image build. Runner startup, browser orchestration against the deployed URL, and live Telegram delivery still require deployment verification.
+
+## Phase 11.1 runtime verification
+
+The QA image installs Debian's `libatomic1` alongside Chromium and Liberation fonts. Its build checks the bundled Node driver with `ldd` and runs `python -m playwright --version` as UID 10001. With QA enabled, the runner opens a local Chromium smoke page before publishing its readiness lease. The Compose health check also verifies the installed driver.
+
+To run the same browser smoke check on a built image through the QA service's user and security configuration, use the existing Compose project and environment:
+
+```sh
+docker compose -f docker-compose.coolify.yml run --rm --no-deps qa-runner python -m app.qa_runtime
+```
+
+Migration `0017_qa_runtime_diagnostics` adds structured diagnostics. Reports may include the child exit code, the last known failure stage, and a fixed diagnostic message. Raw subprocess output is never written to reports. Failures before the runner accepts work appear in the runner's startup log.
+
+Revision tracking uses the explicit `DEPLOYED_REVISION` commit when supplied and falls back to the commit baked into the backend image at build time. Coolify's `SOURCE_COMMIT` and an explicit `DEPLOYED_REVISION` are both forwarded as build inputs. If the deployment does not expose a source commit, provide its Git SHA explicitly. Existing reports retain their original revision strings.

@@ -54,11 +54,27 @@ def test_qa_permissions_queue_and_reports(client, account):
         assert (
             client.post(ROOT + "/runs", headers=headers, json={"mode": "full"}).status_code == 409
         )
+        with engine.begin() as db:
+            update(
+                db,
+                UUID(identifier),
+                diagnostics={
+                    "exit_code": 127,
+                    "failure_stage": "playwright-driver",
+                    "runtime_error": "Playwright driver requires libatomic.so.1.",
+                },
+            )
         report = client.get(f"{ROOT}/runs/{identifier}/report/html")
         assert report.status_code == 200 and report.headers["content-disposition"].startswith(
             "attachment"
         )
         assert "sandbox" in report.headers["content-security-policy"]
+        assert "Subprocess exit code: 127" in report.text
+        assert "Failure stage: playwright-driver" in report.text
+        assert (
+            client.get(f"{ROOT}/runs/{identifier}/report/json").json()["diagnostics"]["exit_code"]
+            == 127
+        )
         outsider, _, _ = account()
         login(client, outsider)
         assert client.get(f"{ROOT}/runs/{identifier}/report/md").status_code == 404

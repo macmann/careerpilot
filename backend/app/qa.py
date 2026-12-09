@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from app.candidate_schemas import Strict
 from app.db import audit, config, now, redis
 from app.qa_models import expires_at, qa_runs
+from app.qa_runtime import deployment_revision
 from app.security import DB, Admin
 
 router = APIRouter(prefix="/admin/qa")
@@ -132,7 +133,7 @@ def start(data: RunRequest, request: Request, actor: Admin, db: DB):
                         status="queued",
                         mode=data.mode,
                         origin=target(),
-                        revision=config.deployed_revision,
+                        revision=deployment_revision(config.deployed_revision),
                         retention_days=data.retention_days,
                         telegram=data.telegram,
                         ai_requested=data.ai_analysis,
@@ -179,6 +180,15 @@ def report_markdown(row):
         "- Counts: " + ", ".join(f"{key} {count}" for key, count in counts.items()),
         "",
     ]
+    if row.diagnostics:
+        for key, label in (
+            ("exit_code", "Subprocess exit code"),
+            ("failure_stage", "Failure stage"),
+            ("runtime_error", "Runtime diagnostic"),
+        ):
+            if key in row.diagnostics:
+                lines.append(f"- {label}: {row.diagnostics[key]}")
+        lines.append("")
     for item in row.results:
         lines.extend([f"## {item['module']} · {item['title']}", "", f"- Result: {item['status']}"])
         for key, label in (
