@@ -155,3 +155,7 @@ The existing workspace uses the approved orbital artwork, local Inter and Plus J
 ## Self-contained Coolify configuration
 
 The standalone production file bundles PostgreSQL 17 and Redis 7 with JobRovo. Existing external-service and local Compose files remain available. See the [Coolify deployment instructions](DEPLOYMENT_COOLIFY.md#self-contained-deployment) for setup, persistent volumes and target-host smoke checks.
+
+## Phase 11 QA Automation Center
+
+The self-contained Coolify configuration includes an opt-in QA runner. Administration can queue and cancel the implemented deterministic scenarios, review sanitized evidence and export reports. See [QA setup and traceability](QA_AUTOMATION.md) for coverage and unresolved live-integration and exploratory QA work.

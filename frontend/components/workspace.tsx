@@ -16,6 +16,7 @@ import { ApplicationsPage } from "./applications";
 import { ActionRequiredPage, AgentPanel, useActionRequired } from "./agent";
 import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
 import { LiveBrowserPage } from "./browser";
+import { QACenter } from "./qa";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
 type Settings = { timezone: string; locale: string; execution_enabled: boolean; notifications_enabled: boolean; diagnostic_interval_minutes: number };
@@ -422,7 +423,7 @@ function Administration() {
       {health.data && <ComponentList values={{
         ...(frontend.isPending ? {} : { frontend: frontend.data === true }), ...health.data,
       }} />}</Panel>
-    <ScheduleEditor /><Accounts /><Panel title="Audit events"><AuditList /></Panel></>;
+    <ScheduleEditor /><Accounts /><Panel title="Audit events"><AuditList /></Panel><h2>Debug</h2><QACenter /></>;
 }
 
 export function Section({ section }: { section: string }) {

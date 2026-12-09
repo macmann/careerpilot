@@ -8,6 +8,7 @@ from app import (
     document_models,  # noqa: F401
     integration_models,  # noqa: F401
     job_models,  # noqa: F401
+    qa_models,  # noqa: F401
     recruitment_models,  # noqa: F401
 )
 from app.db import engine

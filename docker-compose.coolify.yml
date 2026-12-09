@@ -6,7 +6,10 @@ x-backend: &backend
   image: careerpilot-backend:local
   init: true
   security_opt: ["no-new-privileges:true"]
-  environment:
+  environment: &backend-env
+    QA_ENABLED: ${QA_ENABLED:-false}
+    QA_TIMEOUT_SECONDS: ${QA_TIMEOUT_SECONDS:-900}
+    DEPLOYED_REVISION: ${DEPLOYED_REVISION:-${SOURCE_COMMIT:-unknown}}
     APP_NAME: ${APP_NAME:-JobRovo}
     APPLICATION_FIXTURE_ENABLED: "false"
     APP_ENV: production
@@ -72,6 +75,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - files:/app/storage
+      - qa-artifacts:/app/qa-artifacts:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=8)"]
       interval: 20s
@@ -113,6 +117,33 @@ services:
       retries: 5
       start_period: 30s
 
+  qa-runner:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: qa
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: ${QA_MEMORY_LIMIT:-2g}
+    cpus: ${QA_CPU_LIMIT:-2}
+    shm_size: 256mb
+    environment: *backend-env
+    volumes:
+      - qa-artifacts:/app/qa-artifacts
+    networks: [default, data]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.db import config, redis; raise SystemExit(0 if not config.qa_enabled or redis.exists('careerpilot:qa:runner') else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -147,6 +178,7 @@ networks:
     internal: true
 
 volumes:
+  qa-artifacts:
   files:
   postgres:
   redis:
