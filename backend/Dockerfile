@@ -9,10 +9,13 @@ RUN --mount=type=secret,id=dependency_ca \
 
 FROM python:3.12-slim-bookworm AS runtime
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ARG SOURCE_COMMIT
+ARG DEPLOYED_REVISION
 RUN groupadd -g 10001 careerpilot && useradd --no-log-init -u 10001 -g 10001 careerpilot \
     && install -d -o 10001 -g 10001 /app/storage \
     && install -d -m 0700 -o 10001 -g 10001 /app/qa-artifacts \
-    && install -m 0600 -o 10001 -g 10001 /dev/null /app/qa-artifacts/.volume
+    && install -m 0600 -o 10001 -g 10001 /dev/null /app/qa-artifacts/.volume \
+    && printf '%s\n' "${DEPLOYED_REVISION:-${SOURCE_COMMIT:-unknown}}" > /app/.build-revision
 WORKDIR /app
 COPY --from=dependencies /app/.venv .venv
 COPY --chown=10001:10001 backend/app app
@@ -28,11 +31,16 @@ RUN --mount=type=secret,id=dependency_ca \
     set -eu; \
     if [ -f /run/secrets/dependency_ca ]; then export PIP_CERT=/run/secrets/dependency_ca; fi; \
     apt-get update \
-    && apt-get install -y --no-install-recommends chromium fonts-liberation \
+    && apt-get install -y --no-install-recommends chromium fonts-liberation libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
     && /usr/local/bin/python -m pip install --no-cache-dir --target /app/qa-python playwright==1.65.3
-ENV PYTHONPATH=/app/qa-python
+ENV PYTHONPATH=/app/qa-python HOME=/tmp
 USER 10001:10001
+RUN set -eu; \
+    dependencies="$(ldd /app/qa-python/playwright/driver/node)"; \
+    printf '%s\n' "$dependencies"; \
+    if printf '%s\n' "$dependencies" | grep -q 'not found'; then exit 1; fi; \
+    python -m playwright --version
 CMD ["python", "-m", "app.qa_runner"]
 
 FROM runtime AS production

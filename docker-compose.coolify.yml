@@ -3,13 +3,16 @@ x-backend: &backend
   build:
     context: .
     dockerfile: backend/Dockerfile
+    args: &revision-build-args
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-}
+      DEPLOYED_REVISION: ${DEPLOYED_REVISION:-}
   image: careerpilot-backend:local
   init: true
   security_opt: ["no-new-privileges:true"]
   environment: &backend-env
     QA_ENABLED: ${QA_ENABLED:-false}
     QA_TIMEOUT_SECONDS: ${QA_TIMEOUT_SECONDS:-900}
-    DEPLOYED_REVISION: ${DEPLOYED_REVISION:-${SOURCE_COMMIT:-unknown}}
+    DEPLOYED_REVISION: ${DEPLOYED_REVISION:-${SOURCE_COMMIT:-}}
     APP_NAME: ${APP_NAME:-JobRovo}
     APPLICATION_FIXTURE_ENABLED: "false"
     APP_ENV: production
@@ -122,6 +125,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       target: qa
+      args: *revision-build-args
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
@@ -138,7 +142,7 @@ services:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "from app.db import config, redis; raise SystemExit(0 if not config.qa_enabled or redis.exists('careerpilot:qa:runner') else 1)"]
+      test: ["CMD", "python", "-m", "app.qa_runtime", "health"]
       interval: 15s
       timeout: 5s
       retries: 4
