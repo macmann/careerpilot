@@ -159,3 +159,7 @@ The standalone production file bundles PostgreSQL 17 and Redis 7 with JobRovo. E
 ## Phase 11 QA Automation Center
 
 The self-contained Coolify configuration includes an opt-in QA runner. Administration can queue and cancel the implemented deterministic scenarios, review sanitized evidence and export reports. See [QA setup and traceability](QA_AUTOMATION.md) for coverage and unresolved live-integration and exploratory QA work.
+
+## Phase 11.2 UI polish
+
+The dashboard, agent activity, discovery, recruitment analytics and regional forms use consistent metric, status and filter components. Backend contracts, storage and QA configuration are unchanged by this frontend commit. Browser checks use the isolated test environment rather than the deployed workspace.
