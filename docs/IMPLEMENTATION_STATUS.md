@@ -151,3 +151,7 @@ The production Compose definition uses external PostgreSQL and Redis, bounded ap
 ## Phase 10.1 JobRovo design system
 
 The existing workspace uses the approved orbital artwork, local Inter and Plus Jakarta Sans, shared theme tokens and grouped responsive navigation. Agent and Action Required are available through dedicated routes backed by the existing APIs. See [visual regression](VISUAL_REGRESSION_REPORT.md).
+
+## Self-contained Coolify configuration
+
+The standalone production file bundles PostgreSQL 17 and Redis 7 with JobRovo. Existing external-service and local Compose files remain available. See the [Coolify deployment instructions](DEPLOYMENT_COOLIFY.md#self-contained-deployment) for setup, persistent volumes and target-host smoke checks.

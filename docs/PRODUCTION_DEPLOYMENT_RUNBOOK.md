@@ -1,5 +1,7 @@
 # JobRovo production deployment
 
+For a single Coolify application with bundled PostgreSQL and Redis, use the [self-contained deployment instructions](DEPLOYMENT_COOLIFY.md#self-contained-deployment). The steps below cover the external-service deployment.
+
 Use the repository root as the base directory and `/docker-compose.yml` as the Coolify Compose location. The base file builds frontend and backend images from the selected revision. Worker, scheduler and migration reuse the backend image. Use the same build revision for every service.
 
 1. Choose an approved immutable source revision. Record the previous revision, image IDs and current migration head.

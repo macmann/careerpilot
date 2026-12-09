@@ -21,7 +21,7 @@ For a generated local configuration, run `python3 scripts/init-local-env.py --ad
 
 Open `http://localhost:3000`, sign in, and change the temporary password. In Administration, run a diagnostic and view its result in Execution History. The standalone frontend port binds only to loopback. The Compose project reuses named data volumes on redeploy. Avoid deleting them during normal operation.
 
-For production with external PostgreSQL and Redis follow [Coolify deployment](docs/DEPLOYMENT_COOLIFY.md).
+For production, choose [self-contained Coolify deployment](docs/DEPLOYMENT_COOLIFY.md#self-contained-deployment) or [Coolify with external PostgreSQL and Redis](docs/DEPLOYMENT_COOLIFY.md#deployment-with-external-postgresql-and-redis).
 
 ## Development and testing
 

@@ -1,0 +1,152 @@
+# Self-contained production deployment. Select this file directly in Coolify.
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: careerpilot-backend:local
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  environment:
+    APP_NAME: ${APP_NAME:-JobRovo}
+    APPLICATION_FIXTURE_ENABLED: "false"
+    APP_ENV: production
+    APP_BASE_URL: ${APP_BASE_URL:?Set the public frontend origin}
+    APP_SECRET_KEY: ${APP_SECRET_KEY:?Generate a random session secret}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Generate a Fernet key}
+    DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Europe/Berlin}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    DATABASE_URL: postgresql+psycopg://careerpilot:${POSTGRES_PASSWORD:?Set a URL-safe PostgreSQL password}@postgres:5432/careerpilot
+    REDIS_URL: redis://:${REDIS_PASSWORD:?Set a URL-safe Redis password}@redis:6379/0
+    INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+    INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+    STORAGE_ROOT: /app/storage
+    MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-20}
+    SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-true}
+    TASK_RETRY_LIMIT: ${TASK_RETRY_LIMIT:-2}
+    TASK_RETRY_DELAY_SECONDS: ${TASK_RETRY_DELAY_SECONDS:-5}
+    TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-30}
+  stop_grace_period: 45s
+
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    init: true
+    mem_limit: 768m
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8000
+    expose:
+      - "3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  migrate:
+    <<: *backend
+    mem_limit: 512m
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    networks: [default, data]
+    mem_limit: 1g
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - files:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=8)"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *backend
+    networks: [default, data]
+    mem_limit: 2g
+    restart: unless-stopped
+    command: ["celery", "-A", "app.operations", "worker", "--queues=celery,application_execution", "--concurrency=${WORKER_CONCURRENCY:-1}", "--loglevel=${LOG_LEVEL:-INFO}"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - files:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.db import redis; raise SystemExit(0 if redis.exists('careerpilot:worker') else 1)"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+      start_period: 25s
+
+  scheduler:
+    <<: *backend
+    networks: [default, data]
+    mem_limit: 512m
+    restart: on-failure
+    command: ["python", "-m", "app.beat"]
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from app.db import config,redis; raise SystemExit(0 if not config.scheduler_enabled or redis.exists('careerpilot:scheduler') else 1)"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+      start_period: 30s
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      POSTGRES_DB: careerpilot
+      POSTGRES_USER: careerpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a PostgreSQL password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$POSTGRES_PASSWORD\" psql -h 127.0.0.1 -U careerpilot -d careerpilot -Atqc 'SELECT 1' | grep -qx 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [data]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set a Redis password}
+    command: ["sh", "-ec", "exec redis-server --appendonly yes --requirepass \"$$REDISCLI_AUTH\""]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+networks:
+  data:
+    internal: true
+
+volumes:
+  files:
+  postgres:
+  redis:
