@@ -30,3 +30,5 @@ Phase 07 must use existing domain workers and write queue intent and stage reser
 Keep recruitment mail read-only and untrusted. Store bounded evidence and scope all associations to the candidate. A recruitment message must never provide submission authorization. Record outbound notification attempts before calling Telegram and preserve uncertain delivery.
 
 Use the JobRovo brand in user-facing content. Preserve existing database, Redis, storage, OAuth and repository identifiers. Separate controlled validation, live provider evidence and target-host readiness in release documentation.
+
+Phase 10 keeps the base Compose definition suitable for Coolify with external PostgreSQL and Redis. Keep controlled fixtures isolated in the separate overlay. Record source and image revisions and distinguish isolated release evidence from actual deployment, live integrations and real submission outcomes.

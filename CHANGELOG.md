@@ -59,3 +59,15 @@
 - Adopted JobRovo branding and the configurable deployment example `jobrovo.online`.
 - Added owned browser-profile reuse, session bounds, runtime capacity reporting and an independent employer-feed schedule.
 - Serialized AI budget checks across workloads and added task caps and source and estimated cost attribution.
+
+## Phase 10 release candidate
+
+- Reduced the frontend image build's intermediate storage usage.
+- Added Compose memory ceilings, least-privilege process startup options and backend-readiness gating for the frontend.
+- Added production topology checks, Coolify deployment and rollback runbooks, and separate acceptance criteria.
+
+## Phase 10.1 brand and workspace refresh
+
+- Added the approved light and reversed JobRovo lockups, orbital navigation mark, favicons and browser metadata.
+- Applied shared light and dark tokens, local variable fonts, status badges and responsive controls across the workspace.
+- Added grouped navigation, a keyboard-operable mobile drawer, and dedicated Agent and Action Required views using existing workflows.

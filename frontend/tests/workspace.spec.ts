@@ -12,6 +12,17 @@ test("redirects signed-out workspace requests to sign-in", async ({ page }) => {
   expect((await page.request.get("/api/v1/profile")).status()).toBe(401);
 });
 
+test("serves the approved JobRovo lockup and icons", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("img", { name: "JobRovo, AI Career Agent" })).toBeVisible();
+  for (const asset of ["logo-light.png", "logo-dark.png", "orbital-mark.png", "favicon.ico", "apple-touch-icon.png"]) {
+    const response = await page.request.get(`/brand/${asset}`);
+    expect(response.ok()).toBe(true);
+    expect(response.headers()["content-type"]).toMatch(/^image\//);
+  }
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/brand/favicon.ico");
+});
+
 test("supports onboarding, configuration, file storage and real diagnostics", async ({ page }) => {
   if (!email || !temporaryPassword || !testPassword) {
     throw new Error("Provide disposable administrator credentials and CAREERPILOT_TEST_NEW_PASSWORD.");
@@ -77,6 +88,13 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await expect(page.locator("summary").filter({ hasText: "Scheduled" }).first()).toContainText("Succeeded");
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  const navigation = page.getByRole("dialog", { name: "Workspace navigation" });
+  await expect(navigation).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Live Browser" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(navigation).toBeHidden();
+  await expect(page.getByRole("button", { name: "Open navigation" })).toBeFocused();
   await page.getByRole("button", { name: "Open navigation" }).click();
   await page.getByRole("link", { name: "Dashboard", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();

@@ -13,3 +13,5 @@ Live integration acceptance depends on authorized provider checks. Production op
 Validation covered the 93 passing baseline and Phase 09 backend regression cases, with 15 optional cases skipped in that run. It also covered four focused Phase 09 checks, including the new duplicate email-authentication header regression. The private-stack tests exercised fixture API and browser submission, adaptive preparation with an unresolved answer, graphical sign-in persistence, Playwright and Browser Use takeover, Celery delivery and controlled agent execution. The initial storage-related browser failures passed on rerun.
 
 All 11 Chromium workspace tests passed, including mobile document preparation and manual handoff, scheduled diagnostics, and recruitment analytics. Compose validation, migration head verification and standalone health checks passed. See the [benchmark results](PERFORMANCE_BENCHMARKS.md), [restore rehearsal](BACKUP_AND_RESTORE.md) and [image build results](PRODUCTION_BUILD_VALIDATION.md).
+
+Phase 10 deployment and release gates are tracked independently in the [production acceptance report](PRODUCTION_ACCEPTANCE_REPORT.md).

@@ -47,14 +47,36 @@ const stageName: Record<string, string> = {
   assessment: "Assessment", documents: "Documents", application: "Application", browser: "Browser preparation", submission: "Submission",
 };
 
+export function useActionRequired(enabled = true) {
+  return useQuery({
+    queryKey: ["agent-inbox"], queryFn: () => api<Intervention[]>("/agent/action-required"),
+    enabled, refetchInterval: 10000,
+  });
+}
+
+function ActionItems({ inbox }: { inbox: ReturnType<typeof useActionRequired> }) {
+  if (inbox.isPending) return <p className="loading" role="status">Checking for work that needs your attention…</p>;
+  if (inbox.error) return <p className="notice error" role="alert">{inbox.error.message}</p>;
+  if (!inbox.data?.length) return <div className="empty"><strong>You’re all caught up</strong>
+    <p>Applications and documents that need a decision will appear here.</p></div>;
+  return <ul className="record-list action-list">{inbox.data.map(item => <li key={item.id}>
+    <Link className="text-link" href={item.href}>{item.title ?? "Application"}{item.employer && ` · ${item.employer}`}</Link>
+    <p>{item.reason}</p>
+  </li>)}</ul>;
+}
+
+export function ActionRequiredPage() {
+  const inbox = useActionRequired();
+  return <><div className="page-heading"><div><h1>Action Required</h1>
+    <p>Review applications and documents waiting for your input.</p></div></div>
+    <section className="panel" aria-label="Pending decisions"><ActionItems inbox={inbox} /></section></>;
+}
+
 export function AgentPanel({ settings = false }: { settings?: boolean }) {
   const identity = useIdentity();
   const client = useQueryClient();
   const agent = useQuery({ queryKey: ["agent"], queryFn: () => api<Agent>("/agent"), refetchInterval: 10000 });
-  const inbox = useQuery({
-    queryKey: ["agent-inbox"], queryFn: () => api<Intervention[]>("/agent/action-required"),
-    enabled: !settings, refetchInterval: 10000,
-  });
+  const inbox = useActionRequired(!settings);
   const capacity = useQuery({
     queryKey: ["agent-browser-capacity"],
     queryFn: () => api<{ status: string }>("/agent/browser-capacity"),
@@ -122,7 +144,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
       <label className="check"><input name="fixture_authorized" type="checkbox" defaultChecked={value.policy.fixture_authorized} />Allow automatic submissions to the isolated test portal</label>
       <button className="button primary" disabled={write.isPending}>Save agent settings</button>
     </form> : <>
-      <p role="status">{text(value.state)} · {modes[value.policy.mode]}</p>
+      <p role="status"><span className={`badge ${value.state === "active" ? "good" : "neutral"}`}><i />{text(value.state)}</span> · {modes[value.policy.mode]}</p>
       {capacity.data && <p>Browser {capacity.data.status}</p>}
       {value.next_discovery_at && value.state === "active" && <p>Next discovery API run {new Date(value.next_discovery_at).toLocaleString()}</p>}
       {value.next_feed_at && value.state === "active" && <p>Next employer feed run {new Date(value.next_feed_at).toLocaleString()}</p>}
@@ -142,12 +164,8 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
       </div>
       {value.issues.length > 0 && <ul className="record-list">{value.issues.map(issue =>
         <li key={issue.message}><strong>{issue.severity === "blocking" ? "Required" : "Review"}</strong> · {issue.message}</li>)}</ul>}
-      <h3>Action required</h3>
-      {inbox.data?.length === 0 && <p>No applications or documents need your attention.</p>}
-      <ul className="record-list">{inbox.data?.map(item => <li key={item.id}>
-        <Link className="text-link" href={item.href}>{item.title ?? "Application"}{item.employer && ` · ${item.employer}`}</Link>
-        <p>{item.reason}</p>
-      </li>)}</ul>
+      <div className="section-row"><h3>Action required</h3><Link className="text-link" href="/actions">View queue</Link></div>
+      <ActionItems inbox={inbox} />
       <h3>Pipeline activity</h3>
       {Object.keys(value.counts).length > 0 && <p>{Object.entries(value.counts).map(([stage, count]) => `${stageName[stage] ?? stage} ${count}`).join(" · ")}</p>}
       <ul className="record-list">{value.activity.map(item => <li key={item.id}>

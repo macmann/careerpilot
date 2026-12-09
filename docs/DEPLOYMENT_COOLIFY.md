@@ -87,3 +87,7 @@ Phase 06.4 requires applying migration `0011_browser_preparation` before restart
 Phase 07 requires migration `0012_candidate_agent` before restarting backend, worker and scheduler. Keep a single scheduler and the existing private browser network. No production deployment was performed during Phase 07 validation.
 
 Phase 08 requires migration `0013_recruitment_lifecycle` before restarting the backend, worker and scheduler. Telegram is optional and uses the existing runtime's outbound HTTPS and the application-managed token.
+
+## Phase 10 release
+
+Use the [production deployment runbook](PRODUCTION_DEPLOYMENT_RUNBOOK.md) with the base `docker-compose.yml`. Run the [production smoke tests](PRODUCTION_SMOKE_TESTS.md) and record actual results before enabling provider schedules. See [rollback](PRODUCTION_ROLLBACK.md) for a failed release.

@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { EmptyState, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -51,10 +52,10 @@ export function RecruitmentPage({ interviews = false }: { interviews?: boolean }
         onChange={event => { setUnmatched(event.target.checked); setOffset(0); }} />Unmatched messages only</label>}
     </div>
     {messages.isPending && <p role="status">Loading recruitment events…</p>}
-    {messages.data?.length === 0 && <p>No events in this view.</p>}
-    <ul className="record-list">{messages.data?.map(item => <li className="phase-record" key={item.id}>
+    {messages.data?.length === 0 && <EmptyState title="No events in this view." />}
+    <ul className="record-list">{messages.data?.map(item => <li className="panel phase-record work-card" key={item.id}>
       <h3>{item.evidence.subject ?? item.vacancy ?? label(item.category)}</h3>
-      <p>{label(item.category)} · {label(item.association)}{item.occurred_at && ` · ${date(item.occurred_at)}`}</p>
+      <p><StatusBadge tone={item.category === "rejected" ? "bad" : item.association === "unmatched" ? "warn" : "neutral"}>{label(item.category)}</StatusBadge> · {label(item.association)}{item.occurred_at && ` · ${date(item.occurred_at)}`}</p>
       {item.evidence.interview_at && <p>Interview time {date(item.evidence.interview_at)}</p>}
       {item.evidence.suggestion && <p>AI suggestion for review: {label(item.evidence.suggestion)}</p>}
       {item.vacancy && <p>Application: {item.vacancy}</p>}
@@ -122,7 +123,7 @@ export function RecruitmentAnalytics() {
     queryFn: () => api<{ real: Metrics; fixture: Metrics; attribution: Attribution }>(`/recruitment/analytics?days=${days}`),
   });
   return <section className="phase-content">
-    <h1>Application analytics</h1>
+    <div className="page-heading"><div><h1>Application analytics</h1><p>Review confirmed submissions, recruitment outcomes, and recorded costs by period.</p></div></div>
     <label>Submission cohort<select value={days} onChange={event => setDays(Number(event.target.value))}>
       <option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last year</option>
     </select></label>
@@ -130,7 +131,7 @@ export function RecruitmentAnalytics() {
     {data.isPending && <p role="status">Loading application analytics…</p>}
     {data.data && [["Real applications", data.data.real], ["Controlled fixtures", data.data.fixture]].map(([heading, metrics]) =>
       <section className="panel" key={String(heading)}><h2>{String(heading)}</h2>
-        <dl>{Object.entries(metrics).map(([key, value]) => <div key={key}><dt>{label(key)}</dt>
+        <dl className="job-stats">{Object.entries(metrics).map(([key, value]) => <div key={key}><dt>{label(key)}</dt>
           <dd>{value === null ? "Insufficient data" : key.endsWith("_rate") ? `${Math.round(value * 100)}%` : value}</dd></div>)}</dl></section>)}
     {data.data?.attribution && <>
       <section className="panel"><h2>First observed source</h2>

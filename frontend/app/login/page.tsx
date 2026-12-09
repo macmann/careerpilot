@@ -1,10 +1,11 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, Compass, ShieldCheck } from "lucide-react";
+import { ArrowRight, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { Brand } from "@/components/brand";
 import { api } from "@/lib/api";
 
 const schema = z.object({ email: z.email(), password: z.string().min(1, "Enter your password").max(128) });
@@ -14,13 +15,13 @@ export default function Login() {
   const { register, handleSubmit, formState } = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema) });
   return <main className="signin">
     <section className="signin-intro">
-      <div className="brand"><span className="brand-icon"><Compass size={22} /></span> JobRovo</div>
-      <div><p className="eyebrow">PERSONAL WORKSPACE</p><h1>Your career, in focus.</h1>
-        <p>Set up your candidate profile, manage documents, and keep track of your career operations in one private workspace.</p></div>
+      <Brand variant="full" />
+      <div><h1>Find your next opportunity.</h1>
+        <p>Discover relevant jobs, understand how you match, and prepare applications you can review before sending.</p></div>
       <div className="signin-note"><ShieldCheck size={18} /> Self-hosted workspace</div>
     </section>
     <section className="signin-content"><div className="signin-form">
-      <p className="eyebrow">CAREERPILOT AI</p><h2>Sign in</h2><p className="muted">Use your workspace credentials to continue.</p>
+      <h2>Sign in</h2><p className="muted">Use your workspace credentials to continue.</p>
       <form className="form" onSubmit={handleSubmit(async (values) => {
         setError("");
         try {

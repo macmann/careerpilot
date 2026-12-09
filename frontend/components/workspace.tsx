@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowRight, Check, CircleHelp, Clock3, FileText, ListChecks, Play, Plus, Server, UserRound } from "lucide-react";
+import { ArrowRight, BellRing, BriefcaseBusiness, Check, CircleHelp, Clock3, FileText, ListChecks, Play, Plus, ScanSearch, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type Identity } from "@/lib/api";
@@ -13,7 +13,7 @@ import { DiscoveredJobs, DiscoverySummary } from "./jobs";
 import { useIdentity } from "./shell";
 import { PreparedDocuments } from "./documents";
 import { ApplicationsPage } from "./applications";
-import { AgentPanel } from "./agent";
+import { ActionRequiredPage, AgentPanel, useActionRequired } from "./agent";
 import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
 import { LiveBrowserPage } from "./browser";
 
@@ -145,22 +145,28 @@ export function Dashboard() {
   const health = useApi<Health>(identity.role === "admin" ? "/admin/system" : "/status", 10000);
   const runs = useApi<Run[]>("/executions?limit=5", 4000);
   const admin = identity.role === "admin";
-  const readiness = useApi<{ completeness: number; ready_for_assessment: boolean }>("/profile/completeness");
+  const jobs = useApi<{ vacancies: number }>("/discovery/statistics", 12000);
+  const applications = useQuery({
+    queryKey: ["recruitment", "analytics", 30],
+    queryFn: () => api<{ real: { submitted: number; interviews: number } }>("/recruitment/analytics?days=30"),
+  });
+  const actions = useActionRequired();
   const loaded = profile.isSuccess && settings.isSuccess;
+  const metric = (value: number | undefined, waiting: boolean) => waiting ? "…" : value ?? "Unavailable";
   const tiles = [
-    { title: "Candidate profile", value: readiness.isPending ? "Loading" : readiness.isError ? "Unavailable" : `${readiness.data?.completeness ?? 0}% complete`,
-      detail: profile.data?.display_name || "Your candidate information", icon: UserRound, href: "/profile" },
-    { title: "Execution", value: settings.isPending ? "Loading" : settings.isError ? "Unavailable" : settings.data?.execution_enabled ? "Enabled" : "Paused",
-      detail: "Diagnostic execution preference", icon: Activity, href: "/settings" },
-    { title: "Background worker", value: health.isPending ? "Loading" : health.data?.worker ? "Online" : "Unavailable",
-      detail: "Processes diagnostics and candidate tasks", icon: Server, href: admin ? "/administration" : "/executions" },
+    { title: "Discovered vacancies", value: metric(jobs.data?.vacancies, jobs.isPending),
+      detail: "Unique vacancies in your workspace", icon: ScanSearch, href: "/jobs" },
+    { title: "Confirmed applications", value: metric(applications.data?.real.submitted, applications.isPending),
+      detail: "Real submissions · last 30 days", icon: BriefcaseBusiness, href: "/analytics" },
+    { title: "Action required", value: metric(actions.data?.length, actions.isPending),
+      detail: "Applications and documents to review", icon: BellRing, href: "/actions" },
   ];
   return <>
-    <Heading title="Dashboard" description="Monitor your workspace setup and system activity." action={admin && <RunAction />} />
-    <AgentPanel />
+    <Heading title="Dashboard" description={`Welcome, ${identity.display_name}. Review your job search and see what needs your attention.`} action={admin && <RunAction />} />
     <div className="metric-grid">{tiles.map(({ title, value, detail, icon: Icon, href }) =>
-      <Link className="panel metric" key={title} href={href}><div><span className="tile-icon"><Icon size={20} /></span><ArrowRight size={16} /></div>
+      <Link className="panel metric" key={title} href={href}><div><span className="tile-icon"><Icon size={20} aria-hidden="true" /></span><ArrowRight size={16} aria-hidden="true" /></div>
         <h2>{title}</h2><strong>{value}</strong><p>{detail}</p></Link>)}</div>
+    <AgentPanel />
     <div className="dashboard-grid">
       <CandidateReadiness />
       <DiscoverySummary />
@@ -241,8 +247,7 @@ function LegacyProfile() {
 function SettingsPage() {
   const settings = useApi<Settings>("/settings");
   const action = useAction<Settings>("/settings", "PUT", ["/settings", "/schedules", "/audit-events"]);
-  return <><Heading title="Agent Settings" description="Manage the defaults used in your workspace." />
-    <Panel title="General preferences"><ErrorMessage error={settings.error} />{settings.isPending && <Loading />}
+  return <><Panel title="General preferences"><ErrorMessage error={settings.error} />{settings.isPending && <Loading />}
       {settings.data && <form className="form" onSubmit={(event) => {
         const input = formValues(event);
         action.mutate({ timezone: input.timezone, locale: input.locale,
@@ -290,7 +295,7 @@ function DocumentsPage() {
   const [offset, setOffset] = usePage();
   const documents = useApi<Document[]>(`/files?offset=${offset}`);
   const upload = useAction("/files", "POST", ["/files", "/audit-events"]);
-  return <><Heading title="Documents" description="Upload, download, and manage your private PDFs." />
+  return <><Heading title="Documents" description="Review tailored CVs and cover letters, approve application packages and manage private files." />
     <PreparedDocuments />
     <Panel title="Upload document"><form className="form" onSubmit={(event) => {
       event.preventDefault();
@@ -433,9 +438,19 @@ export function Section({ section }: { section: string }) {
     case "profile": return <CandidateProfile legacy={<LegacyProfile />} />;
     case "jobs": return <DiscoveredJobs />;
     case "assessments": return <AssessmentsPage />;
-    case "settings": return <><section id="agent"><AgentPanel settings /></section><SettingsPage /><LocationPreferences /><CandidateSettings /></>;
+    case "settings": return <><Heading title="Agent Settings" description="Set your operating policy and workspace preferences." />
+      <nav className="settings-index" aria-label="Settings sections">
+        <a href="#agent">Agent policy</a><a href="#general">General</a>
+        <a href="#locations">Locations</a><a href="#preferences">Candidate preferences</a>
+      </nav>
+      <section id="agent" aria-label="Agent policy"><AgentPanel settings /></section>
+      <section id="general" aria-label="General preferences"><SettingsPage /></section>
+      <section id="locations" aria-label="Location preferences"><LocationPreferences /></section>
+      <section id="preferences" aria-label="Candidate preferences"><CandidateSettings /></section></>;
     case "documents": return <DocumentsPage />;
     case "applications": return <ApplicationsPage />;
+    case "agent": return <><Heading title="Agent" description="Manage discovery, preparation and application workflows." /><AgentPanel /></>;
+    case "actions": return <ActionRequiredPage />;
     case "browser": return <LiveBrowserPage />;
     case "integrations": return <><IntegrationsPage /><TelegramSettings /></>;
     case "mailbox": return <RecruitmentPage />;
