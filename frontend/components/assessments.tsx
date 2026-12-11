@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { TabSections } from "./tab-sections";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
@@ -290,17 +291,14 @@ function QualifiedJobs() {
 }
 
 export function AssessmentsPage() {
-  const [view, setView] = useState("runs");
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Assessments</h1>
       <p>Compare verified professional evidence, mandatory languages, and other eligibility requirements.</p></div></div>
-    <label>Assessment view<select value={view} onChange={event => setView(event.target.value)}>
-      <option value="runs">Runs and usage</option><option value="qualified">Qualified vacancies</option>
-      <option value="review">Review queue</option><option value="settings">Assessment settings</option>
-    </select></label>
-    {view === "runs" && <><AssessmentSummary /><RunList /></>}
-    {view === "qualified" && <QualifiedJobs />}
-    {view === "review" && <ReviewQueue />}
-    {view === "settings" && <AssessmentSettings />}
+    <TabSections label="Assessment sections" tabs={[
+      { id: "runs", label: "Runs and usage", content: <><AssessmentSummary /><RunList /></> },
+      { id: "qualified", label: "Qualified vacancies", content: <QualifiedJobs /> },
+      { id: "review", label: "Review queue", content: <ReviewQueue /> },
+      { id: "settings", label: "Assessment settings", content: <AssessmentSettings /> },
+    ]} />
   </div>;
 }

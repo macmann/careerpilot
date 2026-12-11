@@ -3,10 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, BellRing, BriefcaseBusiness, Check, CircleHelp, Clock3, FileText, ListChecks, Play, Plus, ScanSearch, UserRound } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type Identity } from "@/lib/api";
 import { navigation } from "@/lib/navigation";
-import { CandidateProfile, CandidateReadiness, CandidateSettings, ProviderSettings } from "./candidate";
+import { AIUsage, Assessment, CandidateProfile, CandidateReadiness, DocumentSettings, JobPreferences, ProviderSettings, Settings as DomainSettings } from "./candidate";
 import { AssessmentSummary, AssessmentsPage } from "./assessments";
 import { IntegrationHub, LocationPreferences } from "./integrations";
 import { DiscoveredJobs, DiscoverySummary } from "./jobs";
@@ -17,6 +17,8 @@ import { ActionRequiredPage, AgentPanel, useActionRequired } from "./agent";
 import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
 import { LiveBrowserPage } from "./browser";
 import { QACenter } from "./qa";
+import { TabSections } from "./tab-sections";
+import { useSearchParams } from "next/navigation";
 import { RegionalSelect } from "./regional-select";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
@@ -181,7 +183,7 @@ export function Dashboard() {
             <small>Your workspace password is configured.</small></div><Badge value="Complete" /></li>
           <li><span className={`step-icon ${profile.data ? "done" : ""}`}>{profile.data ? <Check size={17} /> : <UserRound size={17} />}</span>
             <div><strong>Set up your candidate profile</strong><small>Add your name, location and application locale.</small></div>
-            <Link href="/profile" className="text-link">{profile.data ? "Edit" : "Set up"} <ArrowRight size={14} /></Link></li>
+            <Link href="/profile?tab=personal" className="text-link">{profile.data ? "Edit" : "Set up"} <ArrowRight size={14} /></Link></li>
           <li><span className="step-icon"><ListChecks size={17} /></span><div><strong>Review agent settings</strong>
             <small>Check timezone and execution preferences.</small></div><Link href="/settings" className="text-link">Review <ArrowRight size={14} /></Link></li>
         </ul>}
@@ -248,6 +250,7 @@ function LegacyProfile() {
 }
 
 function SettingsPage() {
+  const localeId = useId();
   const settings = useApi<Settings>("/settings");
   const action = useAction<Settings>("/settings", "PUT", ["/settings", "/schedules", "/audit-events"]);
   return <><Panel title="General preferences"><ErrorMessage error={settings.error} />{settings.isPending && <Loading />}
@@ -259,7 +262,11 @@ function SettingsPage() {
       }}>
         <div className="field-grid">
           <RegionalSelect name="timezone" label="Application timezone" kind="timezone" initial={settings.data.timezone} />
-          <label>Interface locale<input name="locale" required defaultValue={settings.data.locale} /><small>Used for date and time formatting.</small></label>
+          <div className="form-field">
+            <label htmlFor={localeId}>Interface locale</label>
+            <input id={localeId} name="locale" required defaultValue={settings.data.locale} aria-describedby={`${localeId}-hint`} />
+            <small id={`${localeId}-hint`}>Used for date and time formatting.</small>
+          </div>
           <label>Diagnostic interval (minutes)<input name="diagnostic_interval_minutes" required type="number" min={1} max={1440}
             defaultValue={settings.data.diagnostic_interval_minutes} /></label>
         </div>
@@ -271,7 +278,6 @@ function SettingsPage() {
       </form>}
     </Panel>
     <Panel title="Security"><Link href="/account" className="text-link">Account security <ArrowRight size={15} /></Link></Panel>
-    <Panel title="Planned settings"><p className="muted">Job Discovery, Assessment, Documents, Automation, Notifications, AI Providers, and Browser.</p></Panel>
   </>;
 }
 
@@ -296,25 +302,35 @@ function Pagination({ offset, setOffset, count }: { offset: number; setOffset: (
 
 function DocumentsPage() {
   const [offset, setOffset] = usePage();
-  const documents = useApi<Document[]>(`/files?offset=${offset}`);
-  const upload = useAction("/files", "POST", ["/files", "/audit-events"]);
   return <><Heading title="Documents" description="Review tailored CVs and cover letters, approve application packages and manage private files." />
-    <PreparedDocuments />
-    <Panel title="Upload document"><form className="form" onSubmit={(event) => {
+    <TabSections label="Document sections" tabs={[
+      { id: "application", label: "Application documents", content: <PreparedDocuments /> },
+      { id: "upload", label: "Upload", content: <DocumentUpload onUploaded={() => setOffset(0)} /> },
+      { id: "stored", label: "Stored documents", content: <StoredDocuments offset={offset} setOffset={setOffset} /> },
+    ]} />
+  </>;
+}
+
+function DocumentUpload({ onUploaded }: { onUploaded: () => void }) {
+  const upload = useAction("/files", "POST", ["/files", "/audit-events"]);
+  return <Panel title="Upload document"><form className="form" onSubmit={(event) => {
       event.preventDefault();
       const form = event.currentTarget;
-      upload.mutate(new FormData(form), { onSuccess: () => { form.reset(); setOffset(0); } });
+      upload.mutate(new FormData(form), { onSuccess: () => { form.reset(); onUploaded(); } });
     }}><label>PDF file<input type="file" name="file" accept=".pdf,application/pdf" required /></label>
       <ActionStatus action={upload} success="File uploaded." /><button className="button primary" disabled={upload.isPending}>Upload PDF</button>
-    </form></Panel>
-    <Panel title="Stored documents"><ErrorMessage error={documents.error} />{documents.isPending && <Loading />}
+    </form></Panel>;
+}
+
+function StoredDocuments({ offset, setOffset }: { offset: number; setOffset: (offset: number) => void }) {
+  const documents = useApi<Document[]>(`/files?offset=${offset}`);
+  return <Panel title="Stored documents"><ErrorMessage error={documents.error} />{documents.isPending && <Loading />}
       {documents.data?.length === 0 && <div className="empty"><FileText size={24} /><strong>No documents on this page</strong></div>}
       {documents.data && <><ul className="record-list">{documents.data.map((file) => <li className="record-summary" key={file.id}>
         <div><a className="text-link" href={`/api/v1/files/${file.id}`}>{file.original_filename}</a><small>{file.size.toLocaleString()} bytes</small></div>
         <DeleteButton path={`/files/${file.id}`} refresh="/files" name={file.original_filename} />
       </li>)}</ul><Pagination offset={offset} setOffset={setOffset} count={documents.data.length} /></>}
-    </Panel>
-  </>;
+    </Panel>;
 }
 
 function CredentialEditor({ provider }: { provider: string }) {
@@ -329,11 +345,25 @@ function CredentialEditor({ provider }: { provider: string }) {
 }
 
 function IntegrationsPage() {
+  const query = useSearchParams();
+  return <><Heading title="Integrations" description="Configure providers, external connections and credentials." />
+    <TabSections vertical label="Integration sections" fallback={query.has("gmail") ? "email" : undefined} tabs={[
+      { id: "ai-provider", label: "AI provider", content: <ProviderSettings /> },
+      { id: "model-routing", label: "Model routing", content: <DomainSettings domain="ai-routing" title="Per-task model routing" /> },
+      { id: "usage", label: "Usage and budgets", content: <><DomainSettings domain="ai-budgets" title="AI budgets and model pricing" /><AIUsage /></> },
+      { id: "job-sources", label: "Job sources", content: <IntegrationHub group="sources" /> },
+      { id: "mcp", label: "MCP integrations", content: <IntegrationHub group="mcp" /> },
+      { id: "email", label: "Email", content: <IntegrationHub group="email" /> },
+      { id: "notifications", label: "Notifications", content: <TelegramSettings /> },
+      { id: "credentials", label: "Credentials", content: <Credentials /> },
+    ]} />
+  </>;
+}
+
+function Credentials() {
   const credentials = useApi<Credential[]>("/credentials");
   const [provider, setProvider] = useState("openai-compatible");
-  return <><Heading title="Integrations" description="Configure AI connectivity and manage integration credentials." />
-    <ProviderSettings />
-    <IntegrationHub />
+  return <>
     <Panel title="Credential vault"><label className="select-label">Provider<select value={provider} onChange={(event) => setProvider(event.target.value)}>
       <option value="openai-compatible">OpenAI-compatible</option><option value="gmail">Gmail</option>
       <option value="microsoft-graph">Microsoft Graph</option><option value="telegram">Telegram</option>
@@ -413,6 +443,18 @@ function Accounts() {
 }
 
 function Administration() {
+  return <><Heading title="Administration" description="Manage system health, diagnostic schedules, and workspace accounts." action={<RunAction />} />
+    <TabSections label="Administration sections" legacy={{ qa: "debug" }} tabs={[
+      { id: "overview", label: "Overview", content: <AdministrationHealth /> },
+      { id: "users", label: "Users", content: <Accounts /> },
+      { id: "schedules", label: "Schedules", content: <ScheduleEditor /> },
+      { id: "audit-logs", label: "Audit logs", content: <Panel title="Audit events"><AuditList /></Panel> },
+      { id: "debug", label: "Debug", content: <QACenter /> },
+    ]} />
+  </>;
+}
+
+function AdministrationHealth() {
   const health = useApi<Health>("/admin/system", 10000);
   const frontend = useQuery({ queryKey: ["frontend-health"], refetchInterval: 10000,
     queryFn: async () => {
@@ -420,12 +462,10 @@ function Administration() {
       return probe.ok && (await probe.json()).status === "ok";
     },
   });
-  return <><Heading title="Administration" description="Manage system health, diagnostic schedules, and workspace accounts." action={<RunAction />} />
-    <Panel title="Service health"><ErrorMessage error={health.error} />{health.isPending && <Loading />}
+  return <Panel title="Service health"><ErrorMessage error={health.error} />{health.isPending && <Loading />}
       {health.data && <ComponentList values={{
         ...(frontend.isPending ? {} : { frontend: frontend.data === true }), ...health.data,
-      }} />}</Panel>
-    <ScheduleEditor /><Accounts /><Panel title="Audit events"><AuditList /></Panel><h2>Debug</h2><QACenter /></>;
+      }} />}</Panel>;
 }
 
 export function Section({ section }: { section: string }) {
@@ -442,20 +482,32 @@ export function Section({ section }: { section: string }) {
     case "jobs": return <DiscoveredJobs />;
     case "assessments": return <AssessmentsPage />;
     case "settings": return <><Heading title="Agent Settings" description="Set your operating policy and workspace preferences." />
-      <nav className="settings-index" aria-label="Settings sections">
-        <a href="#agent">Agent policy</a><a href="#general">General</a>
-        <a href="#locations">Locations</a><a href="#preferences">Candidate preferences</a>
-      </nav>
-      <section id="agent" aria-label="Agent policy"><AgentPanel settings /></section>
-      <section id="general" aria-label="General preferences"><SettingsPage /></section>
-      <section id="locations" aria-label="Location preferences"><LocationPreferences /></section>
-      <section id="preferences" aria-label="Candidate preferences"><CandidateSettings /></section></>;
+      <TabSections vertical label="Settings sections" legacy={{ agent: "agent-policy", general: "general", locations: "locations", preferences: "job-preferences" }} tabs={[
+        { id: "general", label: "General", description: "Set the workspace locale and timezone used to display dates and times.",
+          content: <SettingsPage /> },
+        { id: "agent-policy", label: "Agent policy", description: "Choose an operating mode, schedule and workload limits for the agent.",
+          content: <AgentPanel settings /> },
+        { id: "job-preferences", label: "Job preferences", description: "Define the roles and conditions the agent should look for when reviewing jobs.",
+          content: <JobPreferences /> },
+        { id: "locations", label: "Locations", description: "Choose target countries and cities, and which work arrangements to consider.",
+          content: <LocationPreferences /> },
+        { id: "job-discovery", label: "Job discovery", description: "Choose which sources the agent can use to find vacancies.",
+          content: <><DomainSettings domain="sources" title="Job Sources" /><Link className="button" href="/jobs?tab=sources">Manage employer feeds and discovery queries</Link></> },
+        { id: "assessment", label: "Assessment", description: "Set professional scoring and mandatory language rules independently.",
+          content: <Assessment /> },
+        { id: "documents", label: "Documents", description: "Set how tailored documents may use verified candidate information.",
+          content: <DocumentSettings /> },
+        { id: "automation", label: "Automation", description: "Choose when the agent should pause for review or request approval.",
+          content: <DomainSettings domain="automation" title="Automation Settings" /> },
+        { id: "browser", label: "Browser", description: "Set the limits and behavior of adaptive browser sessions.",
+          content: <DomainSettings domain="adaptive-browser" title="Browser Automation" /> },
+      ]} /></>;
     case "documents": return <DocumentsPage />;
     case "applications": return <ApplicationsPage />;
     case "agent": return <><Heading title="Agent" description="Manage discovery, preparation and application workflows." /><AgentPanel /></>;
     case "actions": return <ActionRequiredPage />;
     case "browser": return <LiveBrowserPage />;
-    case "integrations": return <><IntegrationsPage /><TelegramSettings /></>;
+    case "integrations": return <IntegrationsPage />;
     case "mailbox": return <RecruitmentPage />;
     case "interviews": return <RecruitmentPage interviews />;
     case "analytics": return <RecruitmentAnalytics />;

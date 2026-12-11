@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { TabSections } from "./tab-sections";
 import { CalendarClock, ChevronLeft, ChevronRight, ClipboardList, Layers3, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -386,7 +387,7 @@ function DiscoverySettings() {
     "discovery-limits": "Resource limits" } as const;
   return <>
     <Panel heading="Source availability">
-      <Link className="text-link" href="/integrations">Configure discovery APIs, MCP and Gmail</Link>
+      <Link className="text-link" href="/integrations?tab=job-sources">Configure discovery integrations</Link>
       <Notice error={sources.error ?? settings.error ?? schemas.error} waiting={sources.isPending || settings.isPending} />
       <ul className="record-list">{Object.entries(sources.data?.capabilities ?? {}).map(([key, info]) =>
         <li className="phase-record" key={key}><strong>{info.name}</strong> · {info.status}
@@ -407,23 +408,20 @@ function DiscoverySettings() {
           save={(value, done) => write.mutate({ path: `/discovery/configuration/${key}`, method: "PUT", data: value }, { onSuccess: done })} />
       </Panel>)}
     {schemas.data?.query && <QueryEditor schema={schemas.data.query} />}
-    <RunReports />
   </>;
 }
 
 export function DiscoveredJobs() {
-  const [view, setView] = useState("vacancies");
   const router = useRouter();
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Discovered Jobs</h1><p>Find vacancies from employer feeds and keep a history of jobs you import or review.</p></div></div>
-    <label>Jobs view<select value={view} onChange={event => setView(event.target.value)}>
-      <option value="vacancies">Vacancies</option><option value="import">Import jobs</option>
-      <option value="duplicates">Duplicate review</option><option value="discovery">Discovery settings and runs</option>
-    </select></label>
-    {view === "vacancies" && <><DiscoverySummary expanded /><VacancyList onImport={() => setView("import")} /></>}
-    {view === "import" && <ImportJobs onImported={id => router.push(`/jobs/${id}`)} />}
-    {view === "duplicates" && <DuplicateReview />}
-    {view === "discovery" && <DiscoverySettings />}
+    <TabSections label="Job discovery sections" tabs={[
+      { id: "vacancies", label: "Vacancies", content: <><DiscoverySummary expanded /><VacancyList onImport={() => router.push("/jobs?tab=import")} /></> },
+      { id: "import", label: "Import jobs", content: <ImportJobs onImported={id => router.push(`/jobs/${id}`)} /> },
+      { id: "duplicates", label: "Duplicate review", content: <DuplicateReview /> },
+      { id: "sources", label: "Discovery sources", content: <DiscoverySettings /> },
+      { id: "history", label: "Discovery history", content: <RunReports /> },
+    ]} />
   </div>;
 }
 

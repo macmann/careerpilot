@@ -68,7 +68,7 @@ export function RegionalSelect({ name, label, initial, kind, hint }: {
     setIndex(position);
     document.getElementById(`${id}-option-${position}`)?.scrollIntoView({ block: "nearest" });
   }
-  return <div className="regional-field" onBlur={event => {
+  return <div className="form-field regional-field" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) close();
   }}>
     <label htmlFor={id}>{label}</label>

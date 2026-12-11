@@ -175,7 +175,7 @@ function IntegrationActions({ record, mailbox }: { record: Integration; mailbox?
     {action.data?.status && <p role="status">{title(action.data.status)}
       {action.data.results !== undefined && ` · ${action.data.results} results`}
       {action.data.message && ` · ${action.data.message}`}</p>}
-    {action.data?.id && <p role="status">Queued. Follow progress in <Link className="text-link" href="/jobs">Discovered Jobs</Link>.</p>}
+    {action.data?.id && <p role="status">Queued. Follow progress in <Link className="text-link" href="/jobs?tab=history">Discovered Jobs</Link>.</p>}
     {tools && <ul className="record-list">{tools.map(tool => <li className="phase-record" key={tool.name}>
       <strong>{tool.name}</strong><p>{tool.description}</p>
       <details><summary>Input schema</summary><pre className="job-description">{JSON.stringify(tool.input_schema, null, 2)}</pre></details>
@@ -209,38 +209,51 @@ function readOAuthStatus() {
   return new URLSearchParams(window.location.search).get("gmail") ?? "";
 }
 
-export function IntegrationHub() {
+const providerGroups = {
+  sources: (provider: Provider) => provider !== "mcp" && provider !== "gmail",
+  mcp: (provider: Provider) => provider === "mcp",
+  email: (provider: Provider) => provider === "gmail",
+};
+const groupTitles = { sources: "Job source integrations", mcp: "Remote MCP integrations", email: "Email integrations" };
+
+export function IntegrationHub({ group }: { group: keyof typeof providerGroups }) {
   const registry = useRead<Registry>("/integrations", 12000);
   const schema = useRead<{ provider: Schema }>("/integrations/field-schemas");
-  const mail = useRead<Mail>("/integrations/gmail");
+  const mail = useQuery({ queryKey: ["integrations", "/integrations/gmail"],
+    queryFn: () => api<Mail>("/integrations/gmail"), enabled: group === "email" });
   const stats = useRead<Statistics[]>("/discovery/provider-statistics", 12000);
-  const [provider, setProvider] = useState<Provider>("adzuna");
+  const providers = Object.entries(names).filter(([key]) => providerGroups[group](key as Provider));
+  const [provider, setProvider] = useState<Provider>(() => providers[0][0] as Provider);
   const [editing, setEditing] = useState<string | null>(null);
   const oauth = useSyncExternalStore(subscribeToLocation, readOAuthStatus, () => "");
   return <div className="phase-content">
-    <Panel heading="Discovery and email integrations">
-      <p>Authorize job APIs, employer feeds, remote MCP tools, or read-only native alerts. Public Greenhouse and Lever boards are configured in <Link className="text-link" href="/jobs">Discovered Jobs</Link>.</p>
+    <Panel heading={groupTitles[group]}>
+      {group === "sources" && <p>Authorize job APIs and employer feeds. Configure public boards under <Link className="text-link" href="/jobs?tab=sources">Discovered Jobs</Link>.</p>}
+      {group === "mcp" && <p>Manage authorized remote MCP tools used for job discovery.</p>}
+      {group === "email" && <p>Authorize Gmail for native job alerts and recruitment monitoring.</p>}
       <Message error={registry.error ?? schema.error ?? mail.error} waiting={registry.isPending} />
-      {oauth && <p role="status" className={oauth === "connected" ? "notice success" : "notice error"}>
+      {group === "email" && oauth && <p role="status" className={oauth === "connected" ? "notice success" : "notice error"}>
         {oauth === "connected" ? "Gmail mailbox connected." : "Gmail authorization failed. Check the callback URL and expected mailbox, then reconnect."}
       </p>}
       <div className="phase-actions">
-        <label>Integration provider<select value={provider} onChange={event => setProvider(event.target.value as Provider)}>
-          {Object.entries(names).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
-        </select></label>
-        <button className="button primary" disabled={!schema.data} onClick={() => setEditing("new")}>Add integration</button>
+        {providers.length > 1 && <label>Integration provider<select value={provider} onChange={event => setProvider(event.target.value as Provider)}>
+          {providers.map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+        </select></label>}
+        <button className="button primary" disabled={!schema.data} onClick={() => setEditing("new")}>
+          {providers.length > 1 ? "Add integration" : `Add ${names[provider]} integration`}
+        </button>
       </div>
       {editing === "new" && schema.data && <IntegrationEditor key={provider} model={schema.data.provider}
         provider={provider} close={() => setEditing(null)} />}
-      {registry.data?.restricted.length ? <p>Restricted access · {registry.data.restricted.join(", ")}</p> : null}
+      {group === "sources" && registry.data?.restricted.length ? <p>Restricted access · {registry.data.restricted.join(", ")}</p> : null}
     </Panel>
-    <Panel heading="Google OAuth setup">
+    {group === "email" && <Panel heading="Google OAuth setup">
       <p>Enable the Gmail API in your Google Cloud project, configure the OAuth consent screen and add your account as a test user where required. Create a Web application OAuth client and register this exact redirect URI.</p>
       <code className="job-description">{mail.data?.callback_url ?? "Loading callback URL…"}</code>
       <p>JobRovo asks for {mail.data?.scope ?? "Gmail read-only access"}. Use sender or label filters for native job alerts. Recruitment monitoring uses its own filters and saves event evidence without keeping email bodies or attachments. Google testing-mode refresh tokens can expire and require reconnection.</p>
       <a className="text-link" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Google Cloud credentials</a>
-    </Panel>
-    {registry.data?.items.map(record => {
+    </Panel>}
+    {registry.data?.items.filter(record => providerGroups[group](record.provider)).map(record => {
       const meter = stats.data?.find(item => item.integration_id === record.id);
       return <Panel key={record.id} heading={record.name}>
         <p>{names[record.provider]} · {title(record.health.status ?? "configured")} · {record.enabled ? "Enabled" : "Disabled"}</p>
