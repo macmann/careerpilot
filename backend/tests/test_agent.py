@@ -52,6 +52,8 @@ def test_agent_activation_advances_to_one_confirmed_fixture_application(
 ):
     monkeypatch.setattr(config, "scheduler_enabled", True)
     headers, skill, _ = setup_candidate(client, account)
+    if mode == "authorized":
+        settings(client, headers, "/platform/policy", {"maximum_mode": "authorized"})
     description = GERMAN if language_gate else OPTIONAL
     provider_fixture(monkeypatch, skill, description)
     monkeypatch.setattr(

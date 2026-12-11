@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.candidate_schemas import DOMAINS, FACTS, PROFESSIONAL, Jobs, LanguagePolicy, Level, Strict
 from app.db import audit, now, owned
 from app.models import candidate_versions, cv_versions, facts, profiles
+from app.platform_services import PLATFORM_DOMAINS, lock_ai, save_shared, shared
 from app.security import DB, Actor
 
 router = APIRouter()
@@ -60,6 +61,12 @@ def fingerprint(value):
 
 
 def snapshot(db, candidate_id, domain):
+    if domain in PLATFORM_DOMAINS:
+        return shared(db, "ai-provider" if domain == "ai-key-revision" else domain)
+    return candidate_snapshot(db, candidate_id, domain)
+
+
+def candidate_snapshot(db, candidate_id, domain):
     return (
         db.execute(
             sa.select(candidate_versions)
@@ -77,12 +84,21 @@ def snapshot(db, candidate_id, domain):
 
 def configuration(db, candidate_id, domain):
     row = snapshot(db, candidate_id, domain)
-    return row.value if row else DOMAINS[domain]().model_dump(mode="json")
+    values = row.value if row else DOMAINS[domain]().model_dump(mode="json")
+    if domain == "adaptive-browser":
+        personal = candidate_snapshot(db, candidate_id, "browser-profile-selection")
+        if personal is None:
+            personal = candidate_snapshot(db, candidate_id, "adaptive-browser")
+        values = {
+            **values,
+            "default_profile_id": personal.value.get("default_profile_id") if personal else None,
+        }
+    return values
 
 
 def version(db, candidate_id, domain, value):
     """Call while holding the candidate row lock."""
-    previous = snapshot(db, candidate_id, domain)
+    previous = candidate_snapshot(db, candidate_id, domain)
     if previous and previous.value == value:
         return previous.version
     number = previous.version + 1 if previous else 1
@@ -191,9 +207,16 @@ def summary(db, candidate_id):
 
 @router.get("/profile/field-schemas")
 def field_schemas(actor: Actor):
+    settings = {
+        name: schema.model_json_schema()
+        for name, schema in DOMAINS.items()
+        if actor.platform_admin or name not in PLATFORM_DOMAINS
+    }
+    if "adaptive-browser" in settings:
+        settings["adaptive-browser"]["properties"].pop("default_profile_id", None)
     return {
         "facts": {name: schema.model_json_schema() for name, schema in FACTS.items()},
-        "settings": {name: schema.model_json_schema() for name, schema in DOMAINS.items()},
+        "settings": settings,
     }
 
 
@@ -217,7 +240,7 @@ def export_profile(actor: Actor, db: DB):
         "preferences": {
             domain: configuration(db, owner, domain)
             for domain in DOMAINS
-            if domain != "ai-provider"
+            if domain not in PLATFORM_DOMAINS
         },
         "documents": [
             dict(row)
@@ -401,6 +424,8 @@ EDITABLE = set(DOMAINS) - {"ai-provider"}
 def get_config(domain: str, actor: Actor, db: DB):
     if domain not in EDITABLE:
         raise HTTPException(404, "Unknown configuration domain")
+    if domain in PLATFORM_DOMAINS and not actor.platform_admin:
+        raise HTTPException(403, "Managed by the platform administrator")
     return configuration(db, candidate(db, actor), domain)
 
 
@@ -409,6 +434,22 @@ def set_config(domain: str, value: dict, request: Request, actor: Actor, db: DB)
     if domain not in EDITABLE:
         raise HTTPException(404, "Unknown configuration domain")
     clean = validated(DOMAINS[domain], value)
+    if domain in PLATFORM_DOMAINS:
+        if not actor.platform_admin:
+            raise HTTPException(403, "Managed by the platform administrator")
+        if domain == "adaptive-browser":
+            clean["default_profile_id"] = None
+        lock_ai(db)
+        save_shared(db, domain, clean)
+        audit(
+            db,
+            request.state.correlation,
+            "platform.configuration_saved",
+            "platform",
+            actor,
+            details={"domain": domain},
+        )
+        return clean
     owner = candidate(db, actor, lock=True, create=True)
     if domain == "onboarding" and clean["confirmed"]:
         state = summary(db, owner)

@@ -77,6 +77,7 @@ def actor_for(db, token):
                 users.c.email,
                 users.c.display_name,
                 users.c.must_change_password,
+                users.c.platform_admin,
                 workspaces.c.name.label("workspace_name"),
             )
             .select_from(
@@ -134,6 +135,15 @@ def administrator(actor: Actor):
 
 
 Admin = Annotated[sa.RowMapping, Depends(administrator)]
+
+
+def platform_administrator(actor: Actor):
+    if not actor.platform_admin:
+        raise HTTPException(403, "Platform administrator access required")
+    return actor
+
+
+PlatformAdmin = Annotated[sa.RowMapping, Depends(platform_administrator)]
 
 
 def membership(db, user_id):
@@ -199,6 +209,7 @@ def bootstrap():
                 password_hash=hasher.hash(password),
                 status="active",
                 must_change_password=True,
+                platform_admin=True,
             )
             .returning(users.c.id)
         )

@@ -12,6 +12,7 @@ from test_foundation import account, client, login, migrated  # noqa: F401
 
 from app.candidate_jobs import BudgetError, acquire_ai_budget, budget_cost
 from app.db import config, engine, now
+from app.models import profiles
 from app.recruitment_mail import provider_authenticated
 
 ROOT = "/api/v1"
@@ -26,13 +27,32 @@ def test_duplicate_authentication_header_cannot_override_gmail_failure():
     assert provider_authenticated({"payload": {"headers": headers[1:]}})
 
 
-def test_ai_workloads_share_candidate_budget_lock():
-    candidate = uuid4()
+def test_ai_workloads_share_platform_budget_lock(account):
+    _, first_user, first_workspace = account()
+    _, second_user, second_workspace = account()
+    with engine.begin() as db:
+        owners = [
+            db.scalar(
+                profiles.insert()
+                .values(
+                    workspace_id=workspace,
+                    owner_user_id=user,
+                    display_name="Test member",
+                    status="active",
+                    locale="en",
+                    timezone="UTC",
+                    country="",
+                    city="",
+                    description="",
+                )
+                .returning(profiles.c.id)
+            )
+            for user, workspace in ((first_user, first_workspace), (second_user, second_workspace))
+        ]
     with engine.begin() as first, engine.begin() as second:
-        acquire_ai_budget(first, candidate)
-        with pytest.raises(BudgetError, match="using the candidate budget"):
-            acquire_ai_budget(second, candidate)
-        acquire_ai_budget(second, uuid4())
+        acquire_ai_budget(first, owners[0])
+        with pytest.raises(BudgetError, match="Shared AI is busy"):
+            acquire_ai_budget(second, owners[1])
 
 
 def test_task_daily_limit_blocks_without_spending_other_task_budget():
@@ -46,7 +66,7 @@ def test_task_daily_limit_blocks_without_spending_other_task_budget():
     with engine.begin() as db:
         with pytest.raises(BudgetError, match="exhausted"):
             budget_cost(db, uuid4(), budget, "known-model", 100, 100, task="recruitment")
-        with pytest.raises(BudgetError, match="Configure model pricing"):
+        with pytest.raises(BudgetError, match="configure model pricing"):
             budget_cost(db, uuid4(), budget, "unknown-model", 100, 100, task="recruitment")
         assert budget_cost(db, uuid4(), budget, "known-model", 100, 100, task="browser")
 
@@ -109,9 +129,24 @@ def test_owned_browser_profile_reused_with_bounded_session(client, account, monk
     from datetime import datetime
 
     assert datetime.fromisoformat(opened.json()["expires_at"]) <= now() + timedelta(seconds=90)
-    other_headers = login(client, account()[0])
+    other_headers = login(client, account(role="user")[0])
+    assert (
+        client.put(
+            ROOT + "/preferences/adaptive-browser", headers=other_headers, json={}
+        ).status_code
+        == 403
+    )
     assert client.put(
-        ROOT + "/preferences/adaptive-browser", headers=other_headers, json={}
+        ROOT + "/profile",
+        headers=other_headers,
+        json={
+            "display_name": "Other",
+            "locale": "en",
+            "timezone": "UTC",
+            "country": "",
+            "city": "",
+            "description": "",
+        },
     ).is_success
     rejected = client.put(
         ROOT + "/browser/default-profile", headers=other_headers, json={"profile_id": profile["id"]}

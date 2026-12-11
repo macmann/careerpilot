@@ -121,3 +121,7 @@ Use the [production deployment runbook](PRODUCTION_DEPLOYMENT_RUNBOOK.md) with t
 ## Optional QA Automation Center
 
 The self-contained configuration includes an opt-in runner. Use the [QA Automation Center guide](QA_AUTOMATION.md) to enable it, retain its private volume and verify coverage.
+
+## Phase 11.3 platform services
+
+Apply migration 0018_platform_services through the existing one-shot migrate service. Back up PostgreSQL, private files and the existing encryption key together and review the [platform cutover and rollback steps](PHASE_11_3_PLATFORM_ADMINISTRATION.md#migration-and-coolify) before enabling shared providers or provisioning candidates.

@@ -16,8 +16,8 @@ export const navigation = [
   { path: "/analytics", label: "Analytics", icon: ChartNoAxesCombined, group: "Insights" },
   { path: "/profile", label: "Candidate Profile", icon: UserRound, group: "Configuration" },
   { path: "/settings", label: "Agent Settings", icon: Settings2, group: "Configuration" },
-  { path: "/integrations", label: "Integrations", icon: Plug, group: "Configuration" },
-  { path: "/administration", label: "Administration", icon: Shield, group: "Administration", admin: true },
+  { path: "/integrations", label: "Connected Accounts", icon: Plug, group: "Configuration" },
+  { path: "/administration", label: "Platform Administration", icon: Shield, group: "Administration", admin: true },
   { path: "/account", label: "Account Security", icon: BadgeCheck, group: "Account" },
   { path: "/approvals", label: "Approval Queue", icon: ListChecks, group: "Account", planned: true },
 ];

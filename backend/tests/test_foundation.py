@@ -21,6 +21,7 @@ from app.models import (
     audit_events,
     credentials,
     memberships,
+    platform_configuration,
     runs,
     schedules,
     sessions,
@@ -45,7 +46,11 @@ def migrated():
 
 @pytest.fixture()
 def account():
-    def create(role="admin", temporary=False, workspace=None):
+    # A disposable test owns its shared service configuration.
+    with engine.begin() as db:
+        db.execute(platform_configuration.delete())
+
+    def create(role="admin", temporary=False, workspace=None, platform=None):
         with engine.begin() as db:
             if workspace is None:
                 workspace = db.scalar(
@@ -65,6 +70,7 @@ def account():
                     password_hash=hasher.hash(PASSWORD),
                     status="active",
                     must_change_password=temporary,
+                    platform_admin=role == "admin" if platform is None else platform,
                 )
                 .returning(users.c.id)
             )
@@ -252,8 +258,14 @@ def test_accounts_cannot_be_managed_across_workspaces(client, account):
             headers=headers,
             json={"role": "user", "status": "disabled"},
         ).status_code
-        == 200
+        == 404
     )
+    isolated = client.patch(
+        f"/api/v1/platform/users/{result.json()['id']}",
+        headers=headers,
+        json={"status": "disabled"},
+    )
+    assert isolated.status_code == 200
 
 
 def test_diagnostic_execution_and_schedule(client, account, monkeypatch):

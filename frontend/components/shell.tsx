@@ -48,7 +48,7 @@ export function Shell({ initialIdentity, children }: { initialIdentity: Identity
       <div className="sidebar-text"><strong>{identity.workspace_name}</strong><span>Private workspace</span></div></div>
     <nav aria-label="Main navigation">
       {navigationGroups.map(group => {
-        const links = navigation.filter(item => item.group === group && (!item.admin || identity.role === "admin"));
+        const links = navigation.filter(item => item.group === group && (!item.admin || identity.platform_admin));
         if (!links.length) return null;
         return <div className="nav-group" key={group}>
           <p className="nav-label sidebar-text">{group}</p>

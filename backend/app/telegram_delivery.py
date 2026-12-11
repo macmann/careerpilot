@@ -15,6 +15,7 @@ from app.application_models import application_events
 from app.db import engine, now
 from app.models import memberships, profiles, users, workspaces
 from app.operations import app
+from app.platform_services import shared
 from app.recruitment_models import notifications, telegram
 from app.vault import cipher
 
@@ -65,6 +66,15 @@ def call(token, method, payload):
         raise TelegramError(0) from None
     finally:
         connection.close()
+
+
+def resolved_bot_token(db, connection):
+    if connection.platform_version is None:
+        return connection.token
+    platform = shared(db, "telegram")
+    if platform and platform.version == connection.platform_version:
+        return platform.encrypted_secret
+    return None
 
 
 def enqueue(db, owner, identity, category, body, *, due=None):
@@ -169,10 +179,11 @@ def deliver(identifier):
         if current != "sending":
             return
         values = {"status": "cancelled"}
-        if target and target.chat_id and target.preferences.get("enabled"):
+        token = resolved_bot_token(db, target) if target else None
+        if token and target.chat_id and target.preferences.get("enabled"):
             try:
                 result = call(
-                    cipher.decrypt(target.token),
+                    cipher.decrypt(token),
                     "sendMessage",
                     {"chat_id": target.chat_id, "text": item.body},
                 )

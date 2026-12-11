@@ -24,6 +24,7 @@ from app.integration_api import router as integrations_router
 from app.job_api import router as jobs_router
 from app.logging_config import service_logger
 from app.master_cv import router as master_cv_router
+from app.platform_api import router as platform_router
 from app.qa import router as qa_router
 from app.recruitment_api import router as recruitment_router
 from app.resources import router as resources
@@ -134,6 +135,7 @@ class LimitBody:
 
 app.add_middleware(LimitBody)
 
+app.include_router(platform_router, prefix="/api/v1")
 app.include_router(auth, prefix="/api/v1")
 app.include_router(qa_router, prefix="/api/v1")
 app.include_router(recruitment_router, prefix="/api/v1")

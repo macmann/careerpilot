@@ -39,6 +39,7 @@ users = sa.Table(
     text("password_hash", 255),
     text("status", 16),
     sa.Column("must_change_password", sa.Boolean, nullable=False),
+    sa.Column("platform_admin", sa.Boolean, nullable=False, server_default=sa.false()),
     timestamp(),
     timestamp("updated_at"),
     timestamp("last_login_at", False),
@@ -240,4 +241,19 @@ ai_jobs = candidate_table(
     sa.Column("cv_id", UUID, sa.ForeignKey("master_cv_versions.id")),
     text("fingerprint", 64, index=True),
     sa.Column("context", JSONB, nullable=False),
+)
+
+platform_configuration = sa.Table(
+    "platform_configuration",
+    metadata,
+    text("domain", 64, primary_key=True),
+    sa.Column("version", sa.Integer, nullable=False),
+    sa.Column("value", JSONB, nullable=False),
+    sa.Column("encrypted_secret", sa.LargeBinary),
+)
+platform_allowances = sa.Table(
+    "platform_allowances",
+    metadata,
+    sa.Column("user_id", UUID, sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("value", JSONB, nullable=False),
 )

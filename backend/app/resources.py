@@ -25,7 +25,7 @@ from app.schemas import (
     Settings,
     WorkspaceView,
 )
-from app.security import DB, Actor, Admin
+from app.security import DB, Actor, PlatformAdmin
 from app.storage import storage
 from app.vault import cipher
 
@@ -114,6 +114,13 @@ def get_settings(actor: Actor, db: DB) -> Settings:
 @router.put("/settings")
 def update_settings(data: Settings, request: Request, actor: Actor, db: DB) -> Settings:
     existing = read_settings(db, actor)
+    if not actor.platform_admin:
+        data = data.model_copy(
+            update={
+                "diagnostic_interval_minutes": existing.diagnostic_interval_minutes,
+                "execution_enabled": existing.execution_enabled,
+            }
+        )
     cmd = insert(settings).values(
         workspace_id=actor.workspace_id,
         user_id=actor.user_id,
@@ -176,7 +183,9 @@ def provider_guard(provider):
 
 
 @router.put("/credentials/{provider}", response_model=CredentialReceipt)
-def replace_credential(provider: str, data: Credential, request: Request, actor: Actor, db: DB):
+def replace_credential(
+    provider: str, data: Credential, request: Request, actor: PlatformAdmin, db: DB
+):
     provider_guard(provider)
     cmd = insert(credentials).values(
         workspace_id=actor.workspace_id,
@@ -197,7 +206,7 @@ def replace_credential(provider: str, data: Credential, request: Request, actor:
 
 
 @router.delete("/credentials/{provider}", status_code=204)
-def delete_credential(provider: str, request: Request, actor: Actor, db: DB):
+def delete_credential(provider: str, request: Request, actor: PlatformAdmin, db: DB):
     provider_guard(provider)
     record = db.scalar(
         credentials.delete()
@@ -297,7 +306,7 @@ def get_execution(run_id: UUID, actor: Actor, db: DB):
 
 @router.get("/audit-events", response_model=list[AuditView])
 def list_audits(
-    actor: Admin, db: DB, limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0)
+    actor: PlatformAdmin, db: DB, limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0)
 ):
     return listing(
         db, audit_events, audit_events.c.workspace_id == actor.workspace_id, limit, offset
@@ -305,7 +314,7 @@ def list_audits(
 
 
 @router.get("/schedules")
-def get_schedule(actor: Admin, db: DB) -> ScheduleView:
+def get_schedule(actor: PlatformAdmin, db: DB) -> ScheduleView:
     row = (
         db.execute(
             sa.select(schedules).where(
@@ -328,7 +337,7 @@ def get_schedule(actor: Admin, db: DB) -> ScheduleView:
 
 
 @router.put("/schedules")
-def update_schedule(data: Schedule, request: Request, actor: Admin, db: DB) -> Schedule:
+def update_schedule(data: Schedule, request: Request, actor: PlatformAdmin, db: DB) -> Schedule:
     record = save(
         db,
         schedules,
@@ -350,7 +359,7 @@ def update_schedule(data: Schedule, request: Request, actor: Admin, db: DB) -> S
 
 
 @router.post("/admin/diagnostics", status_code=202, response_model=RunReceipt)
-def diagnostics(request: Request, actor: Admin):
+def diagnostics(request: Request, actor: PlatformAdmin):
     with engine.begin() as db:
         if not read_settings(db, actor).execution_enabled:
             raise HTTPException(409, "Enable execution in Agent Settings first")
@@ -394,7 +403,7 @@ def status(actor: Actor):
 
 
 @router.get("/admin/system", response_model=dict[str, bool | None])
-def system(actor: Admin):
+def system(actor: PlatformAdmin):
     return component_status()
 
 

@@ -86,6 +86,7 @@ class AccountView(ResourceId):
 
 
 class SessionView(ResourceId):
+    platform_admin: bool
     email: EmailStr
     display_name: str
     role: Literal["admin", "user"]

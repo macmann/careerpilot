@@ -10,6 +10,7 @@ from pydantic import Field, field_validator, model_validator
 from app.agent_models import agents, stages
 from app.candidate_schemas import Strict
 from app.db import now
+from app.platform_services import shared
 
 MODES = ("discovery", "assessment", "preparation", "supervised", "authorized")
 
@@ -63,6 +64,32 @@ class AgentPolicy(Strict):
         return self
 
 
+def policy_limits(db):
+    row = shared(db, "policy")
+    return (
+        row.value
+        if row
+        else {
+            "maximum_mode": "supervised",
+            "daily_vacancies": 150,
+            "daily_applications": 5,
+        }
+    )
+
+
+def effective_agent_policy(db, preferences):
+    policy = AgentPolicy.model_validate(preferences)
+    limits = policy_limits(db)
+    return policy.model_copy(
+        update={
+            "mode": MODES[min(MODES.index(policy.mode), MODES.index(limits["maximum_mode"]))],
+            "new_vacancy_limit": min(policy.new_vacancy_limit, limits["daily_vacancies"]),
+            "application_limit": min(policy.application_limit, limits["daily_applications"]),
+            "submission_limit": min(policy.submission_limit, limits["daily_applications"]),
+        }
+    )
+
+
 def get_agent(db, owner):
     return (
         db.execute(sa.select(agents).where(agents.c.candidate_id == owner)).mappings().one_or_none()
@@ -88,7 +115,7 @@ def permits(db, owner, stage):
     row = get_agent(db, owner)
     if not row or row.state != "active":
         return False
-    policy = AgentPolicy.model_validate(row.policy)
+    policy = effective_agent_policy(db, row.policy)
     if stage in {"discovery", "gmail"}:
         return True
     minimum = {"assessment": 1, "documents": 2, "application": 3, "submission": 3}

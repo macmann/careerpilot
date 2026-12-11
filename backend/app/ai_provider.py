@@ -10,12 +10,12 @@ from urllib.parse import urlsplit
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Request
 
-from app.candidate import candidate, configuration, scope, snapshot, version
+from app.candidate import candidate, configuration, scope, snapshot
 from app.candidate_schemas import ProviderUpdate
 from app.db import audit, now, owned
-from app.models import ai_usage, credentials
-from app.resources import save
-from app.security import DB, Actor, rate_limit
+from app.models import ai_usage, candidate_versions, credentials
+from app.platform_services import lock_ai, save_shared, shared
+from app.security import DB, Actor, PlatformAdmin, rate_limit
 from app.vault import cipher
 
 router = APIRouter(prefix="/integrations/ai")
@@ -113,10 +113,11 @@ def key_filter(actor):
 
 
 def stored_key(db, actor):
-    return db.scalar(sa.select(credentials.c.encrypted_payload).where(key_filter(actor)))
+    row = shared(db, "ai-provider")
+    return row.encrypted_secret if row else None
 
 
-def provider_view(db, actor, owner):
+def provider_view(db, actor, owner=None):
     connection = snapshot(db, owner, "ai-connection")
     return {
         **configuration(db, owner, "ai-provider"),
@@ -126,79 +127,93 @@ def provider_view(db, actor, owner):
 
 
 @router.get("/provider")
-def read_provider(actor: Actor, db: DB):
-    return provider_view(db, actor, candidate(db, actor))
+def read_provider(actor: PlatformAdmin, db: DB):
+    return provider_view(db, actor)
 
 
 @router.put("/provider")
-def update_provider(data: ProviderUpdate, request: Request, actor: Actor, db: DB):
+def update_provider(data: ProviderUpdate, request: Request, actor: PlatformAdmin, db: DB):
     url = OPENAI_URL if data.kind == "openai" else data.base_url
     try:
         endpoint(url)
     except ProviderError as error:
         raise HTTPException(422, str(error)) from None
-    owner = candidate(db, actor, lock=True, create=True)
-    old = configuration(db, owner, "ai-provider")
-    if old["base_url"] != url and data.api_key is None and stored_key(db, actor):
+    lock_ai(db)
+    old = configuration(db, None, "ai-provider")
+    encrypted = stored_key(db, actor)
+    if old["base_url"] != url and data.api_key is None and encrypted:
         raise HTTPException(422, "Enter a new API key when changing the provider endpoint")
-    values = data.model_dump(exclude={"api_key"})
+    values = data.model_dump(mode="json", exclude={"api_key"})
     values["base_url"] = url
     if data.api_key is not None:
         secret = data.api_key.get_secret_value()
         if not re.fullmatch(r"[!-~]+", secret):
             raise HTTPException(422, "API keys must contain printable characters without spaces")
-        save(
-            db,
-            credentials,
-            actor,
-            {
-                "provider": KEY_PROVIDER,
-                "credential_type": "secret",
-                "status": "stored",
-                "encrypted_payload": cipher.encrypt(secret),
-                "updated_at": now(),
-            },
-            "provider",
-            "credential_type",
-            owner="owner_user_id",
-        )
-        previous = snapshot(db, owner, "ai-key-revision")
-        version(db, owner, "ai-key-revision", {"revision": previous.version + 1 if previous else 1})
-    if data.enabled and not stored_key(db, actor):
+        encrypted = cipher.encrypt(secret)
+    if data.enabled and not encrypted:
         raise HTTPException(422, "Enter an API key before enabling the provider")
-    version(db, owner, "ai-provider", values)
+    save_shared(db, "ai-provider", values, encrypted)
     if data.api_key is not None or any(
-        old[field] != values[field]
-        for field in (
-            "base_url",
-            "kind",
-            "enabled",
-        )
+        old[field] != values[field] for field in ("base_url", "kind", "enabled")
     ):
-        version(db, owner, "ai-connection", {"status": "untested", "models": []})
-    audit(db, request.state.correlation, "ai.provider_saved", "candidate", actor, owner)
-    return provider_view(db, actor, owner)
+        save_shared(db, "ai-connection", {"status": "untested", "models": []})
+    audit(db, request.state.correlation, "platform.ai_provider_saved", "platform", actor)
+    return provider_view(db, actor)
+
+
+@router.post("/provider/import")
+def import_provider(request: Request, actor: PlatformAdmin, db: DB):
+    """Explicitly copy only the current administrator's legacy AI configuration."""
+    lock_ai(db)
+    if shared(db, "ai-provider"):
+        raise HTTPException(409, "Platform AI configuration already exists")
+    owner = candidate(db, actor)
+    legacy = dict(
+        db.execute(
+            sa.select(
+                candidate_versions.c.domain,
+                candidate_versions.c.value,
+            )
+            .where(
+                candidate_versions.c.candidate_id == owner,
+                candidate_versions.c.domain.in_(["ai-provider", "ai-routing", "ai-budgets"]),
+            )
+            .distinct(candidate_versions.c.domain)
+            .order_by(candidate_versions.c.domain, candidate_versions.c.version.desc())
+        ).all()
+    )
+    secret = db.scalar(sa.select(credentials.c.encrypted_payload).where(key_filter(actor)))
+    if not legacy.get("ai-provider") or not secret:
+        raise HTTPException(404, "Your legacy AI provider and API key were not found")
+    values = legacy["ai-provider"]
+    try:
+        endpoint(values["base_url"])
+    except ProviderError as error:
+        raise HTTPException(422, str(error)) from None
+    save_shared(db, "ai-provider", values, secret)
+    for domain in ("ai-routing", "ai-budgets"):
+        if domain in legacy and not shared(db, domain):
+            save_shared(db, domain, legacy[domain])
+    audit(db, request.state.correlation, "platform.ai_provider_imported", "platform", actor)
+    return provider_view(db, actor)
 
 
 @router.delete("/provider", status_code=204)
-def delete_provider(request: Request, actor: Actor, db: DB):
-    owner = candidate(db, actor, lock=True)
-    if owner is None:
-        return
-    db.execute(credentials.delete().where(key_filter(actor)))
-    old = configuration(db, owner, "ai-provider")
-    version(db, owner, "ai-provider", {**old, "enabled": False})
-    version(db, owner, "ai-connection", {"status": "untested", "models": []})
-    audit(db, request.state.correlation, "ai.credential_deleted", "candidate", actor, owner)
+def delete_provider(request: Request, actor: PlatformAdmin, db: DB):
+    lock_ai(db)
+    old = configuration(db, None, "ai-provider")
+    save_shared(db, "ai-provider", {**old, "enabled": False})
+    save_shared(db, "ai-connection", {"status": "untested", "models": []})
+    audit(db, request.state.correlation, "platform.ai_credential_deleted", "platform", actor)
 
 
 @router.post("/provider/test")
-def test_provider(request: Request, actor: Actor, db: DB):
+def test_provider(request: Request, actor: PlatformAdmin, db: DB):
     rate_limit(f"provider-test:{actor.user_id}", 10, 3600)
-    owner = candidate(db, actor, lock=True)
-    provider = configuration(db, owner, "ai-provider")
+    lock_ai(db)
+    provider = configuration(db, None, "ai-provider")
     secret = stored_key(db, actor)
-    if not owner or not secret or not provider["enabled"]:
+    if not secret or not provider["enabled"]:
         raise HTTPException(409, "Enable the provider and save an API key first")
     result = {"status": "connected", "models": [], "tested_at": now().isoformat()}
     try:
@@ -232,15 +247,14 @@ def test_provider(request: Request, actor: Actor, db: DB):
             )[:1000]
     except ProviderError as error:
         result.update(status="failed", message=str(error))
-    version(db, owner, "ai-connection", result)
+    save_shared(db, "ai-connection", result)
     audit(
         db,
         request.state.correlation,
         "ai.provider_tested",
-        "candidate",
+        "platform",
         actor,
-        owner,
-        {"status": result["status"]},
+        details={"status": result["status"]},
     )
     return result
 

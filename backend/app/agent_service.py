@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app import application_api, assessment_store, assessment_worker, discovery, document_worker
 from app.agent_models import agents, stages
-from app.agent_policy import MODES, AgentPolicy, get_agent, permits
+from app.agent_policy import MODES, effective_agent_policy, get_agent, permits
 from app.application_models import application_events, applications
 from app.application_rules import destinations_for
 from app.candidate import candidate, configuration, fingerprint, scope, snapshot, summary
@@ -67,7 +67,10 @@ def readiness(db, actor, owner, policy):
                 profile["ready_for_assessment"],
                 "Complete the verified profile, languages, and job preferences.",
             )
-            issue(profile["provider_status"] == "connected", "Verify the AI provider connection.")
+            issue(
+                profile["provider_status"] == "connected",
+                "The platform AI service is unavailable or unverified.",
+            )
             issue(assessment_store.settings_for(db, owner).consent, "Enable AI assessment consent.")
             issue(bool(locations(db, owner).targets), "Review geographic targets.", "warning")
             if MODES.index(policy.mode) >= 2:
@@ -226,7 +229,7 @@ def queue_sources(db, actor, owner, agent, policy, correlation):
 
 
 def advance(db, actor, owner, agent):
-    policy = AgentPolicy.model_validate(agent.policy)
+    policy = effective_agent_policy(db, agent.policy)
     correlation = uuid4()
     queue_sources(db, actor, owner, agent, policy, correlation)
     if not permits(db, owner, "assessment"):

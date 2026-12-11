@@ -14,7 +14,8 @@ from app.db import engine, now, owned
 from app.integration_http import IntegrationError, endpoint, request
 from app.integration_models import integrations, usage
 from app.integration_schemas import IntegrationSettings
-from app.models import credentials
+from app.models import credentials, profiles, users
+from app.platform_services import active_service_account, allowances_for, shared
 from app.resources import save
 from app.vault import cipher
 
@@ -94,6 +95,25 @@ ADZUNA_COUNTRIES = frozenset(
 )
 
 
+def shared_provider(db, provider):
+    return shared(db, f"integration:{provider}")
+
+
+def platform_connection(db, row):
+    user_id = db.scalar(
+        sa.select(profiles.c.owner_user_id).where(profiles.c.id == row.candidate_id)
+    )
+    allowed = allowances_for(db, user_id).get("discovery_providers")
+    if row.provider != "gmail" and allowed is not None and row.provider not in allowed:
+        raise IntegrationError("disabled", "This provider is unavailable for your account")
+    current = shared_provider(db, row.provider)
+    if not current or not current.value["enabled"] or current.version != row.platform_version:
+        raise IntegrationError(
+            "disabled", "The shared provider changed. Re-enable it in Connected accounts"
+        )
+    return current
+
+
 def lookup(db, owner, identifier, lock=False):
     query = sa.select(integrations).where(
         scope(integrations, owner),
@@ -135,6 +155,23 @@ def secret_where(actor, identifier, kind):
 
 
 def get_secret(db, actor, identifier, kind="configuration"):
+    if kind == "configuration":
+        row = (
+            db.execute(
+                sa.select(integrations)
+                .join(profiles, profiles.c.id == integrations.c.candidate_id)
+                .where(integrations.c.id == identifier, owned(profiles, actor, "owner_user_id"))
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row and row.platform_version is not None:
+            current = platform_connection(db, row)
+            return (
+                json.loads(cipher.decrypt(current.encrypted_secret))
+                if current.encrypted_secret
+                else {}
+            )
     encoded = db.scalar(
         sa.select(credentials.c.encrypted_payload).where(
             secret_where(actor, identifier, kind),
@@ -257,6 +294,24 @@ class Meter:
     def reserve(self, operation):
         with engine.begin() as db:
             row = lookup(db, self.owner, self.row.id, lock=True)
+            if not active_service_account(db, self.owner, allow_qa=row.platform_version is None):
+                raise IntegrationError("disabled", "The candidate account is unavailable")
+            if row.platform_version is None and row.provider in {"adzuna", "jooble", "rest", "mcp"}:
+                platform_admin = db.scalar(
+                    sa.select(users.c.platform_admin)
+                    .join(
+                        profiles,
+                        profiles.c.owner_user_id == users.c.id,
+                    )
+                    .where(profiles.c.id == self.owner)
+                )
+                if not platform_admin:
+                    raise IntegrationError(
+                        "disabled", "This provider must be configured by the platform"
+                    )
+            if row.platform_version is not None:
+                db.execute(sa.select(sa.func.pg_advisory_xact_lock(913781032)))
+                platform_connection(db, row)
             if (not row.enabled and not self.allow_disabled) or row.revision != self.row.revision:
                 raise IntegrationError(
                     "disabled", "Integration configuration changed during execution"
@@ -277,7 +332,14 @@ class Meter:
                         sa.select(sa.func.count())
                         .select_from(usage)
                         .where(
-                            usage.c.integration_id == row.id,
+                            usage.c.integration_id.in_(
+                                sa.select(integrations.c.id).where(
+                                    integrations.c.provider == row.provider,
+                                    integrations.c.platform_version.is_not(None),
+                                )
+                            )
+                            if row.platform_version is not None
+                            else usage.c.integration_id == row.id,
                             usage.c.created_at >= start,
                         )
                     )

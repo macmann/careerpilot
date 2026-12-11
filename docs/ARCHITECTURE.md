@@ -44,3 +44,7 @@ The existing Beat dispatcher admits candidate work on a bounded cadence. Per-can
 The existing Gmail worker runs recruitment with a separate cursor. Bounded message evidence commits before cursor advancement. Recruitment events and notification reservations share the candidate ownership root. A separate Celery task delivers the notification and persists ambiguity independently of application state.
 
 Phase 09 shares one candidate-level budget admission lock across inference callers. API discovery and employer-feed discovery use independent schedule cursors. Browser profile ownership remains with the candidate and the browser service arbitrates the single active runtime.
+
+## Phase 11.3 platform authority
+
+A user-level platform grant protects shared service configuration and administration independently of workspace membership. Candidate ownership remains the boundary for private data and execution. Shared encrypted configuration, a serialized AI budget boundary, and metered discovery subscriptions reuse the existing Celery and integration paths. The [ownership inventory](PHASE_11_3_PLATFORM_ADMINISTRATION.md) documents migration and operational boundaries.

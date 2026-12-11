@@ -367,6 +367,41 @@ def cancel(identifier: UUID, request: Request, actor: Actor, db: DB):
     return {"state": "cancelled"}
 
 
+def require_platform_submission_capacity(db, row, *, include_queued=False):
+    from app.agent_policy import policy_limits
+
+    db.execute(
+        sa.select(
+            sa.func.pg_advisory_xact_lock(
+                913781034,
+                sa.func.hashtext(str(row.candidate_id)),
+            )
+        )
+    )
+    day = now().replace(hour=0, minute=0, second=0, microsecond=0)
+    counted = applications.c.attempted_at >= day
+    if include_queued:
+        counted = sa.or_(
+            counted,
+            sa.and_(
+                applications.c.state.in_(("queued", "preparing")),
+                applications.c.preparation_only.is_(False),
+            ),
+        )
+    used = db.scalar(
+        sa.select(sa.func.count())
+        .select_from(applications)
+        .where(
+            scope(applications, row.candidate_id),
+            applications.c.id != row.id,
+            applications.c.manifest["method"].as_string() != "manual",
+            counted,
+        )
+    )
+    if used >= policy_limits(db)["daily_applications"]:
+        raise HTTPException(409, "The platform daily application limit has been reached")
+
+
 @router.post("/application-executions/{identifier}/submit")
 def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor):
     rate_limit(f"application-submit:{actor.user_id}", 20, 3600)
@@ -385,15 +420,14 @@ def submit(identifier: UUID, data: Authorization, request: Request, actor: Actor
             transition(db, request, actor, row, "manual_handoff", attempted_at=now())
             return {"state": "manual_handoff", "destination": manifest["destination"]["url"]}
         validate_execution_method(db, actor, row)
-        from app.agent_policy import AgentPolicy, get_agent, managed_application, permits
+        require_platform_submission_capacity(db, row, include_queued=True)
+        from app.agent_policy import effective_agent_policy, get_agent, managed_application, permits
         from app.agent_service import remaining, reserve
 
         if managed_application(db, row.id):
             if not permits(db, row.candidate_id, "submission"):
-                raise HTTPException(
-                    409, "Resume JobRovo during operating hours before submitting"
-                )
-            policy = AgentPolicy.model_validate(get_agent(db, row.candidate_id).policy)
+                raise HTTPException(409, "Resume JobRovo during operating hours before submitting")
+            policy = effective_agent_policy(db, get_agent(db, row.candidate_id).policy)
             if not remaining(db, row.candidate_id, policy, "submission"):
                 raise HTTPException(409, "The daily application submission limit has been reached")
             reserve(

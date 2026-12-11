@@ -20,8 +20,9 @@ events = candidate_table(
 
 telegram = candidate_table(
     "telegram_connections",
-    sa.Column("token", sa.LargeBinary, nullable=False),
-    text("token_hash", 64),
+    sa.Column("token", sa.LargeBinary),
+    sa.Column("token_hash", sa.String(64)),
+    sa.Column("platform_version", sa.Integer),
     text("bot_name", 64),
     sa.Column("chat_id", sa.BigInteger),
     sa.Column("pair_hash", sa.String(64)),
@@ -29,6 +30,14 @@ telegram = candidate_table(
     sa.Column("preferences", JSONB, nullable=False),
     sa.UniqueConstraint("candidate_id"),
     sa.UniqueConstraint("token_hash"),
+)
+
+sa.Index(
+    "uq_telegram_shared_chat",
+    telegram.c.platform_version,
+    telegram.c.chat_id,
+    unique=True,
+    postgresql_where=telegram.c.platform_version.is_not(None),
 )
 
 notifications = candidate_table(

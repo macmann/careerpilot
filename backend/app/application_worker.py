@@ -22,6 +22,7 @@ from app.application_api import (
     UNCERTAIN_AFTER,
     finish,
     require_approval,
+    require_platform_submission_capacity,
     transition,
     validate_execution_method,
     verify_current,
@@ -146,7 +147,7 @@ def owner_for(db, identifier):
 
 
 def agent_permits(db, row):
-    from app.agent_policy import AgentPolicy, get_agent, managed_application, permits
+    from app.agent_policy import effective_agent_policy, get_agent, managed_application, permits
 
     if not managed_application(db, row.id):
         return True
@@ -154,7 +155,7 @@ def agent_permits(db, row):
     if not permits(db, row.candidate_id, stage):
         return False
     if row.approval and row.approval.get("source") == "agent_fixture":
-        policy = AgentPolicy.model_validate(get_agent(db, row.candidate_id).policy)
+        policy = effective_agent_policy(db, get_agent(db, row.candidate_id).policy)
         return (
             policy.mode == "authorized"
             and policy.fixture_authorized
@@ -184,6 +185,7 @@ def execute(identifier):
         try:
             if not row.preparation_only:
                 require_approval(row, row.manifest_key, state="queued")
+                require_platform_submission_capacity(db, row)
                 if row.approval["user_id"] != str(actor.user_id):
                     raise HTTPException(409, "The candidate owner changed after approval")
             manifest = verify_current(db, actor, row)
@@ -328,6 +330,7 @@ def execute(identifier):
                     )
                     return
                 require_approval(row, row.manifest_key, state="preparing")
+                require_platform_submission_capacity(db, row)
                 manifest = verify_current(db, actor, row)
                 validate_execution_method(db, actor, row)
                 uploads = approved_uploads(db, actor, manifest)

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { TabSections } from "./tab-sections";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
+import { LocationPreferences } from "./integrations";
 
 type Value = Record<string, unknown>;
 export type Schema = {
@@ -44,7 +45,7 @@ const sections = {
 
 const steps = [
   "Personal information", "Master CV", "Professional profile", "Languages", "Job preferences",
-  "Assessment policies", "Application documents", "Automation policies", "AI provider",
+  "Assessment policies", "Application documents", "Automation policies", "Connected accounts",
   "Review and confirmation",
 ];
 
@@ -406,7 +407,10 @@ export function ProviderSettings() {
         <div className="phase-actions"><button className="button" disabled={!entry.enabled || write.isPending}
           onClick={() => write.mutate({ path: `${path}/test`, method: "POST" })}>Test connection</button>
           <button className="button" disabled={!entry.masked || write.isPending}
-            onClick={() => write.mutate({ path, method: "DELETE" })}>Delete key</button></div>
+            onClick={() => write.mutate({ path, method: "DELETE" })}>Delete key</button>
+          {!entry.masked && <button className="button" disabled={write.isPending}
+            onClick={() => write.mutate({ path: `${path}/import`, method: "POST" })}>Import my legacy configuration</button>}
+        </div>
       </>}
     </Box>
   </>;
@@ -465,10 +469,15 @@ function Onboarding({ legacy }: { legacy: React.ReactNode }) {
     3: <>{(["employment", "education", "certifications", "skills", "projects", "achievements"] as const)
       .map(section => <Facts key={section} section={section} />)}<Facts section="work-authorization" />
       <Facts section="screening-answers" /></>,
-    4: <Facts section="languages" />, 5: <JobPreferences />, 6: <Assessment />,
+    4: <><Facts section="languages" /><Facts section="work-authorization" /></>,
+    5: <><JobPreferences /><LocationPreferences /></>, 6: <Assessment />,
     7: <Settings domain="documents" title="Application documents" />,
     8: <><Settings domain="automation" title="Automation policies" /><Settings domain="sources" title="Job sources" />
-      <Settings domain="ai-budgets" title="AI budgets" /></>, 9: <ProviderSettings />, 10: <CandidateReadiness />,
+      </>,
+    9: <Box title="Optional connected accounts"><p>You can continue without connecting an external account.</p>
+      <Link className="text-link" href="/integrations?tab=email">Connect Gmail</Link>
+      <Link className="text-link" href="/integrations?tab=notifications">Set up notifications</Link>
+    </Box>, 10: <CandidateReadiness />,
   } as Record<number, React.ReactNode>;
   return <>
     <Box title={`Step ${step} of 10 · ${steps[step - 1]}`}>
@@ -481,7 +490,7 @@ function Onboarding({ legacy }: { legacy: React.ReactNode }) {
     <div className="phase-actions">
       {step > 1 && <button className="button" disabled={write.isPending} onClick={() => jump(step - 1)}>Back</button>}
       {step < 10 && <button className="button primary" disabled={write.isPending} onClick={() => jump(step + 1)}>
-        {step === 9 ? "Continue or skip provider" : "Save progress and continue"}
+        {step === 9 ? "Continue to review" : "Save progress and continue"}
       </button>}
       {step === 10 && <button className="button primary" disabled={write.isPending}
         onClick={() => jump(10, true)}>Confirm verified profile</button>}

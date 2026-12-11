@@ -76,12 +76,19 @@ def scenario(key, page, origin, accounts):
     csrf = actor["csrf"]
     if key == "session":
         assert actor["role"] == "admin" and actor["must_change_password"] is False
+        assert actor["platform_admin"] is False
         request(context, origin, "/admin/qa", status=403)
         request(context, origin, "/auth/logout", status=204, method="POST", csrf=csrf)
         request(context, origin, "/auth/me", status=401)
     elif key == "roles":
-        assert actor["role"] == "user"
-        request(context, origin, "/admin/qa", status=403)
+        assert actor["role"] == "user" and actor["platform_admin"] is False
+        for path in (
+            "/admin/qa",
+            "/platform/users",
+            "/platform/providers",
+            "/integrations/ai/provider",
+        ):
+            request(context, origin, path, status=403)
     elif key == "csrf":
         request(context, origin, "/profile", method="PUT", status=403, data={})
     elif key == "profile":
