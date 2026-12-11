@@ -167,3 +167,7 @@ The dashboard, agent activity, discovery, recruitment analytics and regional for
 ## Phase 11.2 section navigation
 
 Settings, Profile, Integrations and Administration now organize their existing workflows into URL-addressable sections. Shared form sizing aligns native and searchable controls beside helper text. [Phase 11.2 navigation and alignment](PHASE_11_2_TAB_NAVIGATION.md) records the affected pages, observed defects and validation.
+
+## Phase 11.3 platform administration
+
+Explicit platform authority separates shared service settings and operations from candidate workspaces. Independent candidate accounts use shared AI, available discovery providers and centrally registered Gmail and Telegram services while retaining private files and personal authorizations. See [platform administration and migration](PHASE_11_3_PLATFORM_ADMINISTRATION.md) for the ownership inventory, validation and remaining limits.

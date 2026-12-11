@@ -161,11 +161,12 @@ def default_profile(data: BrowserProfilePreference, request: Request, actor: Act
         raise HTTPException(409, "Set up your candidate profile first")
     if data.profile_id:
         profile_source(db, owner, data.profile_id)
-    policy = AdaptiveBrowser.model_validate(configuration(db, owner, "adaptive-browser"))
-    payload = policy.model_copy(update={"default_profile_id": data.profile_id}).model_dump(
-        mode="json"
+    version(
+        db,
+        owner,
+        "browser-profile-selection",
+        {"default_profile_id": str(data.profile_id) if data.profile_id else None},
     )
-    version(db, owner, "adaptive-browser", payload)
     audit(
         db,
         request.state.correlation,
@@ -475,12 +476,7 @@ def delete_profile(identifier: UUID, request: Request, actor: Actor, db: DB):
             configuration(db, row.candidate_id, "adaptive-browser")
         )
         if policy.default_profile_id == row.id:
-            version(
-                db,
-                row.candidate_id,
-                "adaptive-browser",
-                policy.model_copy(update={"default_profile_id": None}).model_dump(mode="json"),
-            )
+            version(db, row.candidate_id, "browser-profile-selection", {"default_profile_id": None})
     db.execute(
         browser_sessions.update().where(browser_sessions.c.id == row.id).values(state="deleted")
     )

@@ -8,7 +8,7 @@ import { api, ApiError, type Identity } from "@/lib/api";
 import { navigation } from "@/lib/navigation";
 import { AIUsage, Assessment, CandidateProfile, CandidateReadiness, DocumentSettings, JobPreferences, ProviderSettings, Settings as DomainSettings } from "./candidate";
 import { AssessmentSummary, AssessmentsPage } from "./assessments";
-import { IntegrationHub, LocationPreferences } from "./integrations";
+import { IntegrationHub, LocationPreferences, PlatformProviders } from "./integrations";
 import { DiscoveredJobs, DiscoverySummary } from "./jobs";
 import { useIdentity } from "./shell";
 import { PreparedDocuments } from "./documents";
@@ -28,8 +28,11 @@ type Schedule = { enabled: boolean; timezone: string; interval_minutes: number;
 type Run = { id: string; run_type: string; status: string; trigger_type: string; created_at: string; error_summary: string | null; result: Health | null };
 type Audit = { id: string; event_type: string; created_at: string };
 type Document = { id: string; original_filename: string; size: number; created_at: string };
-type Credential = { id: string; provider: string; masked: string };
-type Account = { id: string; email: string; display_name: string; role: string; status: string };
+type Allowance = { daily_usd?: number | null; monthly_usd?: number | null; daily_requests?: number | null; discovery_providers?: string[] | null };
+type Account = { id: string; email: string; display_name: string; status: string; onboarded: boolean;
+  must_change_password: boolean; last_login_at: string | null; allowance: Allowance | null;
+  requests_today: number; estimated_usd_today: number | null };
+type UsageSummary = { requests: number; estimated_usd: number | null; unknown_cost_requests: number };
 type Health = Record<string, boolean | null>;
 
 const labels: Record<string, string> = {
@@ -146,9 +149,9 @@ export function Dashboard() {
   const identity = useIdentity();
   const profile = useApi<Profile | null>("/profile");
   const settings = useApi<Settings>("/settings");
-  const health = useApi<Health>(identity.role === "admin" ? "/admin/system" : "/status", 10000);
+  const health = useApi<Health>(identity.platform_admin ? "/admin/system" : "/status", 10000);
   const runs = useApi<Run[]>("/executions?limit=5", 4000);
-  const admin = identity.role === "admin";
+  const admin = identity.platform_admin;
   const jobs = useApi<{ vacancies: number }>("/discovery/statistics", 12000);
   const applications = useQuery({
     queryKey: ["recruitment", "analytics", 30],
@@ -251,14 +254,15 @@ function LegacyProfile() {
 
 function SettingsPage() {
   const localeId = useId();
+  const identity = useIdentity();
   const settings = useApi<Settings>("/settings");
   const action = useAction<Settings>("/settings", "PUT", ["/settings", "/schedules", "/audit-events"]);
   return <><Panel title="General preferences"><ErrorMessage error={settings.error} />{settings.isPending && <Loading />}
       {settings.data && <form className="form" onSubmit={(event) => {
         const input = formValues(event);
         action.mutate({ timezone: input.timezone, locale: input.locale,
-          diagnostic_interval_minutes: Number(input.diagnostic_interval_minutes),
-          execution_enabled: input.execution_enabled === "on", notifications_enabled: input.notifications_enabled === "on" });
+          diagnostic_interval_minutes: identity.platform_admin ? Number(input.diagnostic_interval_minutes) : settings.data.diagnostic_interval_minutes,
+          execution_enabled: identity.platform_admin ? input.execution_enabled === "on" : settings.data.execution_enabled, notifications_enabled: input.notifications_enabled === "on" });
       }}>
         <div className="field-grid">
           <RegionalSelect name="timezone" label="Application timezone" kind="timezone" initial={settings.data.timezone} />
@@ -267,11 +271,11 @@ function SettingsPage() {
             <input id={localeId} name="locale" required defaultValue={settings.data.locale} aria-describedby={`${localeId}-hint`} />
             <small id={`${localeId}-hint`}>Used for date and time formatting.</small>
           </div>
-          <label>Diagnostic interval (minutes)<input name="diagnostic_interval_minutes" required type="number" min={1} max={1440}
-            defaultValue={settings.data.diagnostic_interval_minutes} /></label>
+          {identity.platform_admin && <label>Diagnostic interval (minutes)<input name="diagnostic_interval_minutes" required type="number" min={1} max={1440}
+            defaultValue={settings.data.diagnostic_interval_minutes} /></label>}
         </div>
-        <label className="check"><input name="execution_enabled" type="checkbox" defaultChecked={settings.data.execution_enabled} />
-          Enable diagnostic execution</label>
+        {identity.platform_admin && <label className="check"><input name="execution_enabled" type="checkbox" defaultChecked={settings.data.execution_enabled} />
+          Enable diagnostic execution</label>}
         <label className="check"><input name="notifications_enabled" type="checkbox" defaultChecked={settings.data.notifications_enabled} />
           Save notification preference for future delivery</label>
         <ActionStatus action={action} /><button className="button primary" disabled={action.isPending}>Save settings</button>
@@ -333,47 +337,28 @@ function StoredDocuments({ offset, setOffset }: { offset: number; setOffset: (of
     </Panel>;
 }
 
-function CredentialEditor({ provider }: { provider: string }) {
-  const action = useAction(`/credentials/${provider}`, "PUT", ["/credentials", "/audit-events"]);
-  return <form className="form" onSubmit={(event) => {
-    const form = event.currentTarget;
-    action.mutate(formValues(event), { onSuccess: () => form.reset() });
-  }}>
-    <label>Credential<input type="password" name="secret" autoComplete="off" maxLength={8192} required /></label>
-    <ActionStatus action={action} /><button className="button primary" disabled={action.isPending}>Save credential</button>
-  </form>;
+function PersonalUsage() {
+  const usage = useApi<{ today: UsageSummary; allowance: Allowance }>("/platform/usage");
+  const totals = usage.data?.today;
+  const allowance = usage.data?.allowance;
+  return <Panel title="Your AI usage" description="Usage estimates for today in UTC. Your administrator manages service allowances.">
+    <ErrorMessage error={usage.error} />{usage.isPending && <Loading />}
+    {totals && <p>{totals.requests} requests · {totals.estimated_usd ?? "Unavailable"} USD estimated · {totals.unknown_cost_requests} unpriced requests</p>}
+    {allowance && <p>Daily request allowance {allowance.daily_requests ?? "Platform limits apply"} · Daily USD allowance {allowance.daily_usd ?? "Platform limits apply"}</p>}
+    <AIUsage />
+  </Panel>;
 }
 
 function IntegrationsPage() {
   const query = useSearchParams();
-  return <><Heading title="Integrations" description="Configure providers, external connections and credentials." />
-    <TabSections vertical label="Integration sections" fallback={query.has("gmail") ? "email" : undefined} tabs={[
-      { id: "ai-provider", label: "AI provider", content: <ProviderSettings /> },
-      { id: "model-routing", label: "Model routing", content: <DomainSettings domain="ai-routing" title="Per-task model routing" /> },
-      { id: "usage", label: "Usage and budgets", content: <><DomainSettings domain="ai-budgets" title="AI budgets and model pricing" /><AIUsage /></> },
-      { id: "job-sources", label: "Job sources", content: <IntegrationHub group="sources" /> },
-      { id: "mcp", label: "MCP integrations", content: <IntegrationHub group="mcp" /> },
+  return <><Heading title="Connected accounts" description="Connect personal services and choose job providers made available to you." />
+    <TabSections vertical label="Connected account sections" fallback={query.has("gmail") ? "email" : undefined} tabs={[
       { id: "email", label: "Email", content: <IntegrationHub group="email" /> },
+      { id: "job-sources", label: "Job sources", content: <IntegrationHub group="sources" /> },
+      { id: "mcp", label: "Approved connectors", content: <IntegrationHub group="mcp" /> },
       { id: "notifications", label: "Notifications", content: <TelegramSettings /> },
-      { id: "credentials", label: "Credentials", content: <Credentials /> },
+      { id: "usage", label: "Usage", content: <PersonalUsage /> },
     ]} />
-  </>;
-}
-
-function Credentials() {
-  const credentials = useApi<Credential[]>("/credentials");
-  const [provider, setProvider] = useState("openai-compatible");
-  return <>
-    <Panel title="Credential vault"><label className="select-label">Provider<select value={provider} onChange={(event) => setProvider(event.target.value)}>
-      <option value="openai-compatible">OpenAI-compatible</option><option value="gmail">Gmail</option>
-      <option value="microsoft-graph">Microsoft Graph</option><option value="telegram">Telegram</option>
-    </select></label><CredentialEditor key={provider} provider={provider} /></Panel>
-    <Panel title="Stored credentials"><ErrorMessage error={credentials.error} />{credentials.isPending && <Loading />}
-      {credentials.data?.length === 0 && <p className="muted">No credentials stored.</p>}
-      <ul className="record-list">{credentials.data?.map((row) => <li className="record-summary" key={row.id}>
-        <div><strong>{row.provider}</strong><small>{row.masked}</small></div>
-        <DeleteButton path={`/credentials/${row.provider}`} refresh="/credentials" name={row.provider} />
-      </li>)}</ul></Panel>
   </>;
 }
 
@@ -382,7 +367,7 @@ function ExecutionsPage() {
   const [offset, setOffset] = usePage();
   const runs = useApi<Run[]>(`/executions?offset=${offset}`, 4000);
   return <><Heading title="Execution History" description="View diagnostic and candidate processing results."
-    action={identity.role === "admin" && <RunAction />} />
+    action={identity.platform_admin && <RunAction />} />
     <Panel title="Execution runs"><ErrorMessage error={runs.error} />{runs.isPending && <Loading />}
       {runs.data && <><ExecutionList rows={runs.data} /><Pagination offset={offset} setOffset={setOffset} count={runs.data.length} /></>}</Panel></>;
 }
@@ -408,47 +393,141 @@ function ScheduleEditor() {
   </Panel>;
 }
 
+function TemporaryPassword({ value, clear }: { value?: string; clear: () => void }) {
+  if (!value) return null;
+  return <div className="notice" role="status">
+    <p>Share this one-time sign-in password through a private channel.</p>
+    <p><code>{value}</code></p>
+    <button className="button" type="button" onClick={clear}>Hide password</button>
+  </div>;
+}
+
 function ManageAccount({ user }: { user: Account }) {
-  const action = useAction(`/users/${user.id}`, "PATCH", ["/users", "/audit-events"]);
-  return <form className="form inline-form" onSubmit={(event) => action.mutate(formValues(event))}>
-    <label>Role<select name="role" defaultValue={user.role}><option value="user">Standard user</option><option value="admin">Administrator</option></select></label>
-    <label>Status<select name="status" defaultValue={user.status}><option value="active">Active</option><option value="disabled">Disabled</option></select></label>
-    <button className="button" disabled={action.isPending}>Update account</button><ActionStatus action={action} />
-  </form>;
+  const base = `/platform/users/${user.id}`;
+  const status = useAction(base, "PATCH", ["/platform/users", "/platform/overview"]);
+  const reset = useAction<{ temporary_password: string }>(`${base}/reset`, "POST", ["/platform/users"]);
+  const allowance = useAction(`${base}/allowance`, "PUT", ["/platform/users"]);
+  const providers = ["adzuna", "jooble", "arbeitnow", "greenhouse", "lever", "personio", "rest", "mcp"];
+  return <div className="phase-content">
+    <div className="phase-actions">
+      <button className="button" disabled={status.isPending} onClick={() => status.mutate({ status: user.status === "active" ? "disabled" : "active" })}>{user.status === "active" ? "Disable account" : "Enable account"}</button>
+      <button className="button" disabled={reset.isPending} onClick={() => {
+        if (window.confirm("Reset this account’s password and end its sessions?")) reset.mutate();
+      }}>Reset access</button>
+    </div>
+    <ErrorMessage error={status.error ?? reset.error} />
+    <TemporaryPassword value={reset.data?.temporary_password} clear={reset.reset} />
+    <details><summary className="text-link">Service allowances</summary>
+      <form className="form" onSubmit={event => {
+        const fields = formValues(event);
+        const limit = (field: string) => fields[field] === "" ? null : Number(fields[field]);
+        const selected = String(fields.discovery_providers).split(",").map(value => value.trim()).filter(Boolean);
+        allowance.mutate({ daily_usd: limit("daily_usd"), monthly_usd: limit("monthly_usd"), daily_requests: limit("daily_requests"),
+          discovery_providers: fields.restricted === "on" ? selected : null });
+      }}>
+        <div className="field-grid">
+          <label>Daily AI budget (USD)<input type="number" step="0.01" min="0" name="daily_usd" defaultValue={user.allowance?.daily_usd ?? ""} /></label>
+          <label>Monthly AI budget (USD)<input type="number" step="0.01" min="0" name="monthly_usd" defaultValue={user.allowance?.monthly_usd ?? ""} /></label>
+          <label>Daily AI requests<input type="number" min="0" name="daily_requests" defaultValue={user.allowance?.daily_requests ?? ""} /></label>
+          <label>Allowed provider IDs<input name="discovery_providers" defaultValue={user.allowance?.discovery_providers?.join(", ") ?? ""} /><small>{providers.join(", ")}</small></label>
+        </div>
+        <label className="check"><input type="checkbox" name="restricted" defaultChecked={user.allowance?.discovery_providers != null} />Restrict discovery to the listed providers</label>
+        <ActionStatus action={allowance} /><button className="button primary" disabled={allowance.isPending}>Save allowances</button>
+      </form>
+    </details>
+  </div>;
 }
 
 function Accounts() {
-  const identity = useIdentity();
   const [offset, setOffset] = usePage();
-  const users = useApi<Account[]>(`/users?offset=${offset}`);
-  const create = useAction("/users", "POST", ["/users", "/audit-events"]);
-  return <Panel title="Workspace accounts" description="Create candidate accounts and manage workspace access.">
+  const users = useApi<Account[]>(`/platform/users?offset=${offset}`);
+  const create = useAction<{ temporary_password: string }>("/platform/users", "POST", ["/platform/users", "/platform/overview"]);
+  return <Panel title="Candidate accounts" description="Each new candidate receives a private workspace and changes their temporary password at first sign-in.">
     <details className="account-editor"><summary className="text-link"><Plus size={16} /> Add account</summary>
-      <form className="form" onSubmit={(event) => {
+      <form className="form" onSubmit={event => {
         const form = event.currentTarget;
         create.mutate(formValues(event), { onSuccess: () => form.reset() });
       }}><div className="field-grid">
         <label>Display name<input name="display_name" required maxLength={120} /></label>
         <label>Email address<input name="email" type="email" required /></label>
-        <label>Temporary password<input name="password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" /></label>
       </div><button className="button primary" disabled={create.isPending}>Create account</button>
         <ActionStatus action={create} success="Account created." /></form>
+      <TemporaryPassword value={create.data?.temporary_password} clear={create.reset} />
     </details>
     <ErrorMessage error={users.error} />{users.isPending && <Loading />}
-    {users.data && <><ul className="record-list">{users.data.map((user) => <li className="account-editor" key={user.id}>
-      <div className="record-summary"><div><strong>{user.display_name}</strong><small>{user.email}</small></div><Badge value={user.status} /></div>
-      {user.id !== identity.id && <ManageAccount user={user} />}
+    {users.data && <><ul className="record-list">{users.data.map(user => <li className="account-editor" key={user.id}>
+      <div className="record-summary"><div><strong>{user.display_name}</strong><small>{user.email}</small>
+        <small>{user.must_change_password ? "Temporary access" : user.onboarded ? "Onboarding complete" : "Onboarding in progress"}</small>
+        <small>{user.requests_today} AI requests today · {user.estimated_usd_today ?? "Unavailable"} USD estimated</small></div><Badge value={user.status} /></div>
+      <ManageAccount user={user} />
     </li>)}</ul><Pagination offset={offset} setOffset={setOffset} count={users.data.length} /></>}
   </Panel>;
 }
 
+function PlatformOverview() {
+  const overview = useApi<{ registered: number; active: number; today: UsageSummary;
+    discovery_today: { provider: string; requests: number; estimated_usd: number | null }[];
+    services: { ai: boolean; telegram: boolean; providers: string[] } }>("/platform/overview");
+  return <Panel title="Platform usage" description="Aggregate estimated usage for today in UTC.">
+    <ErrorMessage error={overview.error} />{overview.isPending && <Loading />}
+    {overview.data && <><p>AI {overview.data.services.ai ? "configured" : "setup required"} · Telegram {overview.data.services.telegram ? "configured" : "setup required"}</p>
+      <p>Enabled providers {overview.data.services.providers.join(", ") || "None configured"}</p>
+      <p>{overview.data.active} active of {overview.data.registered} registered candidates</p>
+      <p>{overview.data.today.requests} AI requests · {overview.data.today.estimated_usd ?? "Unavailable"} USD estimated · {overview.data.today.unknown_cost_requests} unpriced requests</p>
+      <ul className="record-list">{overview.data.discovery_today.map(item => <li key={item.provider}>
+        {item.provider} · {item.requests} requests · {item.estimated_usd ?? "Unavailable"} USD estimated
+      </li>)}</ul></>}
+  </Panel>;
+}
+
+function PlatformTelegram() {
+  const bot = useApi<{ bot_name: string | null }>("/platform/telegram");
+  const save = useAction("/platform/telegram", "PUT", ["/platform/telegram"]);
+  return <Panel title="Shared Telegram bot">
+    <ErrorMessage error={bot.error} /><p>{bot.data?.bot_name ? `Configured bot @${bot.data.bot_name}` : "Configure a dedicated bot to enable candidate pairing."}</p>
+    <form className="form" onSubmit={event => {
+      const form = event.currentTarget;
+      save.mutate(formValues(event), { onSuccess: () => form.reset() });
+    }}>
+      <label>Bot token<input name="token" type="password" autoComplete="new-password" required /></label>
+      <ActionStatus action={save} /><button className="button primary" disabled={save.isPending}>Verify and save</button>
+    </form>
+  </Panel>;
+}
+
+function PlatformPolicies() {
+  const policy = useApi<{ maximum_mode: string; daily_vacancies: number; daily_applications: number }>("/platform/policy");
+  const save = useAction("/platform/policy", "PUT", ["/platform/policy"]);
+  return <Panel title="Platform discovery and automation limits">
+    <ErrorMessage error={policy.error} />{policy.data && <form className="form" onSubmit={event => {
+      const fields = formValues(event);
+      save.mutate({ maximum_mode: fields.maximum_mode, daily_vacancies: Number(fields.daily_vacancies),
+        daily_applications: Number(fields.daily_applications) });
+    }}>
+      <label>Maximum agent mode<select name="maximum_mode" defaultValue={policy.data.maximum_mode}>
+        {["discovery", "assessment", "preparation", "supervised", "authorized"].map(mode => <option key={mode}>{mode}</option>)}
+      </select></label>
+      <label>Daily new vacancies per candidate<input name="daily_vacancies" type="number" min={1} max={1000} defaultValue={policy.data.daily_vacancies} required /></label>
+      <label>Daily agent applications per candidate<input name="daily_applications" type="number" min={1} max={20} defaultValue={policy.data.daily_applications} required /></label>
+      <ActionStatus action={save} /><button className="button primary" disabled={save.isPending}>Save platform limits</button>
+    </form>}
+  </Panel>;
+}
+
 function Administration() {
-  return <><Heading title="Administration" description="Manage system health, diagnostic schedules, and workspace accounts." action={<RunAction />} />
-    <TabSections label="Administration sections" legacy={{ qa: "debug" }} tabs={[
-      { id: "overview", label: "Overview", content: <AdministrationHealth /> },
+  return <><Heading title="Platform administration" description="Manage shared services, candidate access, and operations." />
+    <TabSections vertical label="Administration sections" legacy={{ qa: "debug" }} tabs={[
+      { id: "overview", label: "Overview", content: <PlatformOverview /> },
       { id: "users", label: "Users", content: <Accounts /> },
-      { id: "schedules", label: "Schedules", content: <ScheduleEditor /> },
-      { id: "audit-logs", label: "Audit logs", content: <Panel title="Audit events"><AuditList /></Panel> },
+      { id: "ai", label: "AI configuration", content: <><ProviderSettings /><DomainSettings domain="ai-routing" title="Per-task model routing" /></> },
+      { id: "discovery", label: "Discovery providers", content: <PlatformProviders group="sources" /> },
+      { id: "oauth", label: "OAuth applications", content: <PlatformProviders group="email" /> },
+      { id: "mcp", label: "MCP connectors", content: <PlatformProviders group="mcp" /> },
+      { id: "notifications", label: "Notification infrastructure", content: <PlatformTelegram /> },
+      { id: "browser", label: "Browser infrastructure", content: <DomainSettings domain="adaptive-browser" title="Adaptive browser settings" /> },
+      { id: "policies", label: "Platform policies", content: <PlatformPolicies /> },
+      { id: "usage", label: "Usage and costs", content: <><PlatformOverview /><DomainSettings domain="ai-budgets" title="Global AI budgets and pricing" /></> },
+      { id: "operations", label: "Operations", content: <><RunAction /><AdministrationHealth /><ScheduleEditor /><Panel title="Audit events"><AuditList /></Panel></> },
       { id: "debug", label: "Debug", content: <QACenter /> },
     ]} />
   </>;
@@ -471,7 +550,7 @@ function AdministrationHealth() {
 export function Section({ section }: { section: string }) {
   const identity = useIdentity();
   const item = navigation.find(({ path }) => path === `/${section}`);
-  if (item?.admin && identity.role !== "admin") {
+  if (item?.admin && !identity.platform_admin) {
     return <Heading title="Access restricted" description="You need administrator access to view this page." />;
   }
   if (item?.planned) return <><Heading title={item.label} description="Planned for a future release." />
@@ -499,8 +578,6 @@ export function Section({ section }: { section: string }) {
           content: <DocumentSettings /> },
         { id: "automation", label: "Automation", description: "Choose when the agent should pause for review or request approval.",
           content: <DomainSettings domain="automation" title="Automation Settings" /> },
-        { id: "browser", label: "Browser", description: "Set the limits and behavior of adaptive browser sessions.",
-          content: <DomainSettings domain="adaptive-browser" title="Browser Automation" /> },
       ]} /></>;
     case "documents": return <DocumentsPage />;
     case "applications": return <ApplicationsPage />;

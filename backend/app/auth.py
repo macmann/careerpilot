@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
 from app.db import audit, now
-from app.models import memberships, sessions, users
+from app.models import memberships, sessions, users, workspaces
 from app.schemas import (
     Account,
     AccountUpdate,
@@ -21,6 +21,7 @@ from app.security import (
     COOKIE,
     DB,
     Admin,
+    PlatformAdmin,
     Session,
     csrf_token,
     dummy_password,
@@ -41,6 +42,7 @@ def identity(actor, csrf):
         "email": actor.email,
         "display_name": actor.display_name,
         "role": actor.role,
+        "platform_admin": actor.platform_admin,
         "workspace_id": actor.workspace_id,
         "workspace_name": actor.workspace_name,
         "must_change_password": actor.must_change_password,
@@ -79,6 +81,7 @@ def login(data: Login, request: Request, response: Response, db: DB):
         email=user.email,
         display_name=user.display_name,
         role=member.role,
+        platform_admin=user.platform_admin,
         workspace_id=member.workspace_id,
         workspace_name=member.name,
         must_change_password=user.must_change_password,
@@ -154,7 +157,7 @@ def list_users(actor: Admin, db: DB, limit: int = 25, offset: int = 0):
 
 
 @router.post("/users", status_code=201, response_model=ResourceId)
-def create_user(data: Account, request: Request, actor: Admin, db: DB):
+def create_user(data: Account, request: Request, actor: PlatformAdmin, db: DB):
     try:
         user_id = db.scalar(
             users.insert()
@@ -169,13 +172,15 @@ def create_user(data: Account, request: Request, actor: Admin, db: DB):
         )
     except IntegrityError:
         raise HTTPException(409, "An account already uses this email") from None
-    db.execute(
-        memberships.insert().values(
-            user_id=user_id,
-            workspace_id=actor.workspace_id,
-            role="user",
+    workspace_id = db.scalar(
+        workspaces.insert()
+        .values(
+            name="Personal workspace",
+            status="active",
         )
+        .returning(workspaces.c.id)
     )
+    db.execute(memberships.insert().values(user_id=user_id, workspace_id=workspace_id, role="user"))
     audit(db, request.state.correlation, "user.created", "user", actor, user_id)
     return {"id": user_id}
 
@@ -209,6 +214,19 @@ def update_user(user_id: UUID, data: AccountUpdate, request: Request, actor: Adm
         != "admin"
     ):
         raise HTTPException(403, "Administrator access required")
+    target = db.execute(
+        sa.select(users.c.platform_admin)
+        .join(
+            memberships,
+            users.c.id == memberships.c.user_id,
+        )
+        .where(condition)
+        .with_for_update(of=users)
+    ).first()
+    if target is None:
+        raise HTTPException(404, "Account not found")
+    if target.platform_admin:
+        raise HTTPException(403, "Platform administrator accounts require platform management")
     if db.execute(memberships.update().where(condition).values(role=data.role)).rowcount == 0:
         raise HTTPException(404, "Account not found")
     if (

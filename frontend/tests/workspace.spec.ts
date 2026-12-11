@@ -121,7 +121,8 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   expect(download.headers()["content-disposition"]).toContain("attachment");
   expect(await download.body()).toEqual(pdf);
 
-  await page.getByRole("link", { name: "Administration" }).click();
+  await page.getByRole("link", { name: "Platform Administration" }).click();
+  await page.getByRole("link", { name: "Operations", exact: true }).click();
   await expect(page.getByText("Background worker", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run diagnostic" }).click();
   await expect(page.getByText("Queued. The result appears in execution history.")).toBeVisible();
@@ -130,8 +131,8 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await page.getByText("System diagnostic", { exact: true }).first().click();
   await expect(page.getByText("PostgreSQL", { exact: true })).toBeVisible();
 
-  await page.getByRole("link", { name: "Administration" }).click();
-  await page.getByRole("link", { name: "Schedules", exact: true }).click();
+  await page.getByRole("link", { name: "Platform Administration" }).click();
+  await page.getByRole("link", { name: "Operations", exact: true }).click();
   await page.getByLabel("Interval (minutes)").fill("1");
   await page.getByLabel("Enable scheduled diagnostics").check();
   await page.getByRole("button", { name: "Save schedule" }).click();
@@ -297,10 +298,17 @@ test("configures a discovery integration and multiple geographic targets", async
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Integrations", exact: true }).click();
-  await page.getByRole("link", { name: "Job sources", exact: true }).click();
-  await page.getByRole("combobox", { name: "Integration provider" }).selectOption("arbeitnow");
-  await page.getByRole("button", { name: "Add integration", exact: true }).click();
+  await page.goto("/administration?tab=discovery");
+  const source = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Arbeitnow", exact: true }) });
+  await source.getByRole("button", { name: "Configure provider" }).click();
+  await source.getByLabel("I confirm permission to retrieve and retain data from this provider").check();
+  await source.getByLabel("Enable this integration").check();
+  await source.getByRole("button", { name: "Save integration", exact: true }).click();
+  await expect(source.getByText("Enabled", { exact: true })).toBeVisible();
+  await page.goto("/integrations?tab=job-sources");
+  await page.getByRole("button", { name: "Add Arbeitnow integration" }).click();
+  await page.getByLabel("I confirm permission to retrieve and retain data from this provider").check();
+  await page.getByLabel("Enable this integration").check();
   await page.getByRole("button", { name: "Save integration", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Arbeitnow", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Agent Settings", exact: true }).click();
@@ -523,12 +531,12 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
   await page.goto("/integrations?gmail=connected");
   await expect(page.getByRole("link", { name: "Email", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("Gmail mailbox connected.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Google OAuth setup" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Gmail permissions" })).toBeVisible();
 
   let requests = 0;
   let overviewRequests = 0;
   page.on("request", request => {
-    if (new URL(request.url()).pathname === "/api/v1/admin/system") overviewRequests++;
+    if (new URL(request.url()).pathname === "/api/v1/platform/overview") overviewRequests++;
   });
   await page.route("**/api/v1/admin/qa", async route => {
     requests++;
@@ -546,7 +554,7 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
   await expect(page.getByRole("link", { name: "Download JSON" })).toHaveAttribute("href", "/api/v1/admin/qa/runs/fixture-run/report/json");
   await expect.poll(() => requests).toBeGreaterThan(0);
   expect(overviewRequests).toBe(0);
-  await page.getByRole("navigation", { name: "Administration sections" }).getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("navigation", { name: "Administration sections" }).getByRole("link", { name: "Operations" }).click();
   await expect(page.getByRole("heading", { name: "Service health" })).toBeVisible();
   const atSwitch = requests;
   await page.waitForTimeout(3000); // QA normally polls every 2500 ms.

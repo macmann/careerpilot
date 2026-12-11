@@ -11,10 +11,11 @@ type Values = Record<string, unknown>;
 type Provider = "adzuna" | "jooble" | "arbeitnow" | "greenhouse" | "lever" | "personio" | "rest" | "mcp" | "gmail";
 type Integration = {
   id: string; provider: Provider; name: string; enabled: boolean; revision: number; settings: Values;
-  has_credentials: boolean; health: { status?: string; authorized?: boolean; last_error?: string; last_success_at?: string };
+  shared?: boolean; has_credentials: boolean; health: { status?: string; authorized?: boolean; last_error?: string; last_success_at?: string };
 };
 type Registry = {
   items: Integration[];
+  available: { provider: Provider; name: string }[];
   providers: Record<Provider, { auth: string; geography: string[]; description: string }>;
   restricted: string[];
 };
@@ -77,8 +78,8 @@ const fields: Record<Provider, string[]> = {
     "timeout_seconds", "daily_limit", "monthly_limit"],
 };
 
-function IntegrationEditor({ model, provider, record, close }: {
-  model: Schema; provider: Provider; record?: Integration; close: () => void;
+function IntegrationEditor({ model, provider, record, close, platform = false }: {
+  model: Schema; provider: Provider; record?: Integration; close: () => void; platform?: boolean;
 }) {
   const write = useWrite<Integration>();
   const [name, setName] = useState(record?.name ?? names[provider]);
@@ -86,15 +87,20 @@ function IntegrationEditor({ model, provider, record, close }: {
   const [authorized, setAuthorized] = useState(record?.health.authorized ?? false);
   const [secret, setSecret] = useState("");
   const [applicationId, setApplicationId] = useState("");
+  const allowedFields = platform
+    ? provider === "gmail" ? ["client_id", "daily_limit", "monthly_limit"] : fields[provider]
+    : provider === "gmail" ? fields.gmail.filter(key => key === "mailbox_email" || key.startsWith("recruitment_")
+      || ["monitor", "interval_minutes", "lookback_days", "included_labels", "excluded_labels", "senders", "subject_keywords"].includes(key))
+    : [];
   const filtered = { ...model, properties: Object.fromEntries(
-    Object.entries(model.properties ?? {}).filter(([key]) => fields[provider].includes(key)),
+    Object.entries(model.properties ?? {}).filter(([key]) => allowedFields.includes(key)),
   ) };
   return <div className="phase-content">
     <div className="field-grid">
       <label>Integration name<input maxLength={250} value={name} onChange={event => setName(event.target.value)} /></label>
-      {provider === "adzuna" && <label>Application ID<input type="password" autoComplete="new-password"
+      {platform && provider === "adzuna" && <label>Application ID<input type="password" autoComplete="new-password"
         value={applicationId} onChange={event => setApplicationId(event.target.value)} /></label>}
-      {!["arbeitnow", "greenhouse", "lever", "personio"].includes(provider) && <label>{provider === "gmail" ? "Google OAuth client secret" : "API key or bearer token"}
+      {platform && !["arbeitnow", "greenhouse", "lever", "personio"].includes(provider) && <label>{provider === "gmail" ? "Google OAuth client secret" : "API key or bearer token"}
         <input type="password" autoComplete="new-password" value={secret}
           placeholder={record?.has_credentials ? "Credential saved" : undefined} onChange={event => setSecret(event.target.value)} /></label>}
       <label className="check"><input type="checkbox" checked={authorized}
@@ -104,7 +110,7 @@ function IntegrationEditor({ model, provider, record, close }: {
     </div>
     <Editor model={filtered} initial={record?.settings ?? {}} busy={write.isPending} title="Save integration"
       save={(settings, done) => write.mutate({
-        path: record ? `/integrations/${record.id}` : "/integrations", method: record ? "PUT" : "POST",
+        path: platform ? `/platform/providers/${provider}` : record ? `/integrations/${record.id}` : "/integrations", method: record || platform ? "PUT" : "POST",
         data: { name, enabled, authorized, provider, settings, secret: secret || undefined, application_id: applicationId || undefined },
       }, { onSuccess: () => { setSecret(""); setApplicationId(""); done(); close(); } })} />
     <Message error={write.error} />
@@ -162,7 +168,7 @@ function IntegrationActions({ record, mailbox }: { record: Integration; mailbox?
       <button className="button" disabled={action.isPending} onClick={() => action.mutate({
         path: `${path}/${record.enabled ? "disable" : "enable"}`,
       })}>{record.enabled ? "Disable" : "Enable"}</button>
-      {record.has_credentials && <button className="button" disabled={action.isPending} onClick={() => {
+      {record.has_credentials && !record.shared && <button className="button" disabled={action.isPending} onClick={() => {
         if (window.confirm("Delete the saved credential and disable this integration?")) action.mutate({
           path: `${path}/credentials`, method: "DELETE",
         });
@@ -222,8 +228,10 @@ export function IntegrationHub({ group }: { group: keyof typeof providerGroups }
   const mail = useQuery({ queryKey: ["integrations", "/integrations/gmail"],
     queryFn: () => api<Mail>("/integrations/gmail"), enabled: group === "email" });
   const stats = useRead<Statistics[]>("/discovery/provider-statistics", 12000);
-  const providers = Object.entries(names).filter(([key]) => providerGroups[group](key as Provider));
-  const [provider, setProvider] = useState<Provider>(() => providers[0][0] as Provider);
+  const providers = (registry.data?.available ?? []).filter(item =>
+    providerGroups[group](item.provider) && !registry.data?.items.some(record => record.shared && record.provider === item.provider));
+  const [choice, setProvider] = useState<Provider>();
+  const provider = providers.find(item => item.provider === choice)?.provider ?? providers[0]?.provider;
   const [editing, setEditing] = useState<string | null>(null);
   const oauth = useSyncExternalStore(subscribeToLocation, readOAuthStatus, () => "");
   return <div className="phase-content">
@@ -237,21 +245,19 @@ export function IntegrationHub({ group }: { group: keyof typeof providerGroups }
       </p>}
       <div className="phase-actions">
         {providers.length > 1 && <label>Integration provider<select value={provider} onChange={event => setProvider(event.target.value as Provider)}>
-          {providers.map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+          {providers.map(item => <option value={item.provider} key={item.provider}>{item.name}</option>)}
         </select></label>}
-        <button className="button primary" disabled={!schema.data} onClick={() => setEditing("new")}>
+        {provider && <button className="button primary" disabled={!schema.data} onClick={() => setEditing("new")}>
           {providers.length > 1 ? "Add integration" : `Add ${names[provider]} integration`}
-        </button>
+        </button>}
+        {!provider && !registry.isPending && <p className="muted">No additional providers are available for this account.</p>}
       </div>
-      {editing === "new" && schema.data && <IntegrationEditor key={provider} model={schema.data.provider}
+      {editing === "new" && schema.data && provider && <IntegrationEditor key={provider} model={schema.data.provider}
         provider={provider} close={() => setEditing(null)} />}
       {group === "sources" && registry.data?.restricted.length ? <p>Restricted access · {registry.data.restricted.join(", ")}</p> : null}
     </Panel>
-    {group === "email" && <Panel heading="Google OAuth setup">
-      <p>Enable the Gmail API in your Google Cloud project, configure the OAuth consent screen and add your account as a test user where required. Create a Web application OAuth client and register this exact redirect URI.</p>
-      <code className="job-description">{mail.data?.callback_url ?? "Loading callback URL…"}</code>
-      <p>JobRovo asks for {mail.data?.scope ?? "Gmail read-only access"}. Use sender or label filters for native job alerts. Recruitment monitoring uses its own filters and saves event evidence without keeping email bodies or attachments. Google testing-mode refresh tokens can expire and require reconnection.</p>
-      <a className="text-link" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Google Cloud credentials</a>
+    {group === "email" && <Panel heading="Gmail permissions">
+      <p>JobRovo uses read-only Gmail access. You can limit job alerts and recruitment monitoring with separate filters. The platform manages the Google OAuth application.</p>
     </Panel>}
     {registry.data?.items.filter(record => providerGroups[group](record.provider)).map(record => {
       const meter = stats.data?.find(item => item.integration_id === record.id);
@@ -264,12 +270,45 @@ export function IntegrationHub({ group }: { group: keyof typeof providerGroups }
         {meter?.unique_vacancies !== undefined && <p>{meter.source_listings} source listings ·
           {" "}{meter.unique_vacancies} unique vacancies · {meter.complete_jds} with a complete JD</p>}
         {record.health.last_error && <p className="notice error">{record.health.last_error}</p>}
-        <button className="button" onClick={() => setEditing(editing === record.id ? null : record.id)}>Edit integration</button>
+        {(record.shared || record.provider === "gmail") && <button className="button" onClick={() => setEditing(editing === record.id ? null : record.id)}>Edit integration</button>}
         {editing === record.id && schema.data && <IntegrationEditor model={schema.data.provider} provider={record.provider}
           record={record} close={() => setEditing(null)} />}
         <IntegrationActions record={record} mailbox={mail.data?.mailboxes.find(box => box.integration_id === record.id)} />
       </Panel>;
     })}
+  </div>;
+}
+
+type PlatformProvider = {
+  provider: Provider;
+  configuration: { name: string; enabled: boolean; settings: Values } | null;
+  has_credentials: boolean;
+  callback_url?: string;
+  scope?: string;
+};
+
+export function PlatformProviders({ group }: { group: keyof typeof providerGroups }) {
+  const registry = useRead<PlatformProvider[]>("/platform/providers");
+  const schema = useRead<{ provider: Schema }>("/integrations/field-schemas");
+  const [editing, setEditing] = useState<Provider>();
+  const test = useWrite<{ status: string; message?: string }>();
+  const [testing, setTesting] = useState<Provider>();
+  return <div className="phase-content">
+    <Message error={registry.error ?? schema.error} waiting={registry.isPending} />
+    {registry.data?.filter(item => providerGroups[group](item.provider)).map(item =>
+      <Panel key={item.provider} heading={names[item.provider]}>
+        <p>{item.configuration?.enabled ? "Enabled" : "Unavailable"}</p>
+        {item.callback_url && <><p>Register this exact redirect URI in Google Cloud.</p><code className="job-description">{item.callback_url}</code><p>{item.scope}</p></>}
+        <button className="button" disabled={!schema.data} onClick={() => setEditing(item.provider)}>Configure provider</button>
+        {item.provider !== "gmail" && item.configuration?.enabled && <button className="button" disabled={test.isPending}
+          onClick={() => { setTesting(item.provider); test.mutate({ path: `/platform/providers/${item.provider}/test` }); }}>Test connection</button>}
+        {testing === item.provider && <><Message error={test.error} waiting={test.isPending} />
+          {test.data && <p role="status">{title(test.data.status)}{test.data.message && ` · ${test.data.message}`}</p>}</>}
+        {editing === item.provider && schema.data && <IntegrationEditor platform provider={item.provider} model={schema.data.provider}
+          record={item.configuration ? { ...item.configuration, id: item.provider, provider: item.provider, revision: 1,
+            has_credentials: item.has_credentials, health: { authorized: item.configuration.enabled } } : undefined}
+          close={() => setEditing(undefined)} />}
+      </Panel>)}
   </div>;
 }
 

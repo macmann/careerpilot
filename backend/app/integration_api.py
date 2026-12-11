@@ -23,16 +23,22 @@ from app.integration_store import (
     get_secret,
     lookup,
     put_secret,
+    shared_provider,
     validate_configuration,
 )
 from app.job_models import descriptions, discovery_runs, listings, vacancies
 from app.models import runs
+from app.platform_services import active_service_account, allowances_for
 from app.security import DB, Actor, rate_limit
 
 router = APIRouter()
 
 
 def view(db, actor, row):
+    try:
+        has_credentials = bool(get_secret(db, actor, row.id))
+    except IntegrationError:
+        has_credentials = False
     return {
         "id": row.id,
         "provider": row.provider,
@@ -41,7 +47,8 @@ def view(db, actor, row):
         "revision": row.revision,
         "settings": row.settings,
         "health": row.health,
-        "has_credentials": bool(get_secret(db, actor, row.id)),
+        "has_credentials": has_credentials,
+        "shared": row.platform_version is not None,
         "capabilities": SOURCES[row.provider],
     }
 
@@ -58,7 +65,17 @@ def list_integrations(actor: Actor, db: DB):
         .order_by(integrations.c.created_at)
         .limit(30)
     ).mappings()
+    allowed = allowances_for(db, actor.user_id).get("discovery_providers")
+    available = [
+        {"provider": name, "name": item.value["name"]}
+        for name in SOURCES
+        for item in [shared_provider(db, name)]
+        if item
+        and item.value["enabled"]
+        and (name == "gmail" or allowed is None or name in allowed)
+    ]
     return {
+        "available": available,
         "items": [view(db, actor, row) for row in rows],
         "providers": SOURCES,
         "restricted": ["Indeed MCP", "JSearch", "Direct LinkedIn, Indeed and Stepstone search"],
@@ -83,10 +100,72 @@ def get_integration(identifier: UUID, actor: Actor, db: DB):
 def save_integration(
     data: IntegrationInput, request: Request, actor: Actor, db: DB, identifier: UUID | None = None
 ):
-    if data.provider in {"rest", "mcp"} and actor.role != "admin":
-        raise HTTPException(403, "Administrator approval is required for custom endpoints")
     owner = candidate(db, actor, lock=True, create=True)
     old = lookup(db, owner, identifier, lock=True) if identifier else None
+    platform = shared_provider(db, data.provider)
+    use_shared = bool(platform and (not old or old.platform_version is not None))
+    if use_shared:
+        allowed = allowances_for(db, actor.user_id).get("discovery_providers")
+        if (
+            not active_service_account(db, owner)
+            or not platform.value["enabled"]
+            or (data.provider != "gmail" and allowed is not None and data.provider not in allowed)
+        ):
+            raise HTTPException(403, "The platform provider is unavailable for this account")
+        if data.secret is not None or data.application_id is not None:
+            raise HTTPException(403, "Provider credentials are managed by the platform")
+        personal = data.settings.model_dump(mode="json")
+        settings = platform.value["settings"].copy()
+        if data.provider == "gmail":
+            personal_fields = {
+                "mailbox_email",
+                "monitor",
+                "interval_minutes",
+                "lookback_days",
+                "included_labels",
+                "excluded_labels",
+                "senders",
+                "subject_keywords",
+            }
+            settings.update(
+                {
+                    key: value
+                    for key, value in personal.items()
+                    if key in personal_fields or key.startswith("recruitment_")
+                }
+            )
+        data = data.model_copy(update={"settings": IntegrationSettings.model_validate(settings)})
+    elif not actor.platform_admin:
+        # Keep existing personal Gmail authorizations and their filters available.
+        if (
+            not old
+            or data.provider != "gmail"
+            or old.platform_version is not None
+            or data.secret is not None
+            or data.application_id is not None
+        ):
+            raise HTTPException(403, "Choose a provider made available by the platform")
+        data = data.model_copy(
+            update={
+                "settings": data.settings.model_copy(
+                    update={
+                        "client_id": old.settings["client_id"],
+                        "endpoint": old.settings["endpoint"],
+                    }
+                )
+            }
+        )
+    if not old and use_shared:
+        archived = db.scalar(
+            sa.select(integrations.c.id).where(
+                scope(integrations, owner),
+                integrations.c.provider == data.provider,
+                integrations.c.platform_version.is_not(None),
+                integrations.c.deleted_at.is_(None),
+            )
+        )
+        if archived:
+            raise HTTPException(409, "Edit your existing shared provider subscription")
     if old and old.provider != data.provider:
         raise HTTPException(422, "Create a separate instance to change provider type")
     if (
@@ -102,7 +181,11 @@ def save_integration(
         >= 30
     ):
         raise HTTPException(409, "Archive an integration before adding more")
-    secret = get_secret(db, actor, identifier) if old else {}
+    secret = (
+        {"secret": "configured", "application_id": "configured"}
+        if use_shared and platform.encrypted_secret
+        else (get_secret(db, actor, identifier) if old and not use_shared else {})
+    )
     sensitive_change = bool(
         old
         and any(
@@ -110,7 +193,7 @@ def save_integration(
             for key in ("endpoint", "client_id", "mailbox_email")
         )
     )
-    if sensitive_change and secret and data.secret is None:
+    if sensitive_change and secret and data.secret is None and not use_shared:
         raise HTTPException(422, "Replace the credential when changing the endpoint or mailbox")
     if data.secret is not None:
         value = data.secret.get_secret_value()
@@ -120,13 +203,19 @@ def save_integration(
     if data.application_id is not None:
         secret["application_id"] = data.application_id.get_secret_value()
     validate_configuration(data.provider, data.settings, secret, data.enabled)
-    changed = sensitive_change or data.secret is not None or not old
+    changed = (
+        sensitive_change
+        or data.secret is not None
+        or not old
+        or (use_shared and old.platform_version != platform.version)
+    )
     status = "disabled" if not data.enabled else "configured"
     health = {"authorized": data.authorized, "status": status}
     if old and data.enabled and not changed and old.enabled:
         health = {**old.health, "authorized": data.authorized}
     values = {
         "name": data.name,
+        "platform_version": platform.version if use_shared else None,
         "enabled": data.enabled,
         "revision": old.revision + 1 if old else 1,
         "settings": data.settings.model_dump(mode="json"),
@@ -236,14 +325,21 @@ def toggle(identifier: UUID, request: Request, actor: Actor, db: DB):
     enabled = request.url.path.endswith("/enable")
     if enabled and not row.health.get("authorized"):
         raise HTTPException(409, "Confirm permission in the integration settings first")
-    if enabled and row.provider in {"mcp", "rest"} and actor.role != "admin":
+    if (
+        enabled
+        and row.provider in {"mcp", "rest"}
+        and row.platform_version is None
+        and not actor.platform_admin
+    ):
         raise HTTPException(403, "Administrator approval is required for custom endpoints")
-    validate_configuration(
-        row.provider,
-        IntegrationSettings.model_validate(row.settings),
-        get_secret(db, actor, identifier),
-        enabled,
-    )
+    if enabled:
+        try:
+            secret = get_secret(db, actor, identifier)
+        except IntegrationError as error:
+            raise HTTPException(409, str(error)) from None
+        validate_configuration(
+            row.provider, IntegrationSettings.model_validate(row.settings), secret, enabled
+        )
     db.execute(
         integrations.update()
         .where(integrations.c.id == identifier)
@@ -273,7 +369,10 @@ def load_connection(actor, identifier, provider=None):
             raise HTTPException(404, "Integration type does not match")
         if not row.health.get("authorized"):
             raise HTTPException(409, "Confirm provider permission before connecting")
-        secret = get_secret(db, actor, identifier)
+        try:
+            secret = get_secret(db, actor, identifier)
+        except IntegrationError as error:
+            raise HTTPException(409, str(error)) from None
     return owner, row, secret
 
 

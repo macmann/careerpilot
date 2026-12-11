@@ -3,6 +3,7 @@ export type Identity = {
   email: string;
   display_name: string;
   role: "admin" | "user";
+  platform_admin: boolean;
   workspace_name: string;
   workspace_id: string;
   csrf: string;

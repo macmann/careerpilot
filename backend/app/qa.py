@@ -16,7 +16,7 @@ from app.candidate_schemas import Strict
 from app.db import audit, config, now, redis
 from app.qa_models import expires_at, qa_runs
 from app.qa_runtime import deployment_revision
-from app.security import DB, Admin
+from app.security import DB, PlatformAdmin
 
 router = APIRouter(prefix="/admin/qa")
 HEARTBEAT = "careerpilot:qa:runner"
@@ -82,7 +82,7 @@ def public(row):
 
 
 @router.get("")
-def overview(actor: Admin, db: DB):
+def overview(actor: PlatformAdmin, db: DB):
     guard(db, actor)
     online = bool(redis.exists(HEARTBEAT)) if config.qa_enabled else False
     rows = db.execute(
@@ -106,7 +106,7 @@ def overview(actor: Admin, db: DB):
 
 
 @router.post("/runs", status_code=202)
-def start(data: RunRequest, request: Request, actor: Admin, db: DB):
+def start(data: RunRequest, request: Request, actor: PlatformAdmin, db: DB):
     guard(db, actor)
     if not config.qa_enabled or not redis.exists(HEARTBEAT):
         raise HTTPException(503, "QA runner is unavailable")
@@ -151,7 +151,7 @@ def start(data: RunRequest, request: Request, actor: Admin, db: DB):
 
 
 @router.post("/runs/{identifier}/cancel")
-def cancel(identifier: UUID, request: Request, actor: Admin, db: DB):
+def cancel(identifier: UUID, request: Request, actor: PlatformAdmin, db: DB):
     row = owned_run(db, actor, identifier, lock=True)
     if row.status not in ACTIVE:
         raise HTTPException(409, "QA run has already ended")
@@ -214,7 +214,7 @@ def report_markdown(row):
 
 
 @router.get("/runs/{identifier}/report/{kind}")
-def report(identifier: UUID, kind: str, actor: Admin, db: DB):
+def report(identifier: UUID, kind: str, actor: PlatformAdmin, db: DB):
     row = owned_run(db, actor, identifier)
     headers = {
         "Content-Disposition": f'attachment; filename="jobrovo-qa-{identifier}.{kind}"',
@@ -238,7 +238,7 @@ def report(identifier: UUID, kind: str, actor: Admin, db: DB):
 
 
 @router.get("/runs/{identifier}/evidence/{scenario}")
-def evidence(identifier: UUID, scenario: str, actor: Admin, db: DB):
+def evidence(identifier: UUID, scenario: str, actor: PlatformAdmin, db: DB):
     row = owned_run(db, actor, identifier)
     if (
         scenario not in SCENARIOS

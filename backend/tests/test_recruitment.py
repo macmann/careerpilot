@@ -61,14 +61,11 @@ def pair_bot(client, headers, monkeypatch):
 
     monkeypatch.setattr("app.recruitment_api.call", fixture)
     monkeypatch.setattr(telegram_delivery, "call", fixture)
-    configured = client.put(
-        ROOT + "/recruitment/telegram",
-        headers=headers,
-        json={
-            "token": f"12345:{uuid4().hex}",
-            "enabled": True,
-        },
+    bot = client.put(
+        ROOT + "/platform/telegram", headers=headers, json={"token": f"12345:{uuid4().hex}"}
     )
+    assert bot.is_success, bot.text
+    configured = client.put(ROOT + "/recruitment/telegram", headers=headers, json={"enabled": True})
     assert configured.is_success, configured.text
     assert "token" not in configured.json()
     start = client.post(ROOT + "/recruitment/telegram/pair", headers=headers)
@@ -86,21 +83,20 @@ def pair_bot(client, headers, monkeypatch):
     assert not client.post(ROOT + "/recruitment/telegram/pair/check", headers=headers).json()[
         "paired"
     ]
+    chat_id = uuid4().int % (2**62)
     chat.append(
         {
             "update_id": 2,
             "message": {
-                "chat": {"type": "private", "id": 19},
-                "from": {"id": 19},
+                "chat": {"type": "private", "id": chat_id},
+                "from": {"id": chat_id},
                 "text": f"/start {code}",
             },
         }
     )
     assert client.post(ROOT + "/recruitment/telegram/pair/check", headers=headers).json()["paired"]
-    assert (
-        client.post(ROOT + "/recruitment/telegram/pair/check", headers=headers).status_code == 409
-    )
-    return sent
+    assert client.post(ROOT + "/recruitment/telegram/pair/check", headers=headers).json()["paired"]
+    return sent, chat_id
 
 
 def test_gmail_recruitment_checkpoint_and_notification_with_paused_agent(
@@ -142,7 +138,7 @@ def test_gmail_recruitment_checkpoint_and_notification_with_paused_agent(
     )
     assert response.headers["location"].endswith("gmail=connected")
     assert client.post(ROOT + "/agent/control/pause", headers=headers).is_success
-    sent = pair_bot(client, headers, monkeypatch)
+    sent, chat_id = pair_bot(client, headers, monkeypatch)
     calls = []
 
     def gmail_fixture(url, method, request_headers, body, timeout, maximum, event_id=None):
@@ -214,7 +210,7 @@ def test_gmail_recruitment_checkpoint_and_notification_with_paused_agent(
     assert len(notice) == 1, notice
     telegram_delivery.deliver.run(notice[0]["id"])
     telegram_delivery.deliver.run(notice[0]["id"])
-    assert len(sent) == 1 and sent[0]["chat_id"] == 19
+    assert len(sent) == 1 and sent[0]["chat_id"] == chat_id
     assert "Vorstellungsgespräch" not in sent[0]["text"]
     assert client.get(ROOT + "/recruitment/notifications").json()[0]["status"] == "delivered"
     login(client, account()[0])
@@ -231,7 +227,7 @@ def test_telegram_failure_retry_and_cohort_isolation(client, account, monkeypatc
     entry = prepare_application(client, headers, job, package)
     identifier = UUID(entry["id"])
     owner = UUID(entry["candidate_id"])
-    pair_bot(client, headers, monkeypatch)
+    _, chat_id = pair_bot(client, headers, monkeypatch)
     with engine.begin() as db:
         db.execute(
             applications.update()
@@ -248,7 +244,8 @@ def test_telegram_failure_retry_and_cohort_isolation(client, account, monkeypatc
                 db, owner, None, {"id": str(uuid4())}, category, "Application reference: EXACT-1234"
             )
         assert (
-            db.scalar(sa.select(telegram.c.chat_id).where(telegram.c.candidate_id == owner)) == 19
+            db.scalar(sa.select(telegram.c.chat_id).where(telegram.c.candidate_id == owner))
+            == chat_id
         )
     metrics = client.get(ROOT + "/recruitment/analytics").json()
     assert metrics["real"]["submitted"] == 1

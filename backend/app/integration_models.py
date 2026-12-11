@@ -11,10 +11,20 @@ integrations = candidate_table(
     text("name", 250),
     sa.Column("enabled", sa.Boolean, nullable=False),
     sa.Column("revision", sa.Integer, nullable=False),
+    sa.Column("platform_version", sa.Integer),
     sa.Column("settings", JSONB, nullable=False),
     sa.Column("health", JSONB, nullable=False),
     timestamp("updated_at"),
     timestamp("deleted_at", False),
+)
+sa.Index(
+    "uq_external_platform_subscription",
+    integrations.c.candidate_id,
+    integrations.c.provider,
+    unique=True,
+    postgresql_where=sa.and_(
+        integrations.c.platform_version.is_not(None), integrations.c.deleted_at.is_(None)
+    ),
 )
 usage = candidate_table(
     "external_integration_requests",

@@ -1,6 +1,5 @@
 """Candidate-facing recruitment inbox, analytics and Telegram settings."""
 
-import re
 from datetime import datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -17,11 +16,12 @@ from app.application_models import applications
 from app.candidate import candidate, scope
 from app.candidate_schemas import Strict
 from app.db import audit, now, redis
+from app.platform_services import active_service_account, save_shared, shared
 from app.recruitment import PATTERNS, mail_notice
 from app.recruitment_analytics import attribution, cohort
 from app.recruitment_models import events, notifications, telegram
 from app.security import DB, Actor, rate_limit
-from app.telegram_delivery import TelegramError, call, enqueue
+from app.telegram_delivery import TelegramError, call, enqueue, resolved_bot_token
 from app.vault import cipher
 
 router = APIRouter(prefix="/recruitment")
@@ -298,10 +298,12 @@ def cancel_pending(db, row):
 @router.get("/telegram")
 def telegram_status(db: DB, actor: Actor):
     row = connection(db, candidate(db, actor))
+    platform = shared(db, "telegram")
+    ready = bool(row and resolved_bot_token(db, row))
     return {
-        "bot_name": row.bot_name if row else None,
-        "paired": bool(row and row.chat_id),
-        "pending": bool(row and row.pair_until and row.pair_until > now()),
+        "bot_name": row.bot_name if ready else platform.value["username"] if platform else None,
+        "paired": bool(ready and row.chat_id),
+        "pending": bool(ready and row.pair_until and row.pair_until > now()),
         "preferences": row.preferences
         if row
         else TelegramSettings().model_dump(mode="json", exclude={"token"}),
@@ -311,45 +313,29 @@ def telegram_status(db: DB, actor: Actor):
 @router.put("/telegram")
 def configure(data: TelegramSettings, request: Request, db: DB, actor: Actor):
     rate_limit(f"recruitment-telegram-settings:{actor.user_id}", 20, 3600)
-    owner = candidate(db, actor, lock=True)
+    owner = candidate(db, actor, lock=True, create=True)
     if not owner:
         raise HTTPException(409, "Set up your candidate profile first")
     row = connection(db, owner, lock=True)
     preferences = data.model_dump(mode="json", exclude={"token"})
     updates = {"preferences": preferences}
     if data.token:
-        token = data.token.get_secret_value()
-        if not re.fullmatch(r"[0-9]{5,20}:[A-Za-z0-9_-]{20,100}", token):
-            raise HTTPException(422, "Enter a valid BotFather token")
-        fingerprint = sha256(token.encode()).hexdigest()
-        if db.scalar(
-            sa.select(
-                sa.exists().where(
-                    telegram.c.token_hash == fingerprint, telegram.c.candidate_id != owner
-                )
-            )
-        ):
-            raise HTTPException(409, "This bot is already configured")
-        try:
-            bot = call(token, "getMe", {})
-            username = bot["username"]
-            if not bot["is_bot"] or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
-                raise ValueError
-        except (TelegramError, ValueError, KeyError, TypeError):
-            raise HTTPException(502, "Telegram could not verify the bot") from None
-        if not row or row.token_hash != fingerprint:
-            updates.update(
-                token=cipher.encrypt(token),
-                token_hash=fingerprint,
-                bot_name=username,
-                chat_id=None,
-                pair_hash=None,
-                pair_until=None,
-            )
-            if row:
-                cancel_pending(db, row)
-    elif not row:
-        raise HTTPException(422, "Enter a bot token first")
+        raise HTTPException(403, "The Telegram bot is managed by the platform")
+    platform = shared(db, "telegram")
+    if not row or (row.platform_version is not None and not resolved_bot_token(db, row)):
+        if not platform or not active_service_account(db, owner):
+            raise HTTPException(409, "The platform Telegram service is unavailable")
+        updates.update(
+            platform_version=platform.version,
+            bot_name=platform.value["username"],
+            token=None,
+            token_hash=None,
+            chat_id=None,
+            pair_hash=None,
+            pair_until=None,
+        )
+        if row:
+            cancel_pending(db, row)
     if row:
         db.execute(telegram.update().where(telegram.c.id == row.id).values(**updates))
         if not data.enabled:
@@ -365,8 +351,8 @@ def pair(request: Request, db: DB, actor: Actor):
     rate_limit(f"recruitment-telegram-pair:{actor.user_id}", 10, 3600)
     owner = candidate(db, actor, lock=True)
     row = connection(db, owner, lock=True)
-    if not row:
-        raise HTTPException(409, "Verify a Telegram bot first")
+    if not row or not resolved_bot_token(db, row):
+        raise HTTPException(409, "Save notification preferences to enable pairing")
     code = token_urlsafe(24)
     db.execute(
         telegram.update()
@@ -383,10 +369,15 @@ def pair(request: Request, db: DB, actor: Actor):
 @router.post("/telegram/pair/check")
 def confirm_pair(request: Request, db: DB, actor: Actor):
     rate_limit(f"recruitment-telegram-pair-check:{actor.user_id}", 60, 3600)
+    db.execute(sa.select(sa.func.pg_advisory_xact_lock(913781033)))
     owner = candidate(db, actor, lock=True)
     row = connection(db, owner, lock=True)
+    if row and row.chat_id and not row.pair_hash and resolved_bot_token(db, row):
+        return {"paired": True}
     if not row or not row.pair_hash or row.pair_until <= now():
         raise HTTPException(409, "Start a new pairing request")
+    if row.platform_version is not None:
+        return check_shared_pairs(db, owner, row)
     cursor = f"careerpilot:telegram-updates:{row.token_hash}"
     offset = int(redis.get(cursor) or 0)
     try:
@@ -424,6 +415,77 @@ def confirm_pair(request: Request, db: DB, actor: Actor):
         return {"paired": True}
     redis.set(cursor, str(offset), ex=3600)
     return {"paired": False}
+
+
+def check_shared_pairs(db, owner, row):
+    token = resolved_bot_token(db, row)
+    if not token:
+        raise HTTPException(
+            409, "The platform Telegram bot changed. Save preferences and pair again"
+        )
+    cursor_domain = f"telegram-cursor:{row.platform_version}"
+    cursor = shared(db, cursor_domain)
+    offset = cursor.value["offset"] if cursor else 0
+    try:
+        updates = call(
+            cipher.decrypt(token),
+            "getUpdates",
+            {"offset": offset, "allowed_updates": ["message"], "limit": 100},
+        )
+    except TelegramError:
+        raise HTTPException(502, "Telegram could not check for pairing") from None
+    for update in updates:
+        offset = max(offset, update["update_id"] + 1)
+        message = update.get("message", {})
+        chat = message.get("chat", {})
+        chat_id = chat.get("id")
+        if (
+            chat.get("type") != "private"
+            or type(chat_id) is not int
+            or message.get("from", {}).get("id") != chat_id
+        ):
+            continue
+        command, _, code = message.get("text", "").partition(" ")
+        if command not in {"/start", f"/start@{row.bot_name}"}:
+            continue
+        target = (
+            db.execute(
+                sa.select(telegram)
+                .where(
+                    telegram.c.platform_version == row.platform_version,
+                    telegram.c.pair_hash == sha256(code.encode()).hexdigest(),
+                    telegram.c.pair_until > now(),
+                )
+                .with_for_update()
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if not target or not active_service_account(db, target.candidate_id):
+            continue
+        used = db.scalar(
+            sa.select(telegram.c.id).where(
+                telegram.c.platform_version == row.platform_version,
+                telegram.c.chat_id == chat_id,
+                telegram.c.id != target.id,
+            )
+        )
+        if used:
+            continue
+        cancel_pending(db, target)
+        db.execute(
+            telegram.update()
+            .where(telegram.c.id == target.id)
+            .values(
+                chat_id=chat_id,
+                pair_hash=None,
+                pair_until=None,
+            )
+        )
+    # A Telegram offset is acknowledged only on the next poll, after these changes commit.
+    if updates:
+        save_shared(db, cursor_domain, {"offset": offset})
+    return {"paired": bool(connection(db, owner).chat_id)}
 
 
 @router.delete("/telegram/pair")

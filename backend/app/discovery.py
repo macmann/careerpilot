@@ -105,31 +105,24 @@ def enqueue(
     source_kind=None,
 ):
     limits = settings_for(db, owner, "discovery-limits")
-    if trigger not in {"manual", "recruitment"}:
-        from app.agent_policy import AgentPolicy, get_agent
-        from app.agent_service import first_instant
+    from app.agent_policy import effective_agent_policy, get_agent, policy_limits
 
-        agent = get_agent(db, owner)
-        if agent:
-            policy = AgentPolicy.model_validate(agent.policy)
-            used = db.scalar(
-                sa.select(
-                    sa.func.coalesce(
-                        sa.func.sum(
-                            discovery_runs.c.report["metrics"]["new_vacancies"].as_integer()
-                        ),
-                        0,
-                    )
-                ).where(
-                    scope(discovery_runs, owner),
-                    discovery_runs.c.created_at >= first_instant(policy),
-                )
+    day = now().replace(hour=0, minute=0, second=0, microsecond=0)
+    cap = policy_limits(db)["daily_vacancies"]
+    agent = get_agent(db, owner) if trigger not in {"manual", "recruitment"} else None
+    if agent:
+        cap = min(cap, effective_agent_policy(db, agent.policy).new_vacancy_limit)
+    used = db.scalar(
+        sa.select(
+            sa.func.coalesce(
+                sa.func.sum(discovery_runs.c.report["metrics"]["new_vacancies"].as_integer()),
+                0,
             )
-            if used >= policy.new_vacancy_limit:
-                raise HTTPException(409, "The daily unique vacancy limit has been reached")
-            limits = limits.model_copy(
-                update={"max_new": min(limits.max_new, policy.new_vacancy_limit - used)}
-            )
+        ).where(scope(discovery_runs, owner), discovery_runs.c.created_at >= day)
+    )
+    if used >= cap:
+        raise HTTPException(409, "The daily unique vacancy limit has been reached")
+    limits = limits.model_copy(update={"max_new": min(limits.max_new, cap - used)})
     configured = settings_for(db, owner, "job-sources").boards
     boards = [
         board.model_dump(mode="json")
@@ -433,9 +426,30 @@ def store_filter_decision(db, owner, posting, result, preferences, execution):
 
 
 def run_sources(run, job, report, started):
+    from app.agent_policy import policy_limits
     from app.job_schemas import Board
 
     limits = DiscoveryLimits.model_validate(job.configuration["limits"])
+    with engine.begin() as db:
+        day = now().replace(hour=0, minute=0, second=0, microsecond=0)
+        used = db.scalar(
+            sa.select(
+                sa.func.coalesce(
+                    sa.func.sum(discovery_runs.c.report["metrics"]["new_vacancies"].as_integer()),
+                    0,
+                )
+            ).where(
+                scope(discovery_runs, job.candidate_id),
+                discovery_runs.c.created_at >= day,
+                discovery_runs.c.execution_id != run.id,
+            )
+        )
+        cap = policy_limits(db)["daily_vacancies"] - used
+    if cap <= 0:
+        report["status"] = "limited"
+        report["error"] = "The platform daily vacancy limit has been reached"
+        return report
+    limits = limits.model_copy(update={"max_new": min(limits.max_new, cap)})
     deadline = started + limits.duration_seconds
     selected_queries = [SearchQuery.model_validate(item) for item in job.configuration["queries"]]
     preferences = Jobs.model_validate(job.configuration["preferences"])

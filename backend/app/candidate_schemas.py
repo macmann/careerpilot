@@ -382,6 +382,10 @@ class Price(Strict):
 
 
 class Budget(Strict):
+    global_daily_requests: int | None = Field(None, ge=0, le=1_000_000)
+    candidate_daily_requests: int | None = Field(None, ge=0, le=100_000)
+    candidate_daily_usd: float | None = Field(None, ge=0, le=1e6)
+    candidate_monthly_usd: float | None = Field(None, ge=0, le=1e6)
     task_daily_usd: dict[Task, Annotated[float, Field(ge=0, le=1e6)]] = Field(default_factory=dict)
     daily_usd: float | None = Field(None, ge=0, le=1e6)
     monthly_usd: float | None = Field(None, ge=0, le=1e6)

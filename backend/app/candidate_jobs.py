@@ -30,6 +30,7 @@ from app.models import (
     workspaces,
 )
 from app.operations import app
+from app.platform_services import PLATFORM_AI_LOCK, active_service_account, effective_ai_allowance
 from app.security import Actor, rate_limit
 from app.storage import storage
 from app.vault import cipher
@@ -105,11 +106,13 @@ def prompt(task, text, preferences=None):
 
 
 def plan(db, owner, task):
+    if not active_service_account(db, owner):
+        raise ProviderError("Shared AI is unavailable for this account")
     provider = configuration(db, owner, "ai-provider")
     route = configuration(db, owner, "ai-routing")["routes"].get(task, {})
     model = route.get("primary") or provider["default_model"]
     if not provider["enabled"] or not model:
-        raise ProviderError("Enable an AI provider and select a model first")
+        raise ProviderError("The platform AI service is unavailable")
     key_revision = snapshot(db, owner, "ai-key-revision")
     profile_revision = snapshot(db, owner, "professional-profile")
     return {
@@ -131,9 +134,10 @@ class BudgetError(ProviderError):
 
 
 def acquire_ai_budget(db, owner):
-    lock = int.from_bytes(owner.bytes[:8], byteorder="big", signed=True)
-    if not db.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(lock))):
-        raise BudgetError("Another AI request is using the candidate budget")
+    if not db.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(PLATFORM_AI_LOCK))):
+        raise BudgetError("Shared AI is busy. Try again shortly")
+    if not active_service_account(db, owner):
+        raise BudgetError("Shared AI is unavailable for this account")
 
 
 def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=None):
@@ -143,9 +147,43 @@ def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=Non
     current = now()
     day = current.replace(hour=0, minute=0, second=0, microsecond=0)
     month = day.replace(day=1)
+    user_id = db.scalar(sa.select(profiles.c.owner_user_id).where(profiles.c.id == owner))
+    allowance = effective_ai_allowance(db, user_id, budget)
+    user_scope = ai_usage.c.candidate_id.in_(
+        sa.select(profiles.c.id).where(
+            profiles.c.owner_user_id == user_id,
+        )
+    )
+    user_cap = allowance["daily_requests"]
+    global_cap = budget.get("global_daily_requests")
+    if (
+        global_cap is not None
+        and db.scalar(
+            sa.select(sa.func.count())
+            .select_from(ai_usage)
+            .where(
+                ai_usage.c.created_at >= day,
+            )
+        )
+        >= global_cap
+    ):
+        raise BudgetError("The daily platform AI request limit is exhausted")
+    if user_cap is not None:
+        count = db.scalar(
+            sa.select(sa.func.count())
+            .select_from(ai_usage)
+            .where(
+                user_scope,
+                ai_usage.c.created_at >= day,
+            )
+        )
+        if count >= user_cap:
+            raise BudgetError("The daily AI request allowance is exhausted")
     limits = [
         (budget["daily_usd"], ai_usage.c.created_at >= day),
         (budget["monthly_usd"], ai_usage.c.created_at >= month),
+        (allowance.get("daily_usd"), sa.and_(user_scope, ai_usage.c.created_at >= day)),
+        (allowance.get("monthly_usd"), sa.and_(user_scope, ai_usage.c.created_at >= month)),
         (
             budget.get("task_daily_usd", {}).get(task),
             sa.and_(ai_usage.c.created_at >= day, ai_usage.c.task == task),
@@ -155,7 +193,9 @@ def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=Non
     if not limits:
         return price
     if price is None:
-        raise BudgetError("Configure model pricing before using a monetary budget")
+        raise BudgetError(
+            "The platform must configure model pricing before using a monetary budget"
+        )
     estimate = (
         input_bound * price["input_per_million"] + output_bound * price["output_per_million"]
     ) / 1e6
@@ -164,7 +204,7 @@ def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=Non
             sa.select(
                 sa.func.coalesce(sa.func.sum(ai_usage.c.estimated_cost), 0),
                 sa.func.count().filter(ai_usage.c.estimated_cost.is_(None)),
-            ).where(scope(ai_usage, owner), condition)
+            ).where(condition)
         ).one()
         if unknown or float(total) + estimate > limit:
             raise BudgetError("The AI budget is exhausted or recent usage has unknown cost")
@@ -201,6 +241,19 @@ def usage_values(result, price):
 
 def infer(db, owner, run, task, settings, key, messages, *, validate=None, allowance=None):
     acquire_ai_budget(db, owner)
+    current = plan(db, owner, task)
+    encrypted = stored_key(db, None)
+    if (
+        any(
+            settings.get(field) != current[field]
+            for field in ("url", "provider", "key_revision", "model")
+        )
+        or (settings.get("fallback") and settings["fallback"] != current["fallback"])
+        or settings["max_output_tokens"] > current["max_output_tokens"]
+        or not encrypted
+        or cipher.decrypt(encrypted) != key
+    ):
+        raise ProviderError("The platform AI configuration changed. Try again")
     budget = configuration(db, owner, "ai-budgets")
     max_tokens = settings["max_output_tokens"]
     input_bound = len(json.dumps(messages, ensure_ascii=False).encode()) + 256

@@ -203,27 +203,23 @@ export function TelegramSettings() {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const token = String(fields.get("token") || "");
     const hour = (value: string) => fields.get(value) === "" ? null : Number(fields.get(value));
     write.mutate({ path: "/recruitment/telegram", method: "PUT", data: {
-      ...(token ? { token } : {}), enabled: fields.has("enabled"), daily: fields.has("daily"),
+      enabled: fields.has("enabled"), daily: fields.has("daily"),
       weekly: fields.has("weekly"), timezone: fields.get("timezone"),
       quiet_from: hour("quiet_from"), quiet_until: hour("quiet_until"),
       muted: fields.getAll("muted"),
     } }, { onSuccess: () => {
-      const field = form.elements.namedItem("token") as HTMLInputElement;
-      field.value = "";
       setFeedback("Telegram settings saved.");
     } });
   }
   return <section className="panel">
     <h2>Telegram notifications</h2>
-    <p>Create a bot with BotFather, save its token, then pair your private chat.</p>
+    <p>Save your notification preferences, then pair your private chat when the platform bot is available.</p>
     {error && <p role="alert" className="notice error">{error.message}</p>}
     {feedback && <p role="status">{feedback}</p>}
     {data && <>
       <form className="form" onSubmit={save} key={JSON.stringify(data.preferences)}>
-        <label>Bot token<input name="token" type="password" autoComplete="new-password" placeholder={data.bot_name ? "Enter a replacement token" : ""} /></label>
         <label className="check"><input name="enabled" type="checkbox" defaultChecked={data.preferences.enabled} />Enable notifications</label>
         <label className="check"><input name="daily" type="checkbox" defaultChecked={data.preferences.daily} />Daily summary</label>
         <label className="check"><input name="weekly" type="checkbox" defaultChecked={data.preferences.weekly} />Weekly summary</label>
@@ -236,7 +232,7 @@ export function TelegramSettings() {
           {["interview_invited", "interview_confirmed", "interview_rescheduled", "interview_cancelled", "offer", "rejected",
             "auth_required", "paused", "needs_input", "prepared", "submitted", "submission_uncertain", "acknowledged",
           ].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></label>
-        <button className="button primary" disabled={write.isPending}>Verify and save</button>
+        <button className="button primary" disabled={write.isPending}>Save notification preferences</button>
       </form>
       {data.bot_name && <p>@{data.bot_name} · {data.paired ? "Private chat connected" : "Pair a private chat"}</p>}
       <div className="phase-actions">

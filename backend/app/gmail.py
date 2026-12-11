@@ -104,11 +104,13 @@ def start_oauth(identifier: UUID, request_info: Request, response: Response, act
     rate_limit(f"gmail-connect:{actor.user_id}", 10, 3600)
     owner = candidate(db, actor)
     row = lookup(db, owner, identifier)
-    if (
-        row.provider != "gmail"
-        or not row.enabled
-        or not get_secret(db, actor, identifier).get("secret")
-    ):
+    try:
+        secret = (
+            get_secret(db, actor, identifier) if row.provider == "gmail" and row.enabled else {}
+        )
+    except IntegrationError as error:
+        raise HTTPException(409, str(error)) from None
+    if not secret.get("secret"):
         raise HTTPException(409, "Save and enable the Gmail integration before connecting")
     verifier = secrets.token_urlsafe(48)
     nonce = secrets.token_urlsafe(32)
@@ -230,6 +232,9 @@ def connect_callback(state, code):
         current = lookup(db, owner, identifier, lock=True)
         if current.revision != row.revision or not current.enabled:
             raise IntegrationError("configuration_error", "Gmail configuration changed")
+        if current.platform_version is not None:
+            db.execute(sa.select(sa.func.pg_advisory_xact_lock(913781032)))
+            get_secret(db, actor, identifier)
         aliases = db.scalars(
             sa.select(mailboxes.c.integration_id).where(
                 scope(mailboxes, owner),
