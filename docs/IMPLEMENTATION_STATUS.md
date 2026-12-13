@@ -175,3 +175,7 @@ Explicit platform authority separates shared service settings and operations fro
 ## Phase 11.4 candidate documents
 
 Candidate Profile and onboarding support private document uploads, local PDF and DOCX extraction, and English and German OCR for scanned PDFs and images. Shared AI can propose professional evidence with candidate consent. Reviewed evidence links feed assessment and document generation. Manual application packages support exact-version attachment approval and a verified ZIP download. See [Phase 11.4 candidate documents](PHASE_11_4_CANDIDATE_DOCUMENTS.md) for deployment, limitations and validation.
+
+## Phase 11.5 functional QA
+
+QA Automation supports layered test planning, isolated synthetic candidate peers, scenario deadlines, failed-scenario replay and explicit release-gate reporting. Routine deployed checks use local extraction and never consent to a provider call. The [Phase 11.5 traceability and execution guide](PHASE_11_5_FUNCTIONAL_QA.md) records validation and remaining prerequisites.

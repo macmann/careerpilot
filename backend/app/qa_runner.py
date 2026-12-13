@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -38,8 +39,9 @@ def email_for(identifier, role):
 
 
 def finish(db, row, state, detail=None, diagnostics=None):
-    if row.test_workspace_id:
-        workspace = row.test_workspace_id
+    for workspace in (row.test_workspace_id, row.peer_workspace_id):
+        if not workspace:
+            continue
         db.execute(
             workspaces.update().where(workspaces.c.id == workspace).values(status="disabled")
         )
@@ -50,12 +52,19 @@ def finish(db, row, state, detail=None, diagnostics=None):
                 users.c.id.in_(
                     sa.select(memberships.c.user_id).where(memberships.c.workspace_id == workspace)
                 ),
-                users.c.email.in_([email_for(row.id, role) for role in ("admin", "user")]),
+                users.c.email.in_([email_for(row.id, role) for role in ("admin", "user", "peer")]),
+                users.c.platform_admin.is_(False),
             )
             .values(status="disabled")
         )
     results = [
-        dict(item, status="NOT RUN") if item["status"] in {"PENDING", "RUNNING"} else item
+        dict(item, status="BLOCKED", detail=detail, classification="environment failure")
+        if item["status"] == "RUNNING"
+        and diagnostics
+        and diagnostics.get("failure_stage") == "scenario-timeout"
+        else dict(item, status="NOT RUN")
+        if item["status"] in {"PENDING", "RUNNING"}
+        else item
         for item in row.results
     ]
     if state == "completed" and any(item["status"] == "FAIL" for item in results):
@@ -86,7 +95,7 @@ def finish(db, row, state, detail=None, diagnostics=None):
                 owner,
                 f"qa:{row.id}",
                 "qa",
-                f"JobRovo QA {row.id} {state} ({elapsed}s). {counts}. {row.origin}/administration#qa",
+                f"JobRovo QA {row.id} {state} ({elapsed}s). {counts}. {row.origin}/administration?tab=debug#qa",
             )
 
 
@@ -145,6 +154,7 @@ def supervise(run):
     pipe = process.stdout
     state = "interrupted"
     detail = "The runner stopped before the suite finished."
+    timed_out = False
     try:
         os.set_blocking(pipe.fileno(), False)
         while not STOP:
@@ -159,6 +169,16 @@ def supervise(run):
             if time.monotonic() - started >= config.qa_timeout_seconds:
                 state = "failed"
                 detail = "The configured QA run timeout elapsed."
+                break
+            current = next((item for item in row.results if item["status"] == "RUNNING"), None)
+            if (
+                current
+                and (now() - datetime.fromisoformat(current["started_at"])).total_seconds()
+                >= config.qa_scenario_timeout_seconds
+            ):
+                timed_out = True
+                state = "failed"
+                detail = "The configured QA scenario timeout elapsed."
                 break
             if process.poll() is not None:
                 state = "completed" if process.returncode == 0 else "failed"
@@ -182,7 +202,9 @@ def supervise(run):
                 finish(db, row, "cancelled", diagnostics=metadata)
             else:
                 if state in {"failed", "interrupted"}:
-                    metadata["failure_stage"] = diagnostics.failure_stage
+                    metadata["failure_stage"] = (
+                        "scenario-timeout" if timed_out else diagnostics.failure_stage
+                    )
                     if diagnostics.detail:
                         metadata["runtime_error"] = diagnostics.detail
                 finish(db, row, state, detail, metadata)
@@ -249,8 +271,8 @@ def run_forever():
 
 
 def provision(identifier):
-    passwords = {role: secrets.token_urlsafe(32) for role in ("admin", "user")}
-    workspace = uuid4()
+    passwords = {role: secrets.token_urlsafe(32) for role in ("admin", "user", "peer")}
+    workspace, peer = uuid4(), uuid4()
     with engine.begin() as db:
         row = select_run(db, identifier)
         if row.status != "preparing" or row.origin != target():
@@ -258,7 +280,12 @@ def provision(identifier):
         db.execute(
             workspaces.insert().values(id=workspace, name=f"QA {identifier}", status="active")
         )
-        update(db, identifier, test_workspace_id=workspace, status="running")
+        db.execute(
+            workspaces.insert().values(id=peer, name=f"QA peer {identifier}", status="active")
+        )
+        update(
+            db, identifier, test_workspace_id=workspace, peer_workspace_id=peer, status="running"
+        )
         accounts = {}
         for role, password in passwords.items():
             email = email_for(identifier, role)
@@ -273,13 +300,23 @@ def provision(identifier):
                 )
                 .returning(users.c.id)
             )
-            db.execute(memberships.insert().values(workspace_id=workspace, user_id=user, role=role))
+            db.execute(
+                memberships.insert().values(
+                    workspace_id=peer if role == "peer" else workspace,
+                    user_id=user,
+                    role="user" if role == "peer" else role,
+                )
+            )
             accounts[role] = (email, password)
     return row, accounts
 
 
 def child(identifier):
     stage("account-provisioning")
+    with engine.begin() as db:
+        row = select_run(db, identifier)
+        if not any(item["status"] == "PENDING" for item in row.results):
+            return
     provisioned = provision(identifier)
     if not provisioned:
         raise SystemExit("The run could not provision its temporary accounts.")

@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.candidate_schemas import Strict
 from app.db import audit, config, now, redis
+from app.qa_catalog import CHECKS, plan_checks, summarize
 from app.qa_models import expires_at, qa_runs
 from app.qa_runtime import deployment_revision
 from app.security import DB, PlatformAdmin
@@ -21,35 +22,13 @@ from app.security import DB, PlatformAdmin
 router = APIRouter(prefix="/admin/qa")
 HEARTBEAT = "careerpilot:qa:runner"
 ACTIVE = ("queued", "preparing", "running", "cancelling")
-# Stable IDs double as artifact filenames. Titles and report evidence are controlled strings.
-SCENARIOS = {
-    "signin": ("authentication", "Sign-in form and signed-out route protection"),
-    "session": ("authentication", "Temporary password change, sign-out and session revocation"),
-    "roles": ("authorization", "Candidate denied access to administrator QA"),
-    "csrf": ("authorization", "Authenticated profile update requires CSRF"),
-    "profile": ("candidate", "Profile update persists across requests"),
-    "mobile": ("interface", "Mobile navigation and dark theme"),
-    "health": ("operations", "Deployed application readiness"),
-    "discovery": ("jobs", "Synthetic vacancy import, deduplication and search"),
-    "analytics": ("analytics", "Real and fixture analytics cohorts"),
-    "integrations": ("integrations", "Authorized live providers and notifications"),
-    "applications": ("applications", "Document generation, review and submission"),
-    "operations": ("operations", "Scheduler and diagnostic execution"),
-    "assessment-policy": ("jobs", "Assessment consent and batch-size boundaries"),
-    "cv-validation": ("candidate", "Master CV upload rejects missing file"),
-    "candidate-documents": (
-        "candidate",
-        "Supporting uploads validate type, ownership and duplicates",
-    ),
-    "worker-status": ("operations", "Worker heartbeat through authenticated status"),
-    "assessment": ("jobs", "Assessment, mandatory language and usage limits"),
-}
-SMOKE = ("signin", "health", "roles")
 
 
 class RunRequest(Strict):
-    mode: str = Field(pattern="^(full|smoke|selected)$")
+    mode: str = Field(pattern="^(full|smoke|selected|regression)$")
     modules: list[str] = Field(default_factory=list, max_length=16)
+    source_run: UUID | None = None
+    scenarios: list[str] = Field(default_factory=list, max_length=40)
     retention_days: int = Field(default=14, ge=1, le=90)
     telegram: bool = False
     ai_analysis: bool = False
@@ -60,7 +39,16 @@ def target():
 
 
 def guard(db, actor):
-    if db.scalar(sa.select(sa.exists().where(qa_runs.c.test_workspace_id == actor.workspace_id))):
+    if db.scalar(
+        sa.select(
+            sa.exists().where(
+                sa.or_(
+                    qa_runs.c.test_workspace_id == actor.workspace_id,
+                    qa_runs.c.peer_workspace_id == actor.workspace_id,
+                )
+            )
+        )
+    ):
         raise HTTPException(403, "QA test workspaces cannot access the QA center")
 
 
@@ -77,11 +65,32 @@ def owned_run(db, actor, identifier, *, lock=False):
     return row
 
 
+def remediation(results):
+    groups = {}
+    for item in results:
+        if item["status"] == "FAIL":
+            groups.setdefault(item["module"], []).append(
+                {
+                    "scenario": item["id"],
+                    "classification": item.get("classification", "unclassified assertion"),
+                    "expected": item.get("expected", item["title"]),
+                    "actual": item.get("detail", "Review the scenario result."),
+                    "reproduce": item.get("reproduce", "Repeat the failed scenario from this run."),
+                }
+            )
+    return groups
+
+
 def public(row):
     return {
-        key: value
-        for key, value in row.items()
-        if key not in {"test_workspace_id", "user_id", "workspace_id", "telegram"}
+        "summary": summarize(row.results),
+        "remediation": remediation(row.results),
+        **{
+            key: value
+            for key, value in row.items()
+            if key
+            not in {"test_workspace_id", "peer_workspace_id", "user_id", "workspace_id", "telegram"}
+        },
     }
 
 
@@ -103,7 +112,11 @@ def overview(actor: PlatformAdmin, db: DB):
         "enabled": config.qa_enabled,
         "online": online,
         "origin": target(),
-        "modules": sorted({module for module, _ in SCENARIOS.values()}),
+        "modules": sorted({check.module for check in CHECKS.values()}),
+        "revision": deployment_revision(config.deployed_revision),
+        "prerequisites": sorted(
+            {check.prerequisite for check in CHECKS.values() if check.prerequisite}
+        ),
         "runs": runs,
         "notifications": [row["id"] for row in runs if row["finished_at"]],
     }
@@ -116,16 +129,24 @@ def start(data: RunRequest, request: Request, actor: PlatformAdmin, db: DB):
         raise HTTPException(503, "QA runner is unavailable")
     if target() != config.app_base_url or not target().startswith("https://"):
         raise HTTPException(409, "QA target must match the configured HTTPS application origin")
-    modules = {module for module, _ in SCENARIOS.values()}
+    modules = {check.module for check in CHECKS.values()}
     if data.mode == "selected" and (not data.modules or not set(data.modules) <= modules):
         raise HTTPException(422, "Select supported QA modules")
-    results = [
-        {"id": key, "module": module, "title": title, "status": "PENDING"}
-        for key, (module, title) in SCENARIOS.items()
-        if data.mode == "full"
-        or (data.mode == "smoke" and key in SMOKE)
-        or (data.mode == "selected" and module in data.modules)
-    ]
+    failed = set()
+    if data.mode == "regression":
+        if not data.source_run:
+            raise HTTPException(422, "Choose a completed QA run")
+        source = owned_run(db, actor, data.source_run)
+        if not source.finished_at:
+            raise HTTPException(409, "Wait for the source run to finish")
+        failed = {item["id"] for item in source.results if item["status"] == "FAIL"} & CHECKS.keys()
+        if data.scenarios:
+            if not set(data.scenarios) <= failed:
+                raise HTTPException(422, "Select failed scenarios from the source run")
+            failed = set(data.scenarios)
+        if not failed:
+            raise HTTPException(422, "The source run has no runnable failed scenarios")
+    results = plan_checks(data.mode, modules=data.modules, ids=failed)
     try:
         with db.begin_nested():
             row = (
@@ -165,11 +186,9 @@ def cancel(identifier: UUID, request: Request, actor: PlatformAdmin, db: DB):
 
 
 def report_markdown(row):
-    counts = {
-        status: sum(item["status"] == status for item in row.results)
-        for status in ("PASS", "FAIL", "BLOCKED", "SKIPPED", "NOT RUN")
-    }
-    executed = counts["PASS"] + counts["FAIL"]
+    summary = summarize(row.results)
+    counts = summary["counts"]
+    executed = summary["executed"]
     lines = [
         f"# JobRovo QA run {row.id}",
         "",
@@ -179,11 +198,20 @@ def report_markdown(row):
         f"- Revision: {row.revision}",
         f"- Started: {row.started_at}",
         f"- Finished: {row.finished_at}",
-        f"- Total: {len(row.results)}",
+        f"- Suite: {row.mode}",
+        f"- Planned: {summary['planned']}",
+        f"- Executed: {executed}",
+        f"- Release ready: {summary['release_ready']}",
+        f"- Execution coverage: {summary['execution_coverage']:.1%}"
+        if row.results
+        else "- Execution coverage: unavailable",
         f"- Pass rate: {counts['PASS'] / executed:.1%}" if executed else "- Pass rate: unavailable",
         "- Counts: " + ", ".join(f"{key} {count}" for key, count in counts.items()),
         "",
     ]
+    lines.extend(["## Mandatory release gates", ""])
+    lines.extend(f"- {name}: {status}" for name, status in summary["gates"].items())
+    lines.append("")
     if row.diagnostics:
         for key, label in (
             ("exit_code", "Subprocess exit code"),
@@ -196,7 +224,10 @@ def report_markdown(row):
     for item in row.results:
         lines.extend([f"## {item['module']} · {item['title']}", "", f"- Result: {item['status']}"])
         for key, label in (
+            ("layer", "Environment"),
+            ("classification", "Classification"),
             ("severity", "Severity"),
+            ("screenshot", "Private screenshot available"),
             ("detail", "Actual"),
             ("expected", "Expected"),
             ("reproduce", "Reproduce"),
@@ -208,6 +239,16 @@ def report_markdown(row):
             if key in item:
                 lines.append(f"- {label}: {item[key]}")
         lines.append("")
+    groups = remediation(row.results)
+    if groups:
+        lines.extend(["## Codex remediation", ""])
+        for module, failures in sorted(groups.items()):
+            lines.extend([f"### {module}", ""])
+            for item in failures:
+                lines.append(
+                    f"- {item['scenario']} ({item['classification']}). {item['reproduce']}"
+                )
+            lines.append("")
     if row.analysis:
         lines.extend(["## Optional AI suggestions", "", "Review as untrusted model output.", ""])
         for key in ("status", "detail", "severity", "root_cause", "remediation"):
@@ -245,7 +286,7 @@ def report(identifier: UUID, kind: str, actor: PlatformAdmin, db: DB):
 def evidence(identifier: UUID, scenario: str, actor: PlatformAdmin, db: DB):
     row = owned_run(db, actor, identifier)
     if (
-        scenario not in SCENARIOS
+        scenario not in CHECKS
         or not any(
             item["id"] == scenario and item.get("screenshot") is True for item in row.results
         )
