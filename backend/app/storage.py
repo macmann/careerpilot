@@ -1,6 +1,7 @@
 import hashlib
 import re
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Protocol
 from uuid import uuid4
 
@@ -9,10 +10,16 @@ from fastapi.responses import FileResponse, Response
 
 from app.cv_text import DOCX, PDF, docx_root
 from app.db import config
+from app.document_extract import FORMATS
+from app.document_local import run_local
+
+upload_validation_slots = BoundedSemaphore(2)
 
 
 class Storage(Protocol):
-    def save(self, upload: UploadFile, *, master_cv: bool = False) -> dict: ...
+    def save(
+        self, upload: UploadFile, *, master_cv: bool = False, supporting: bool = False
+    ) -> dict: ...
     def download(self, key: str, name: str, media_type: str) -> Response: ...
     def remove(self, key: str) -> None: ...
     def probe(self) -> None: ...
@@ -28,15 +35,22 @@ class LocalStorage:
             raise ValueError("Invalid storage key")
         return self.root / key
 
-    def save(self, upload, *, master_cv=False):
+    def save(self, upload, *, master_cv=False, supporting=False):
         name = (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
         if not name or len(name) > 255 or any(ord(char) < 32 or ord(char) == 127 for char in name):
             raise HTTPException(422, "Invalid filename")
-        formats = {".pdf": PDF, ".docx": DOCX} if master_cv else {".pdf": PDF}
+        formats = (
+            FORMATS if supporting else {".pdf": PDF, ".docx": DOCX} if master_cv else {".pdf": PDF}
+        )
         media_type = formats.get(Path(name).suffix.lower())
-        if media_type is None or upload.content_type != media_type:
+        if media_type is None or (not supporting and upload.content_type != media_type):
             raise HTTPException(
-                415, "Upload a PDF or DOCX" if master_cv else "Upload a PDF document"
+                415,
+                "Upload a PDF, DOCX, PNG or JPEG"
+                if supporting
+                else "Upload a PDF or DOCX"
+                if master_cv
+                else "Upload a PDF document",
             )
         if media_type == PDF and upload.file.read(5) != b"%PDF-":
             raise HTTPException(415, "File contents do not match a PDF document")
@@ -53,7 +67,26 @@ class LocalStorage:
                         raise HTTPException(413, "File exceeds the upload limit")
                     target.write(chunk)
                     digest.update(chunk)
-            if media_type == DOCX:
+            if supporting:
+                if not upload_validation_slots.acquire(blocking=False):
+                    raise HTTPException(429, "Document validation is busy. Try again shortly")
+                try:
+                    run_local(
+                        path,
+                        media_type,
+                        pages_limit=config.document_max_pages,
+                        pixel_limit=config.document_max_pixels,
+                    )
+                except (ValueError, OSError) as error:
+                    raise HTTPException(
+                        415,
+                        str(error)
+                        if isinstance(error, ValueError)
+                        else "Local validation is unavailable",
+                    ) from None
+                finally:
+                    upload_validation_slots.release()
+            elif media_type == DOCX:
                 try:
                     with path.open("rb") as source:
                         docx_root(source)

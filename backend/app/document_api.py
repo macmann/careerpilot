@@ -451,6 +451,11 @@ def handoff(identifier: UUID, actor: Actor, db: DB):
         "destinations": destinations,
         "quality": result["quality_result"],
         "documents": documents,
+        **(
+            {"supporting": result["supporting"]}
+            if result.get("supporting", {}).get("documents")
+            else {}
+        ),
     }
 
 

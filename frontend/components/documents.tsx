@@ -136,6 +136,65 @@ function DocumentVersion({ kind, document, status }: { kind: string; document: D
   </div>;
 }
 
+type SupportingRequirement = { id: string; requirement: string; required: boolean };
+type SupportingFile = { id: string; title: string; filename: string; category: string; version: number; size: number;
+  selected?: boolean; verified?: boolean; recommendations?: SupportingRequirement[] };
+type Supporting = {
+  documents: SupportingFile[]; available: SupportingFile[]; destinations: { url: string; provider: string }[];
+  revision: number | null; destination: string | null; manifest_key: string | null;
+  requirements: SupportingRequirement[]; missing: SupportingRequirement[]; issues: string[];
+  approved: boolean; total_size: number; base_status: string;
+};
+
+function SupportingAttachments({ packageId }: { packageId: string }) {
+  const [open, setOpen] = useState(false);
+  const path = `/application-packages/${packageId}/supporting`;
+  const query = useQuery({ queryKey: ["packages", "supporting", packageId], queryFn: () => api<Supporting>(path), enabled: open });
+  return <details onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary className="text-link">Supporting attachments and package download</summary>
+    {query.isPending && <p role="status">Loading supporting attachments…</p>}
+    {query.error && <p role="alert">{errorMessage(query.error)}</p>}
+    {query.data && <SupportingSelection key={`${packageId}:${query.data.revision}`} path={path} pack={query.data} />}
+  </details>;
+}
+
+function SupportingSelection({ path, pack }: { path: string; pack: Supporting }) {
+  const action = useDocumentAction();
+  const [selected, setSelected] = useState(pack.documents.map(doc => doc.id));
+  const [destination, setDestination] = useState(pack.destination ?? pack.destinations[0]?.url ?? "");
+  const changed = selected.slice().sort().join() !== pack.documents.map(doc => doc.id).sort().join() ||
+    destination !== pack.destination;
+  return <div className="phase-content">
+    <p>{Math.ceil(pack.total_size / 1024).toLocaleString()} KB in the saved package · {pack.approved ? "Approved" : "Approval pending"}</p>
+    {pack.requirements.length > 0 && <ul className="record-list">{pack.requirements.map(rule =>
+      <li key={rule.id}><strong>{rule.required ? "Required" : "Requested"}</strong> · {rule.requirement}</li>,
+    )}</ul>}
+    {pack.missing.map(rule => <p role="status" className="notice" key={rule.id}>Missing required document · {rule.requirement}</p>)}
+    {pack.issues.map(issue => <p key={issue} className="notice">{issue}</p>)}
+    {!pack.available.length && <Link className="text-link" href="/profile?tab=documents">Manage candidate documents</Link>}
+    {pack.available.map(doc => <div key={doc.id} className="phase-record">
+      <label className="document-selection"><input type="checkbox" checked={selected.includes(doc.id)}
+        onChange={event => setSelected(event.target.checked ? [...selected, doc.id] : selected.filter(id => id !== doc.id))} />
+        {doc.title}</label>
+      <small>{label(doc.category)} · Version {doc.version} · {Math.ceil(doc.size / 1024)} KB · {doc.verified ? "Linked to verified facts" : "No verified fact links"}{doc.selected ? pack.approved ? " · Approved selection" : " · Saved selection" : ""}</small>
+      {doc.recommendations?.map(rule => <p key={rule.id}>Recommended for this {rule.required ? "required" : "requested"} evidence · {rule.requirement}</p>)}
+    </div>)}
+    <label className="select-label">Manual application destination<select value={destination} onChange={event => setDestination(event.target.value)}>
+      {!pack.destinations.length && <option value="">No authorized manual destination</option>}
+      {pack.destinations.map(choice => <option key={choice.url} value={choice.url}>{choice.url}</option>)}
+    </select></label>
+    <div className="phase-actions">
+      <button className="button" disabled={action.isPending || !changed || !destination || selected.length > 12}
+        onClick={() => action.mutate({ path, method: "PUT", body: { document_ids: selected, destination } })}>Save attachment selection</button>
+      {pack.manifest_key && !pack.approved && !changed && <button className="button primary"
+        disabled={action.isPending || pack.base_status !== "ready" || !!pack.issues.length || !!pack.missing.length}
+        onClick={() => action.mutate({ path: `${path}/approve`, body: { manifest_key: pack.manifest_key } })}>Approve exact files and destination</button>}
+      {pack.approved && !changed && <a className="button" href={`/api/v1${path}/archive`}>Download approved ZIP</a>}
+    </div>
+    {action.error && <p role="alert" className="notice error">{errorMessage(action.error)}</p>}
+  </div>;
+}
+
 function WritingPreferences() {
   const style = useQuery({ queryKey: ["documents", "writing-style"], queryFn: () => api<Style>("/documents/writing-style") });
   const action = useDocumentAction();
@@ -185,6 +244,7 @@ export function PreparedDocuments() {
         <ul>{item.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.message}</li>)}</ul>
         {Object.entries(item.documents).map(([kind, document]) =>
           <DocumentVersion key={document.id} kind={kind} document={document} status={item.status} />)}
+        {item.status !== "stale" && <SupportingAttachments packageId={item.id} />}
       </li>)}</ul>
       <div className="phase-actions">
         <button className="button" disabled={!offset} onClick={() => setOffset(offset - 25)}>Previous packages</button>

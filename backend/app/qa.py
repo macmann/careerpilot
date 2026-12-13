@@ -37,6 +37,10 @@ SCENARIOS = {
     "operations": ("operations", "Scheduler and diagnostic execution"),
     "assessment-policy": ("jobs", "Assessment consent and batch-size boundaries"),
     "cv-validation": ("candidate", "Master CV upload rejects missing file"),
+    "candidate-documents": (
+        "candidate",
+        "Supporting uploads validate type, ownership and duplicates",
+    ),
     "worker-status": ("operations", "Worker heartbeat through authenticated status"),
     "assessment": ("jobs", "Assessment, mandatory language and usage limits"),
 }

@@ -1,6 +1,7 @@
 """Assessment snapshots, evidence provenance, and stable qualification inputs."""
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 import sqlalchemy as sa
 from fastapi import HTTPException
@@ -29,6 +30,7 @@ from app.db import engine, now
 from app.geography import geographic_gate, locations
 from app.job_models import duplicates, vacancies
 from app.job_store import effective_availability, event, record, saved_description
+from app.library_store import evidence_links, expired_fact
 from app.models import facts, profiles
 from app.vault import cipher
 
@@ -75,7 +77,7 @@ def professional_facts(all_facts):
             },
         }
         for fact in all_facts
-        if fact["section"] in FACT_FIELDS
+        if fact["section"] in FACT_FIELDS and not expired_fact(fact["section"], fact["value"])
     ]
 
 
@@ -83,7 +85,11 @@ def current_inputs(db, owner, job, jd=None):
     jd = saved_description(db, owner, job) if jd is None else jd
     verified = facts_for(db, owner)
     professional = professional_facts(verified)
-    languages = [fact["value"] for fact in verified if fact["section"] == "languages"]
+    languages = [
+        fact["value"]
+        for fact in verified
+        if fact["section"] == "languages" and not expired_fact("languages", fact["value"])
+    ]
     authorization = [fact["value"] for fact in verified if fact["section"] == "work-authorization"]
     instructions = configuration(db, owner, "instructions")["text"]
     weights = configuration(db, owner, "professional-scoring")
@@ -153,6 +159,9 @@ def current_inputs(db, owner, job, jd=None):
         owner_config["details"]["remote_scope"] = job.details.get("remote_scope")
     if any(fact["value"].get("expires") for fact in verified):
         owner_config["date"] = datetime.now(UTC).date().isoformat()
+    supporting = evidence_links(db, owner, [UUID(item["id"]) for item in verified])
+    if supporting:
+        owner_config["supporting_evidence"] = supporting
     professional_key = fingerprint({"facts": professional, "instructions": instructions})
     evidence_key = fingerprint(
         {"jd": jd.checksum if jd else None, "schema": SCHEMA, "prompt": PROMPT}
@@ -163,6 +172,7 @@ def current_inputs(db, owner, job, jd=None):
     return {
         "jd": jd,
         "verified": verified,
+        "supporting_evidence": supporting,
         "professional": professional,
         "languages": languages,
         "instructions": instructions,
@@ -446,6 +456,29 @@ def build_decision(db, owner, job, current, requirement, language, professional)
             "review_action": str(correction.id) if correction else None,
         }
     )
+    supporting = current["supporting_evidence"]
+    if supporting:
+        result["matches"] = [
+            {
+                **match,
+                "supporting_documents": [
+                    link
+                    for fact_id in match["candidate_ids"]
+                    for link in supporting.get(fact_id, [])
+                ],
+            }
+            for match in result["matches"]
+        ]
+        for item in language_gate.get("requirements", []):
+            language_name = (item.get("language") or "").casefold()
+            item["supporting_documents"] = [
+                link
+                for fact in current["verified"]
+                if fact["section"] == "languages"
+                and fact["value"]["name"].casefold() == language_name
+                and not expired_fact("languages", fact["value"])
+                for link in supporting.get(fact["id"], [])
+            ]
     refs = artifact_refs(requirement, language, professional)
     key = fingerprint(
         {"policy": current["policy_key"], "refs": refs, "correction": result["review_action"]}

@@ -280,6 +280,12 @@ def delete_file(file_id: UUID, request: Request, actor: Actor):
             raise HTTPException(409, "Prepared document versions are immutable")
         if row.category == "master_cv":
             raise HTTPException(409, "Manage master CVs from Candidate Profile")
+        from app.library_models import library_documents
+
+        if db.scalar(
+            sa.select(library_documents.c.id).where(library_documents.c.file_id == file_id)
+        ):
+            raise HTTPException(409, "Manage this file from Candidate Profile → Documents")
         db.execute(files.delete().where(files.c.id == file_id))
         audit(db, request.state.correlation, "file.deleted", "file", actor, file_id)
     storage.remove(row.storage_key)

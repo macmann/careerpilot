@@ -61,7 +61,7 @@ Keep these values out of Git and retain encrypted backups of the encryption key.
 | Diagnostic stays queued | Check worker heartbeat and broker credentials. When enabled, Beat replays durable queued records. Check scheduler logs if the poller stops. |
 | Scheduler restarts | Confirm only one intended scheduler and verify the database advisory lock connection. Look for an existing Beat process on the same database. |
 | Image package fetch fails on an enterprise CA | Mount the appropriate trusted PEM bundle as the Docker build secret `dependency_ca` for both builds. Keep TLS verification enabled. |
-| Upload rejected by the proxy | Check the edge body limit and backend `MAX_UPLOAD_SIZE_MB`. The current document workflow accepts PDFs. |
+| Upload rejected by the proxy | Check the edge body limit and backend `MAX_UPLOAD_SIZE_MB`. The candidate library accepts PDF, DOCX, PNG and JPEG files. |
 
 ## Backups, recovery and rollback
 
@@ -125,3 +125,9 @@ The self-contained configuration includes an opt-in runner. Use the [QA Automati
 ## Phase 11.3 platform services
 
 Apply migration 0018_platform_services through the existing one-shot migrate service. Back up PostgreSQL, private files and the existing encryption key together and review the [platform cutover and rollback steps](PHASE_11_3_PLATFORM_ADMINISTRATION.md#migration-and-coolify) before enabling shared providers or provisioning candidates.
+
+## Phase 11.4 candidate documents
+
+Back up PostgreSQL and private application storage together before redeploying. Rebuild and deploy the backend, worker, scheduler and migration services from the same revision as the frontend. The migration service applies `0019_candidate_documents` before the application starts. Keep the shared private file mount on both backend and worker. The backend image provides the local OCR binaries and language data. Existing deployments need no new environment values. Optional resource bounds are documented in [.env.coolify.example](../.env.coolify.example).
+
+After migration, sign in as a candidate and upload a synthetic scanned PDF under Candidate Profile → Documents. Queue local extraction, check the text preview, download the original, then verify that another candidate cannot fetch it. For AI-assisted extraction, configure the shared provider and document tasks in Platform Administration, then consent from a candidate account. Review the [Phase 11.4 recovery and validation guide](PHASE_11_4_CANDIDATE_DOCUMENTS.md) before restoring an earlier database or release.

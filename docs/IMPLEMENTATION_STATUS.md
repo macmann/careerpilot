@@ -171,3 +171,7 @@ Settings, Profile, Integrations and Administration now organize their existing w
 ## Phase 11.3 platform administration
 
 Explicit platform authority separates shared service settings and operations from candidate workspaces. Independent candidate accounts use shared AI, available discovery providers and centrally registered Gmail and Telegram services while retaining private files and personal authorizations. See [platform administration and migration](PHASE_11_3_PLATFORM_ADMINISTRATION.md) for the ownership inventory, validation and remaining limits.
+
+## Phase 11.4 candidate documents
+
+Candidate Profile and onboarding support private document uploads, local PDF and DOCX extraction, and English and German OCR for scanned PDFs and images. Shared AI can propose professional evidence with candidate consent. Reviewed evidence links feed assessment and document generation. Manual application packages support exact-version attachment approval and a verified ZIP download. See [Phase 11.4 candidate documents](PHASE_11_4_CANDIDATE_DOCUMENTS.md) for deployment, limitations and validation.

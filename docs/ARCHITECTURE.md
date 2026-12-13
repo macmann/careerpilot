@@ -48,3 +48,7 @@ Phase 09 shares one candidate-level budget admission lock across inference calle
 ## Phase 11.3 platform authority
 
 A user-level platform grant protects shared service configuration and administration independently of workspace membership. Candidate ownership remains the boundary for private data and execution. Shared encrypted configuration, a serialized AI budget boundary, and metered discovery subscriptions reuse the existing Celery and integration paths. The [ownership inventory](PHASE_11_3_PLATFORM_ADMINISTRATION.md) documents migration and operational boundaries.
+
+## Phase 11.4 candidate document processing
+
+The candidate document library adds metadata and immutable evidence references to the existing owner-scoped file store. Celery runs local parsing and OCR in a bounded subprocess and invokes shared, budgeted AI tasks only with consent. Evidence review updates candidate fact revisions for downstream assessment and document generation. Manual package approvals bind the destination and selected files by version and checksum. [Phase 11.4 candidate documents](PHASE_11_4_CANDIDATE_DOCUMENTS.md)

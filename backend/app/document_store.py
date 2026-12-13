@@ -306,7 +306,7 @@ def prepare_kind(run, actor, owner, ctx, kind, allowance, options):
     return create_version(actor, owner, ctx, kind, content, key, settings), reused_content, False
 
 
-def package_view(db, actor, owner, row, check_files=True):
+def package_view(db, actor, owner, row, check_files=True, *, include_support=True):
     blockers = list(row.quality["issues"])
     documents = {}
     for kind, identifier in (("cv", row.cv_id), ("letter", row.letter_id)):
@@ -360,7 +360,7 @@ def package_view(db, actor, owner, row, check_files=True):
     else:
         state = "ready"
     quality = "passed" if not blockers else "failed" if state == "blocked" else "requires_review"
-    return {
+    result = {
         **dict(row),
         "documents": documents,
         "status": state,
@@ -369,6 +369,21 @@ def package_view(db, actor, owner, row, check_files=True):
         "approval_status": "pending" if waiting else "complete",
         "current_qualification": qualification,
     }
+
+    if include_support:
+        from app.package_support import state as support_state
+
+        support = support_state(db, actor, owner, row, result)
+        if support["revision"] or support["requirements"]:
+            result["supporting"] = support
+            if result["status"] == "ready" and (
+                support["missing"]
+                or support["issues"]
+                or (support["documents"] and not support["approved"])
+            ):
+                result["status"] = "awaiting_approval"
+                result["approval_status"] = "pending"
+    return result
 
 
 def prepare_vacancy(run, actor, owner, job_id, options, allowance, active):

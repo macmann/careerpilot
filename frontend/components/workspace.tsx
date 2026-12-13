@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BellRing, BriefcaseBusiness, Check, CircleHelp, Clock3, FileText, ListChecks, Play, Plus, ScanSearch, UserRound } from "lucide-react";
+import { ArrowRight, BellRing, BriefcaseBusiness, Check, CircleHelp, Clock3, ListChecks, Play, Plus, ScanSearch, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type Identity } from "@/lib/api";
@@ -27,7 +27,6 @@ type Schedule = { enabled: boolean; timezone: string; interval_minutes: number;
   next_execution_at: string | null; last_execution_at: string | null };
 type Run = { id: string; run_type: string; status: string; trigger_type: string; created_at: string; error_summary: string | null; result: Health | null };
 type Audit = { id: string; event_type: string; created_at: string };
-type Document = { id: string; original_filename: string; size: number; created_at: string };
 type Allowance = { daily_usd?: number | null; monthly_usd?: number | null; daily_requests?: number | null; discovery_providers?: string[] | null };
 type Account = { id: string; email: string; display_name: string; status: string; onboarded: boolean;
   must_change_password: boolean; last_login_at: string | null; allowance: Allowance | null;
@@ -285,13 +284,6 @@ function SettingsPage() {
   </>;
 }
 
-function DeleteButton({ path, name, refresh }: { path: string; name: string; refresh: string }) {
-  const action = useAction(path, "DELETE", [refresh, "/audit-events"]);
-  return <div><button className="button danger" disabled={action.isPending} onClick={() => {
-    if (window.confirm(`Delete ${name}?`)) action.mutate();
-  }}>Delete</button><ErrorMessage error={action.error} /></div>;
-}
-
 function usePage() {
   return useState(0);
 }
@@ -305,36 +297,10 @@ function Pagination({ offset, setOffset, count }: { offset: number; setOffset: (
 }
 
 function DocumentsPage() {
-  const [offset, setOffset] = usePage();
-  return <><Heading title="Documents" description="Review tailored CVs and cover letters, approve application packages and manage private files." />
-    <TabSections label="Document sections" tabs={[
-      { id: "application", label: "Application documents", content: <PreparedDocuments /> },
-      { id: "upload", label: "Upload", content: <DocumentUpload onUploaded={() => setOffset(0)} /> },
-      { id: "stored", label: "Stored documents", content: <StoredDocuments offset={offset} setOffset={setOffset} /> },
-    ]} />
+  return <><Heading title="Documents" description="Review generated CVs, cover letters and exact application packages."
+    action={<Link className="button" href="/profile?tab=documents">Open candidate documents</Link>} />
+    <PreparedDocuments />
   </>;
-}
-
-function DocumentUpload({ onUploaded }: { onUploaded: () => void }) {
-  const upload = useAction("/files", "POST", ["/files", "/audit-events"]);
-  return <Panel title="Upload document"><form className="form" onSubmit={(event) => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      upload.mutate(new FormData(form), { onSuccess: () => { form.reset(); onUploaded(); } });
-    }}><label>PDF file<input type="file" name="file" accept=".pdf,application/pdf" required /></label>
-      <ActionStatus action={upload} success="File uploaded." /><button className="button primary" disabled={upload.isPending}>Upload PDF</button>
-    </form></Panel>;
-}
-
-function StoredDocuments({ offset, setOffset }: { offset: number; setOffset: (offset: number) => void }) {
-  const documents = useApi<Document[]>(`/files?offset=${offset}`);
-  return <Panel title="Stored documents"><ErrorMessage error={documents.error} />{documents.isPending && <Loading />}
-      {documents.data?.length === 0 && <div className="empty"><FileText size={24} /><strong>No documents on this page</strong></div>}
-      {documents.data && <><ul className="record-list">{documents.data.map((file) => <li className="record-summary" key={file.id}>
-        <div><a className="text-link" href={`/api/v1/files/${file.id}`}>{file.original_filename}</a><small>{file.size.toLocaleString()} bytes</small></div>
-        <DeleteButton path={`/files/${file.id}`} refresh="/files" name={file.original_filename} />
-      </li>)}</ul><Pagination offset={offset} setOffset={setOffset} count={documents.data.length} /></>}
-    </Panel>;
 }
 
 function PersonalUsage() {

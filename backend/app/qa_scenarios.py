@@ -4,6 +4,7 @@ import re
 import resource
 import secrets
 import time
+from base64 import b64decode
 from urllib.parse import urlsplit
 
 from playwright.sync_api import Error as BrowserError
@@ -165,6 +166,41 @@ def scenario(key, page, origin, accounts):
     elif key == "cv-validation":
         request(context, origin, "/profile/cv", method="POST", status=422, csrf=csrf)
         assert request(context, origin, "/profile/cv/versions") == []
+    elif key == "candidate-documents":
+        target = origin + "/api/v1/profile/documents"
+        headers = {"origin": origin, "x-csrf-token": csrf}
+        image = b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFElEQVR4nGP8//8/AwwwMSAB3BwAlm4DBfIlvvkAAAAASUVORK5CYII="
+        )
+        invalid = context.request.post(
+            target,
+            headers=headers,
+            multipart={
+                "file": {"name": "invalid.png", "mimeType": "image/png", "buffer": b"invalid"},
+            },
+        )
+        assert invalid.status == 415
+        upload = {"file": {"name": "synthetic-qa.png", "mimeType": "image/png", "buffer": image}}
+        first = context.request.post(target, headers=headers, multipart=upload)
+        duplicate = context.request.post(target, headers=headers, multipart=upload)
+        assert first.status == duplicate.status == 201
+        identifier = first.json()["id"]
+        assert duplicate.json() == {"id": identifier, "duplicate": True}
+        path = f"/profile/documents/{identifier}"
+        assert request(context, origin, path)["category"] == "other"
+        request(
+            context,
+            origin,
+            path + "/process",
+            method="POST",
+            status=409,
+            data={"use_ai": True, "consent": True},
+            csrf=csrf,
+        )
+        request(context, origin, path + "/archive", method="POST", csrf=csrf)
+        assert request(context, origin, path)["status"] == "archived"
+        request(context, origin, path, method="DELETE", status=204, csrf=csrf)
+        request(context, origin, path, status=404)
     elif key == "worker-status":
         assert request(context, origin, "/status")["worker"] is True
     elif key == "analytics":

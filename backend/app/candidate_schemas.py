@@ -1,8 +1,10 @@
+from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     EmailStr,
@@ -19,7 +21,19 @@ class Strict(BaseModel):
 
 Short = Annotated[str, Field(min_length=1, max_length=250)]
 Long = Annotated[str, Field(min_length=1, max_length=5000)]
-PartialDate = Annotated[str, Field(pattern=r"^\d{4}(-(0[1-9]|1[0-2]))?$")]
+
+
+def validate_partial_date(value):
+    if len(value) == 10:
+        date.fromisoformat(value)
+    return value
+
+
+PartialDate = Annotated[
+    str,
+    Field(pattern=r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$"),
+    AfterValidator(validate_partial_date),
+]
 Level = Literal[
     "none", "A1", "A2", "B1", "B2", "C1", "C2", "native", "fluent", "professional", "unknown"
 ]
@@ -104,6 +118,10 @@ class Language(Strict):
     ) = None
     level: Level = "unknown"
     certification: Short | None = None
+    issuer: Short | None = None
+    examined: PartialDate | None = None
+    expires: PartialDate | None = None
+    score: Short | None = None
     evidence: Long | None = None
     description: Short | None = None
 
@@ -349,6 +367,8 @@ class ProviderUpdate(Provider):
 
 Task = Literal[
     "cv-parsing",
+    "document-classification",
+    "document-evidence",
     "preference-interpretation",
     "job-requirements",
     "professional-assessment",

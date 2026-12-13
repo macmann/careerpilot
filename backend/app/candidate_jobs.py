@@ -16,6 +16,15 @@ from app.candidate import candidate, configuration, fingerprint, scope, snapshot
 from app.candidate_schemas import FACTS, Jobs, Long, Short, Strict
 from app.cv_text import extract
 from app.db import audit, engine, now
+from app.library_models import library_documents
+from app.library_processing import (
+    CLASSIFICATION,
+    EXTRACTION,
+    LIBRARY_TASKS,
+    LOCAL,
+    process_document,
+)
+from app.library_store import document_row
 from app.logging_config import service_logger
 from app.master_cv import cv_record
 from app.models import (
@@ -326,17 +335,26 @@ def publish(run_id):
     return True
 
 
-def enqueue(task, actor, correlation, cv_id=None, force=False):
+def enqueue(task, actor, correlation, cv_id=None, force=False, document_id=None):
     rate_limit(f"candidate-jobs:{actor.user_id}", 30, 3600)
     with engine.begin() as db:
         owner = candidate(db, actor, lock=True, create=True)
         record = cv_record(db, owner, cv_id) if cv_id else None
         context = {}
-        if task != "cv-extraction":
-            try:
+        document = document_row(db, owner, document_id, lock=True) if document_id else None
+        if document:
+            if document.archived_at:
+                raise HTTPException(409, "Archived documents cannot be processed")
+            context = {"document_id": str(document_id)}
+        try:
+            if task == EXTRACTION:
+                context["routes"] = {
+                    name: plan(db, owner, name) for name in (CLASSIFICATION, EXTRACTION)
+                }
+            elif task not in ("cv-extraction", LOCAL):
                 context = plan(db, owner, task)
-            except ProviderError as error:
-                raise HTTPException(409, str(error)) from None
+        except ProviderError as error:
+            raise HTTPException(409, str(error)) from None
         if task == "cv-parsing" and not record.extracted_text:
             raise HTTPException(409, "Extract the master CV text before parsing")
         if task == "preference-interpretation":
@@ -369,8 +387,17 @@ def enqueue(task, actor, correlation, cv_id=None, force=False):
             .order_by(runs.c.created_at.desc())
             .limit(1)
         ).one_or_none()
-        if existing:
+        if existing and (
+            not document
+            or document.run_id == existing.id
+            or existing.status in {"queued", "running"}
+        ):
             return {"id": existing.id, "status": existing.status}
+        if document and db.scalar(sa.select(runs.c.status).where(runs.c.id == document.run_id)) in {
+            "queued",
+            "running",
+        }:
+            raise HTTPException(409, "This document is already being processed")
         inflight = db.scalar(
             sa.select(runs.c.id)
             .where(
@@ -404,7 +431,21 @@ def enqueue(task, actor, correlation, cv_id=None, force=False):
                 context=context,
             )
         )
-        audit(db, correlation, f"{task}.queued", "execution", actor, run_id)
+        if document:
+            db.execute(
+                library_documents.update()
+                .where(library_documents.c.id == document.id)
+                .values(run_id=run_id, updated_at=now())
+            )
+        audit(
+            db,
+            correlation,
+            f"{task}.queued",
+            "execution",
+            actor,
+            run_id,
+            {"document_id": str(document_id)} if document_id else None,
+        )
     if not publish(run_id):
         from app.db import config
 
@@ -467,13 +508,40 @@ def run_task(db, job, run):
         raise ProviderError("The candidate account is unavailable")
     cv = cv_record(db, owner, job.cv_id) if job.cv_id else None
     task = run.run_type
+    if task in LIBRARY_TASKS:
+        return process_document(db, actor, owner, run, job)
     if task == "cv-extraction":
         file = db.execute(sa.select(files).where(files.c.id == cv.file_id)).mappings().one()
         try:
             with storage.open(file.storage_key) as source:
                 value = extract(source, file.mime_type)
         except ValueError as error:
-            raise ProviderError(str(error)) from None
+            if file.mime_type != "application/pdf" or not str(error).startswith(
+                "Insufficient text"
+            ):
+                raise ProviderError(str(error)) from None
+            from app.db import config
+            from app.document_local import run_local
+
+            try:
+                with storage.open(file.storage_key) as source:
+                    local = run_local(
+                        source.name,
+                        file.mime_type,
+                        local=True,
+                        timeout=config.document_local_timeout_seconds,
+                        pages_limit=config.document_max_pages,
+                        ocr_limit=config.document_ocr_pages,
+                        pixel_limit=config.document_max_pixels,
+                        languages="eng+deu",
+                    )
+            except (OSError, ValueError):
+                raise ProviderError("The PDF could not be read with local OCR") from None
+            value = "\n".join(page["text"] for page in local["pages"]).strip()
+            if len(value) < 20:
+                raise ProviderError(
+                    "Insufficient readable text. Upload a clearer CV or enter facts manually"
+                )
         except Exception:  # noqa: BLE001
             raise ProviderError("The document could not be read") from None
         db.execute(
@@ -572,7 +640,7 @@ def process(run_id):
                     runs.c.id == run_id,
                     runs.c.status == "queued",
                     runs.c.run_type.in_(
-                        ("cv-extraction", "cv-parsing", "preference-interpretation")
+                        ("cv-extraction", "cv-parsing", "preference-interpretation", *LIBRARY_TASKS)
                     ),
                 )
                 .values(status="running", started_at=now())

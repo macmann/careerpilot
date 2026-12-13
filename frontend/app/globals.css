@@ -410,3 +410,7 @@ textarea { resize: vertical; }
 @media (min-width: 761px) {
   .regional-menu[data-side="above"] { inset: auto 0 calc(100% + 4px); }
 }
+
+.file-drop { border: 1px dashed var(--field-border); border-radius: var(--radius-control); padding: 14px; min-width: 0; }
+.file-drop p { margin-block-start: 6px; }
+.phase-record dd { overflow-wrap: anywhere; }
