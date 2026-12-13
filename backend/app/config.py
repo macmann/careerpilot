@@ -22,6 +22,10 @@ class Config(BaseSettings):
     default_timezone: str = "Europe/Berlin"
     storage_root: str = "/app/storage"
     max_upload_size_mb: int = 20
+    document_max_pages: int = Field(default=30, ge=1, le=100)
+    document_ocr_pages: int = Field(default=10, ge=0, le=20)
+    document_max_pixels: int = Field(default=18_000_000, ge=1_000_000, le=18_000_000)
+    document_local_timeout_seconds: int = Field(default=45, ge=5, le=60)
     scheduler_enabled: bool = True
     qa_enabled: bool = False
     qa_target_origin: str = ""

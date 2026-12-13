@@ -22,8 +22,10 @@ from app.document_api import router as document_router
 from app.gmail import router as gmail_router
 from app.integration_api import router as integrations_router
 from app.job_api import router as jobs_router
+from app.library_api import router as library_router
 from app.logging_config import service_logger
 from app.master_cv import router as master_cv_router
+from app.package_support import router as package_support_router
 from app.platform_api import router as platform_router
 from app.qa import router as qa_router
 from app.recruitment_api import router as recruitment_router
@@ -118,7 +120,8 @@ class LimitBody:
         total = 0
         limit = (
             config.max_upload_size_mb * 1024**2 + 65536
-            if scope.get("path") in {"/api/v1/files", "/api/v1/profile/cv"}
+            if scope.get("path")
+            in {"/api/v1/files", "/api/v1/profile/cv", "/api/v1/profile/documents"}
             else 65536
         )
 
@@ -149,7 +152,9 @@ app.include_router(candidate_router, prefix="/api/v1")
 app.include_router(candidate_jobs_router, prefix="/api/v1")
 app.include_router(ai_provider_router, prefix="/api/v1")
 app.include_router(master_cv_router, prefix="/api/v1")
+app.include_router(library_router, prefix="/api/v1")
 app.include_router(document_router, prefix="/api/v1")
+app.include_router(package_support_router, prefix="/api/v1")
 app.include_router(application_router, prefix="/api/v1")
 app.include_router(adaptive_model_router, prefix="/api/v1")
 app.include_router(browser_router, prefix="/api/v1")

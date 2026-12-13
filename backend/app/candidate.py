@@ -134,14 +134,19 @@ def bump_facts(db, candidate_id, section):
 
 
 def reconfirmation(candidate_id, active):
-    if not active or not active.value["id"]:
-        return sa.false()
+    from app.library_store import evidence_reconfirmation
+
+    stale_cv = sa.false()
+    if active and active.value["id"]:
+        stale_cv = sa.and_(
+            facts.c.cv_id.is_not(None),
+            facts.c.cv_id != UUID(active.value["id"]),
+            facts.c.verified_at < active.created_at,
+        )
     return sa.and_(
         scope(facts, candidate_id),
         facts.c.status.in_(VERIFIED),
-        facts.c.cv_id.is_not(None),
-        facts.c.cv_id != UUID(active.value["id"]),
-        facts.c.verified_at < active.created_at,
+        sa.or_(stale_cv, evidence_reconfirmation()),
     )
 
 
@@ -228,6 +233,9 @@ def readiness(actor: Actor, db: DB):
 @router.get("/profile/export")
 def export_profile(actor: Actor, db: DB):
     owner = candidate(db, actor)
+    from app.library_models import fact_evidence, library_documents
+    from app.library_store import view as library_view
+
     return {
         "profile": dict(
             db.execute(sa.select(profiles).where(profiles.c.id == owner)).mappings().one()
@@ -236,6 +244,21 @@ def export_profile(actor: Actor, db: DB):
         else None,
         "facts": [
             dict(row) for row in db.execute(sa.select(facts).where(scope(facts, owner))).mappings()
+        ],
+        "supporting_documents": [
+            {
+                **library_view(db, actor, row),
+                "extracted_pages": (row.extracted or {}).get("pages", []),
+            }
+            for row in db.execute(
+                sa.select(library_documents).where(scope(library_documents, owner))
+            ).mappings()
+        ],
+        "supporting_fact_evidence": [
+            dict(row)
+            for row in db.execute(
+                sa.select(fact_evidence).where(scope(fact_evidence, owner))
+            ).mappings()
         ],
         "preferences": {
             domain: configuration(db, owner, domain)
@@ -349,6 +372,36 @@ def change_fact(
         "verified_at": now() if status in VERIFIED else None,
     }
     if existing:
+        from app.library_models import fact_evidence, library_documents
+
+        if existing.status in VERIFIED and status in VERIFIED:
+            affected = scope(fact_evidence, owner), fact_evidence.c.fact_id == record_id
+            if value != existing.value:
+                db.execute(
+                    fact_evidence.update()
+                    .where(*affected, fact_evidence.c.status == "verified")
+                    .values(status="reconfirm")
+                )
+            elif db.scalar(
+                sa.select(reconfirmation(owner, snapshot(db, owner, "active-master-cv")))
+                .select_from(facts)
+                .where(*identity)
+            ):
+                db.execute(
+                    fact_evidence.update()
+                    .where(
+                        *affected,
+                        sa.or_(
+                            fact_evidence.c.status == "reconfirm",
+                            fact_evidence.c.document_id.in_(
+                                sa.select(library_documents.c.id).where(
+                                    library_documents.c.archived_at.is_not(None)
+                                )
+                            ),
+                        ),
+                    )
+                    .values(status="historical")
+                )
         db.execute(facts.update().where(*identity).values(**values))
     else:
         record_id = db.scalar(

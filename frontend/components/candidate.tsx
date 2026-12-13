@@ -7,6 +7,7 @@ import { TabSections } from "./tab-sections";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 import { LocationPreferences } from "./integrations";
+import { DocumentLibrary } from "./document-library";
 
 type Value = Record<string, unknown>;
 export type Schema = {
@@ -465,7 +466,7 @@ function Onboarding({ legacy }: { legacy: React.ReactNode }) {
     write.mutate({ path: "/preferences/onboarding", method: "PUT", data: { step: next, confirmed: done } });
   }
   const wizard = {
-    1: <>{legacy}<Facts section="personal" /></>, 2: <MasterCv />,
+    1: <>{legacy}<Facts section="personal" /></>, 2: <><MasterCv /><DocumentLibrary onboarding /></>,
     3: <>{(["employment", "education", "certifications", "skills", "projects", "achievements"] as const)
       .map(section => <Facts key={section} section={section} />)}<Facts section="work-authorization" />
       <Facts section="screening-answers" /></>,
@@ -513,7 +514,7 @@ export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
       { id: "experience", label: "Experience", content: <><Facts section="employment" /><Facts section="projects" /><Facts section="achievements" /><Facts section="skills" /></> },
       { id: "qualifications", label: "Qualifications", content: <><Facts section="education" /><Facts section="certifications" /></> },
       { id: "languages", label: "Languages", content: <Facts section="languages" /> },
-      { id: "documents", label: "Documents", content: <><MasterCv /><Link className="button" href="/documents?tab=stored">Open supporting documents</Link></> },
+      { id: "documents", label: "Documents", content: <><DocumentLibrary /><details className="panel" open><summary>Master CV versions</summary><MasterCv /></details></> },
       { id: "eligibility", label: "Eligibility", content: <><Facts section="work-authorization" /><Facts section="screening-answers" /></> },
       { id: "onboarding", label: "Onboarding", content: <Onboarding legacy={legacy} /> },
     ]} />

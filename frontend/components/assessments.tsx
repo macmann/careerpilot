@@ -8,13 +8,15 @@ import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 import { PrepareJobDocuments } from "./documents";
 
+type SourceLink = { document_id: string; title: string; page: number };
 type Requirement = {
+  supporting_documents?: SourceLink[];
   id: string; category?: string; language?: string; description: string; evidence?: string;
   necessity: string; result: string; level?: string; lower?: string; upper?: string;
   code?: string; condition?: string; group?: string; interpretation?: string; confidence?: number;
 };
 type Gate = { status: string; requirements: Requirement[] };
-type Match = { requirement: Requirement; status: string; explanation: string; candidate_ids: string[] };
+type Match = { requirement: Requirement; status: string; explanation: string; candidate_ids: string[]; supporting_documents?: SourceLink[] };
 type Result = {
   outcome: string; reasons: string[]; score?: number | null; threshold?: number | null;
   professional_gate?: string; language?: Gate; additional?: Gate;
@@ -69,6 +71,14 @@ function Panel({ label, children }: { label: string; children: ReactNode }) {
 function Evidence({ evidence }: { evidence?: string }) {
   return evidence ? <blockquote>{evidence}</blockquote> : null;
 }
+function SupportingLinks({ sources }: { sources?: SourceLink[] }) {
+  if (!sources?.length) return null;
+  const unique = [...new Map(sources.map(source => [`${source.document_id}:${source.page}`, source])).values()];
+  return <ul className="record-list">{unique.map(source =>
+    <li key={`${source.document_id}:${source.page}`}><Link className="text-link"
+      href={`/profile?tab=documents&document=${source.document_id}`}>{source.title} · Page or section {source.page}</Link></li>,
+  )}</ul>;
+}
 function GateDetails({ name, gate }: { name: string; gate?: Gate }) {
   return <section className="phase-content"><h3>{name}</h3>
     {gate ? <>
@@ -78,7 +88,7 @@ function GateDetails({ name, gate }: { name: string; gate?: Gate }) {
         <strong>{item.language ? `${item.language} · ` : ""}{item.description}</strong>
         <p>{title(item.necessity)} · {title(item.result)}{item.level && ` · ${item.level}`}
           {item.lower && item.upper && ` · Estimated ${item.lower}–${item.upper}`}</p>
-        <Evidence evidence={item.evidence} />
+        <Evidence evidence={item.evidence} /><SupportingLinks sources={item.supporting_documents} />
       </li>)}</ul>
     </> : <p className="muted">Awaiting assessment.</p>}
   </section>;
@@ -97,7 +107,7 @@ function ProfessionalDetails({ result }: { result?: Result }) {
       <ul className="record-list">{result.matches.map(match => <li className="phase-record" key={match.requirement.id}>
         <strong>{match.requirement.description}</strong> · {title(match.status)}
         <Evidence evidence={match.requirement.evidence} />
-        <p>{match.explanation}</p>
+        <p>{match.explanation}</p><SupportingLinks sources={match.supporting_documents} />
         {!!match.candidate_ids.length && <small>Verified fact references · {match.candidate_ids.join(", ")}</small>}
       </li>)}</ul>
     </details> : null}
@@ -202,7 +212,7 @@ function AssessmentSettings() {
     {write.isSuccess && <p role="status">Assessment settings saved.</p>}
     {data.data && <form className="form" onSubmit={submit}>
       <label className="check"><input type="checkbox" name="consent" defaultChecked={data.data.consent} />
-        Allow sending job description text and relevant verified professional facts to my configured AI provider</label>
+        Allow sending job description text and relevant verified professional facts to the platform AI provider</label>
       <label className="check"><input type="checkbox" name="automatic" defaultChecked={data.data.automatic} />
         Assess eligible pending vacancies after discovery</label>
       <label className="check"><input type="checkbox" name="declared_no_languages" defaultChecked={data.data.declared_no_languages} />

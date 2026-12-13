@@ -102,6 +102,13 @@ def destinations_for(data, fixture_enabled):
                     else "vacancy_listing",
                 },
             )
+    supporting = data.get("supporting")
+    if supporting:
+        return [
+            {**choice, "methods": ["manual"]}
+            for choice in choices.values()
+            if choice["url"] == supporting["destination"] and choice["provider"] != "fixture"
+        ]
     return list(choices.values())
 
 
@@ -151,6 +158,17 @@ def application_manifest(
         "destination": selected,
         "method": method,
         "documents": docs,
+        **(
+            {
+                "supporting": {
+                    "revision": data["supporting"]["revision"],
+                    "manifest_key": data["supporting"]["manifest_key"],
+                    "documents": data["supporting"]["documents"],
+                }
+            }
+            if data.get("supporting")
+            else {}
+        ),
         "title": data["vacancy"].get("title"),
         "employer": data["vacancy"].get("employer"),
     }

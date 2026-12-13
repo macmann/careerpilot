@@ -108,18 +108,19 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Documents", exact: true }).click();
-  await page.getByRole("link", { name: "Upload", exact: true }).click();
-  const pdf = Buffer.from("%PDF-1.4\n%%EOF");
-  await page.getByLabel("PDF file").setInputFiles({ name: "integration.pdf", mimeType: "application/pdf", buffer: pdf });
-  await page.getByRole("button", { name: "Upload PDF" }).click();
-  await expect(page.getByText("File uploaded.")).toBeVisible();
-  await page.getByRole("link", { name: "Stored documents", exact: true }).click();
-  const documentLink = page.getByRole("link", { name: "integration.pdf" });
+  await page.goto("/profile?tab=documents");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFElEQVR4nGP8//8/AwwwMSAB3BwAlm4DBfIlvvkAAAAASUVORK5CYII=", "base64");
+  await page.getByLabel("Supporting documents", { exact: true }).setInputFiles({
+    name: "integration.png", mimeType: "image/png", buffer: png,
+  });
+  await page.getByRole("button", { name: "Upload documents" }).click();
+  await expect(page.getByText("integration.png · Uploaded")).toBeVisible();
+  await page.getByRole("link", { name: "integration.png", exact: true }).click();
+  const documentLink = page.getByRole("link", { name: "Download original" });
   await expect(documentLink).toBeVisible();
   const download = await page.request.get((await documentLink.getAttribute("href"))!);
   expect(download.headers()["content-disposition"]).toContain("attachment");
-  expect(await download.body()).toEqual(pdf);
+  expect(await download.body()).toEqual(png);
 
   await page.getByRole("link", { name: "Platform Administration" }).click();
   await page.getByRole("link", { name: "Operations", exact: true }).click();

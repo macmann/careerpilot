@@ -18,7 +18,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-from app.cv_text import DOCX, PDF, extract
+from app.cv_text import DOCX, PDF, extract, validate_pdf_actions
 
 TEMPLATES = {
     "classic": {"name": "Classic", "version": 1, "margin": 50, "font": 10.5, "color": "#182C3C"},
@@ -118,36 +118,7 @@ def pdf_safety(data):
         raise ValueError("Encrypted PDF requires an unlocked original")
     if len(reader.pages) > 25:
         raise ValueError("Document exceeds the 25-page validation bound")
-    root = reader.root_object
-    names = root.get("/Names")
-    if names:
-        names = names.get_object()
-    if any(field in root for field in ("/OpenAction", "/AA", "/AcroForm", "/AF")) or (
-        names and any(field in names for field in ("/JavaScript", "/EmbeddedFiles"))
-    ):
-        raise ValueError("PDF contains active content or attachments")
-    for page in reader.pages:
-        if "/AA" in page or "/AF" in page:
-            raise ValueError("PDF page contains an active action or attachment")
-        annotations = page.get("/Annots", [])
-        for reference in (
-            annotations.get_object() if hasattr(annotations, "get_object") else annotations
-        ):
-            entry = reference.get_object()
-            action = entry.get("/A")
-            if action:
-                action = action.get_object()
-                if action.get("/S") != "/URI" or not str(action.get("/URI", "")).startswith(
-                    ("https://", "http://", "mailto:")
-                ):
-                    raise ValueError("PDF contains an unsupported action")
-            if "/AA" in entry or entry.get("/Subtype") in {
-                "/FileAttachment",
-                "/RichMedia",
-                "/Sound",
-                "/Movie",
-            }:
-                raise ValueError("PDF contains an unsafe annotation")
+    validate_pdf_actions(reader)
     return len(reader.pages)
 
 

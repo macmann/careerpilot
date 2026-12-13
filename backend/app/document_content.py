@@ -15,6 +15,7 @@ from app.candidate_schemas import Documents
 from app.document_models import document_contents
 from app.document_schemas import Selection, SemanticValidation, WritingStyle
 from app.job_store import record, saved_description
+from app.library_store import expired_fact
 from app.models import cv_versions, facts, files
 from app.vault import cipher
 
@@ -134,6 +135,7 @@ def approved_facts(db, owner):
             )
             .order_by(facts.c.created_at, facts.c.id)
         ).mappings()
+        if not expired_fact(row.section, row.value)
     ]
 
 

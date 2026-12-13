@@ -16,12 +16,18 @@ RUN groupadd -g 10001 careerpilot && useradd --no-log-init -u 10001 -g 10001 car
     && install -d -m 0700 -o 10001 -g 10001 /app/qa-artifacts \
     && install -m 0600 -o 10001 -g 10001 /dev/null /app/qa-artifacts/.volume \
     && printf '%s\n' "${DEPLOYED_REVISION:-${SOURCE_COMMIT:-unknown}}" > /app/.build-revision
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=dependencies /app/.venv .venv
 COPY --chown=10001:10001 backend/app app
 COPY --chown=10001:10001 backend/alembic alembic
 COPY --chown=10001:10001 backend/alembic.ini .
 USER 10001:10001
+RUN tesseract --list-langs | grep -Fx eng \
+    && tesseract --list-langs | grep -Fx deu \
+    && pdftoppm -v
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--timeout-graceful-shutdown", "30"]
 
 
