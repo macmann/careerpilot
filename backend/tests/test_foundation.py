@@ -368,3 +368,29 @@ def test_bootstrap_is_idempotent_and_production_cookie_is_secure(client, account
     )
     assert response.status_code == 200
     assert "Secure" in response.headers["Set-Cookie"]
+
+
+def test_scheduler_heartbeat_follows_a_successful_dispatch(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from celery.beat import PersistentScheduler
+
+    from app import beat
+
+    scheduler = object.__new__(beat.HealthScheduler)
+    entry = SimpleNamespace(task="careerpilot.dispatch")
+    publish = Mock()
+    publish.side_effect = [RuntimeError("broker unavailable"), None]
+    monkeypatch.setattr(PersistentScheduler, "apply_async", publish)
+    ready = Mock(return_value="test-generation")
+    heartbeat = Mock()
+    monkeypatch.setattr(beat, "mark_ready", ready)
+    monkeypatch.setattr(beat.redis, "set", heartbeat)
+    with pytest.raises(RuntimeError, match="broker unavailable"):
+        scheduler.apply_async(entry)
+    ready.assert_not_called()
+    heartbeat.assert_not_called()
+    scheduler.apply_async(entry)
+    ready.assert_called_once_with("scheduler")
+    heartbeat.assert_called_once_with(beat.SCHEDULER_KEY, "test-generation", ex=35)

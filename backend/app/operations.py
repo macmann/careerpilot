@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.db import audit, config, engine, now, redis
 from app.logging_config import service_logger
 from app.models import memberships, runs, schedules, settings, users, workspaces
+from app.service_health import SERVICE_TTL, WORKER_KEY, mark_ready
 from app.storage import storage
 
 log = service_logger("worker")
@@ -114,15 +115,16 @@ def send(run_id):
 
 
 @worker_ready.connect
-def mark_ready(sender, **_):
+def worker_started(sender, **_):
     # The worker parent renews this lease even when a diagnostic occupies its only slot.
-    sender.timer.call_repeatedly(10, worker_heartbeat)
-    worker_heartbeat()
+    token = mark_ready("worker")
+    sender.timer.call_repeatedly(10, worker_heartbeat, (token,))
+    worker_heartbeat(token)
 
 
-def worker_heartbeat():
+def worker_heartbeat(token):
     try:
-        redis.set("careerpilot:worker", "1", ex=35)
+        redis.set(WORKER_KEY, token, ex=SERVICE_TTL)
     except RedisError:
         log.warning("worker.heartbeat_failed")
 
@@ -260,7 +262,6 @@ def dispatch():
             .order_by(runs.c.created_at)
             .limit(100)
         ).all()
-    redis.set("careerpilot:scheduler", "1", ex=35)
     from app.candidate_jobs import publish
 
     for run_id, run_type in queued:
