@@ -136,7 +136,7 @@ function DocumentVersion({ kind, document, status }: { kind: string; document: D
   </div>;
 }
 
-type SupportingRequirement = { id: string; requirement: string; required: boolean };
+type SupportingRequirement = { id: string; credential?: string; requirement: string; required: boolean };
 type SupportingFile = { id: string; title: string; filename: string; category: string; version: number; size: number;
   selected?: boolean; verified?: boolean; recommendations?: SupportingRequirement[] };
 type Supporting = {
@@ -167,9 +167,9 @@ function SupportingSelection({ path, pack }: { path: string; pack: Supporting })
   return <div className="phase-content">
     <p>{Math.ceil(pack.total_size / 1024).toLocaleString()} KB in the saved package · {pack.approved ? "Approved" : "Approval pending"}</p>
     {pack.requirements.length > 0 && <ul className="record-list">{pack.requirements.map(rule =>
-      <li key={rule.id}><strong>{rule.required ? "Required" : "Requested"}</strong> · {rule.requirement}</li>,
+      <li key={`${rule.id}:${rule.credential ?? ""}`}><strong>{rule.required ? "Required" : "Requested"}</strong> · {rule.requirement}</li>,
     )}</ul>}
-    {pack.missing.map(rule => <p role="status" className="notice" key={rule.id}>Missing required document · {rule.requirement}</p>)}
+    {pack.missing.map(rule => <p role="status" className="notice" key={`${rule.id}:${rule.credential ?? ""}`}>Missing required document · {rule.requirement}</p>)}
     {pack.issues.map(issue => <p key={issue} className="notice">{issue}</p>)}
     {!pack.available.length && <Link className="text-link" href="/profile?tab=documents">Manage candidate documents</Link>}
     {pack.available.map(doc => <div key={doc.id} className="phase-record">
@@ -177,7 +177,7 @@ function SupportingSelection({ path, pack }: { path: string; pack: Supporting })
         onChange={event => setSelected(event.target.checked ? [...selected, doc.id] : selected.filter(id => id !== doc.id))} />
         {doc.title}</label>
       <small>{label(doc.category)} · Version {doc.version} · {Math.ceil(doc.size / 1024)} KB · {doc.verified ? "Linked to verified facts" : "No verified fact links"}{doc.selected ? pack.approved ? " · Approved selection" : " · Saved selection" : ""}</small>
-      {doc.recommendations?.map(rule => <p key={rule.id}>Recommended for this {rule.required ? "required" : "requested"} evidence · {rule.requirement}</p>)}
+      {doc.recommendations?.map(rule => <p key={`${rule.id}:${rule.credential ?? ""}`}>Recommended for this {rule.required ? "required" : "requested"} evidence · {rule.requirement}</p>)}
     </div>)}
     <label className="select-label">Manual application destination<select value={destination} onChange={event => setDestination(event.target.value)}>
       {!pack.destinations.length && <option value="">No authorized manual destination</option>}

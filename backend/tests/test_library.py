@@ -20,7 +20,7 @@ from app.db import engine
 from app.document_extract import PDF, PNG
 from app.document_local import run_local
 from app.models import ai_usage
-from app.package_support import requested_documents
+from app.package_support import relevant, requested_documents
 
 ROOT = "/api/v1/profile/documents"
 STATEMENT = "Professional certification in Scrum issued by Synthetic Training"
@@ -379,7 +379,7 @@ def test_required_attachment_recommendation_to_manual_handoff(client, account, m
         account,
         monkeypatch,
         MANUAL,
-        additional_requirements="You must attach your Scrum certificate.",
+        additional_requirements="You must attach your Scrum certification.",
         expected_package_state="awaiting_approval",
     )
     identifier = upload(client, headers, filename="Scrum certificate.pdf")["id"]
@@ -423,9 +423,6 @@ def test_required_attachment_recommendation_to_manual_handoff(client, account, m
     assert action(client, headers, application, "submit").status_code == 409
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Attachment rules recognize Scrum certificate but miss Scrum certification"
-)
 def test_required_certification_wording_is_recognized():
     assert [
         (item["id"], item["required"])
@@ -441,6 +438,82 @@ def test_document_requests_preserve_required_and_optional_wording():
         ("education", True),
         ("language", False),
     ]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Attach your professional certification. It is preferred.",
+            [("certification", None, False)],
+        ),
+        ("You must submit a copy of your ITIL certification.", [("certification", "itil", True)]),
+        ("PRINCE2 certification is required for this role.", []),
+        ("You must hold a valid PMP certification.", []),
+        (
+            "You must attach your PMP and PRINCE2 certifications.",
+            [
+                ("certification", "prince2", True),
+                ("certification", "pmp", True),
+            ],
+        ),
+        (
+            "Please include evidence of academic qualifications, if available.",
+            [("education", None, False)],
+        ),
+        ("A university degree is mandatory.", []),
+        ("Sie müssen Ihre PRINCE2-Zertifizierung beifügen.", [("certification", "prince2", True)]),
+        ("Eine Scrum-Zertifizierung ist erforderlich.", []),
+        ("Sie müssen das Abschlusszeugnis einreichen.", [("education", None, True)]),
+        ("Bitte ein optionales Deutsch-Sprachzertifikat hochladen.", [("language", None, False)]),
+        ("Ein Arbeitszeugnis muss eingereicht werden.", [("employment", None, True)]),
+        (
+            "You must attach PMP certification and an optional language certificate.",
+            [("certification", "pmp", True), ("language", None, False)],
+        ),
+        ("Applicants must provide their ITIL certification.", [("certification", "itil", True)]),
+        ("Bitte fügen Sie ein Arbeitszeugnis bei.", [("employment", None, False)]),
+        ("You must hold an ITIL certification and upload your CV.", []),
+        ("Sie müssen ein Arbeitszeugnis einreichen.", [("employment", None, True)]),
+        (
+            "You must submit the language certificate; do not attach employment references.",
+            [("language", None, True)],
+        ),
+    ],
+)
+def test_attachment_wording_distinguishes_evidence_from_qualifications(text, expected):
+    assert [
+        (rule["id"], rule.get("credential"), rule["required"]) for rule in requested_documents(text)
+    ] == expected
+
+
+def test_named_certifications_match_their_own_candidate_attachments():
+    prince2, pmp = requested_documents("You must attach your PRINCE2 and PMP certifications.")
+    evidence = {
+        "category": "certification",
+        "title": "Professional credential",
+        "filename": "PRINCE_2-foundation.pdf",
+    }
+    assert relevant(evidence, prince2)
+    assert not relevant(evidence, pmp)
+    pmp_evidence = {
+        **evidence,
+        "title": "Project Management Professional",
+        "filename": "training.pdf",
+    }
+    assert not relevant(pmp_evidence, prince2)
+    assert relevant(pmp_evidence, pmp)
+    assert not relevant({**pmp_evidence, "category": "employment_reference"}, pmp)
+    (alternative,) = requested_documents("You must attach your PMP or PRINCE2 certification.")
+    assert (
+        alternative["required"]
+        and relevant(evidence, alternative)
+        and relevant(pmp_evidence, alternative)
+    )
+    assert not relevant({**evidence, "filename": "unrelated-ITIL.pdf"}, alternative)
+
+    separate = requested_documents("You must attach PMP and PRINCE2 certifications in PDF or DOCX.")
+    assert {rule.get("credential") for rule in separate} == {"pmp", "prince2"}
 
 
 def test_local_formats_and_minimized_ai_document_evidence(tmp_path):

@@ -29,13 +29,13 @@ REQUIREMENTS = (
     (
         "education",
         {"degree"},
-        r"degree certificate|university diploma|hochschulzeugnis|abschlusszeugnis",
+        r"degree certificate|university diploma|academic qualifications?|hochschulzeugnis|abschlusszeugnis|studienabschluss",
     ),
     ("transcript", {"transcript"}, r"academic transcript|transcript of records|notenspiegel"),
     (
         "language",
         {"language"},
-        r"language certificate|language proficiency (?:certificate|evidence)|sprachzertifikat|sprachnachweis",
+        r"language certificates?|language proficiency (?:certificates?|evidence)|sprachzertifikat(?:e)?|sprachnachweis(?:e)?",
     ),
     (
         "employment",
@@ -46,40 +46,105 @@ REQUIREMENTS = (
     (
         "certification",
         {"certification", "training"},
-        r"(?:professional |training |scrum |pmp |aws |azure |kubernetes )certificate|zertifikat",
+        r"(?<!degree )(?<!language )(?<!proficiency )certificat(?:e|ion)s?|zertifizierung(?:en)?|zertifikat(?:e|en)?",
     ),
 )
-REQUEST = re.compile(
-    r"\b(?:submit|provide|attach|upload|include|send|einreichen|beifügen|hochladen|required|mandatory|must|erforderlich|verpflichtend)\b",
+CREDENTIALS = {
+    key: re.compile(rf"(?<!\w)(?:{aliases})(?!\w)", re.IGNORECASE)
+    for key, aliases in {
+        "scrum": r"scrum|psm|csm|pspo|cspo",
+        "itil": "itil",
+        "prince2": r"prince[ -]?2",
+        "pmp": r"pmp|project management professional",
+        "aws": r"aws|amazon web services",
+        "azure": "azure",
+        "kubernetes": r"kubernetes|cka|ckad|cks",
+    }.items()
+}
+DOCUMENT_REQUEST = re.compile(
+    r"\b(?:attach|upload|submit|enclose|send|einreichen|einzureichen|eingereicht|beifügen|beizufügen|beigefügt|hochladen|hochzuladen|hochgeladen|mitsenden|beilegen)\b"
+    r"|\b(?:(?:please|must|shall|required to|should) (?:provide|include)|(?:provide|include) (?:an? |the |your )?(?:optional |a copy of |proof of |evidence of ))"
+    r"|\b(?:fügen\b.{0,150}\bbei|reichen\b.{0,150}\bein|laden\b.{0,150}\bhoch)\b"
+    r"|\b(?:proof of|evidence of|copy of|copies of|nachweis(?:e)? (?:über|der|des)|kopie(?:n)? (?:von|der|des))\b"
+    r"|\b(?:must|should) be (?:attached|submitted|uploaded|provided)\b"
+    r"|\b(?:required|mandatory|optional) (?:attachments?|supporting documents?)\b"
+    r"|\b(?:erforderliche|optionale|verpflichtende) (?:unterlagen|anlagen)\b",
+    re.IGNORECASE,
+)
+NON_REQUEST = re.compile(
+    r"\b(?:not required|not necessary|need not|do not (?:send|submit|attach|upload|provide)|"
+    r"may omit|nicht erforderlich|nicht notwendig|nicht (?:ein(?:zu)?reichen|bei(?:zu)?fügen|hoch(?:zu)?laden))\b",
     re.IGNORECASE,
 )
 MANDATORY = re.compile(
-    r"\b(?:required|mandatory|must|erforderlich|verpflichtend|zwingend)\b", re.IGNORECASE
+    r"\b(?:required|mandatory|must|erforderlich(?:e|en)?|verpflichtend(?:e|en)?|zwingend|"
+    r"muss|müssen|sind (?:einzureichen|beizufügen|hochzuladen))\b",
+    re.IGNORECASE,
 )
 OPTIONAL = re.compile(
-    r"\b(?:optional|if available|preferred|falls vorhanden|freiwillig|erwünscht)\b", re.IGNORECASE
+    r"\b(?:optional(?:e|en|er|es)?|if available|preferred|falls vorhanden|freiwillig|erwünscht)\b",
+    re.IGNORECASE,
 )
+
+
+def credential_names(text):
+    return [name for name, pattern in CREDENTIALS.items() if pattern.search(text)]
+
+
+def credential_options(text):
+    names = credential_names(text)
+    if len(names) == 2:
+        first, second = sorted(
+            (CREDENTIALS[name].search(text) for name in names), key=lambda match: match.start()
+        )
+        between = text[first.end() : second.start()]
+        if re.fullmatch(
+            r"(?:[ -]+(?:certifications?|certificates?|zertifizierung|zertifikat))?"
+            r"\s+(?:or|oder)\s+(?:(?:a|an|the|your|ein|eine|das)\s+)?",
+            between,
+            flags=re.IGNORECASE,
+        ):
+            return ["|".join(names)]
+    return names
+
+
+def attachment_clauses(source):
+    for sentence in re.split(
+        r"(?<=[.!?])\s+|[;\n]+|\b(?:and|und)\s+(?=(?:you\s+|sie\s+)?"
+        r"(?:must|müssen|muss|hold|possess|have|attach|submit|upload|provide|include|"
+        r"einreichen|beifügen|hochladen|besitzen|vorweisen)\b)",
+        source[:60000],
+        flags=re.IGNORECASE,
+    ):
+        clean = " ".join(sentence.split())
+        if not DOCUMENT_REQUEST.search(clean) or NON_REQUEST.search(clean):
+            continue
+        yield from re.split(
+            r"\s+(?:and|und)\s+(?=(?:(?:a|an|the|ein|eine|ein(?:en|em))\s+)?"
+            r"(?:optional(?:e|en|er|es)?|required|mandatory|erforderlich(?:e|en)?|"
+            r"verpflichtend(?:e|en)?)\b)",
+            clean,
+            flags=re.IGNORECASE,
+        )
 
 
 def requested_documents(source):
     found = {}
-    for sentence in re.split(r"(?<=[.!?])\s+|\n+", source[:60000]):
-        clean = " ".join(sentence.split())
-        if not REQUEST.search(clean) or re.search(
-            r"\b(?:not required|not necessary|do not (?:send|submit|attach)|nicht erforderlich)\b",
-            clean,
-            re.IGNORECASE,
-        ):
-            continue
+    for clean in attachment_clauses(source):
+        required = bool(MANDATORY.search(clean) and not OPTIONAL.search(clean))
         for key, categories, pattern in REQUIREMENTS:
-            if re.search(pattern, clean, re.IGNORECASE):
-                required = bool(MANDATORY.search(clean) and not OPTIONAL.search(clean))
-                if key not in found or required and not found[key]["required"]:
-                    found[key] = {
+            if not re.search(rf"\b(?:{pattern})\b", clean, re.IGNORECASE):
+                continue
+            credentials = credential_options(clean) if key == "certification" else []
+            for credential in credentials or [None]:
+                rule_key = (key, credential)
+                if rule_key not in found or required and not found[rule_key]["required"]:
+                    found[rule_key] = {
                         "id": key,
                         "categories": sorted(categories),
                         "requirement": clean[:360],
                         "required": required,
+                        **({"credential": credential} if credential else {}),
                     }
     return list(found.values())
 
@@ -134,7 +199,9 @@ def relevant(entry, requirement):
     if entry["category"] not in requirement["categories"]:
         return False
     terms = requirement["requirement"].casefold()
-    title = (" ".join((entry["title"], entry.get("language") or ""))).casefold()
+    title = " ".join(
+        (entry["title"], entry.get("filename", "").replace("_", " "), entry.get("language") or "")
+    ).casefold()
     if requirement["id"] == "language":
         language_tags = {
             "german": {"german", "deutsch", "de"},
@@ -145,9 +212,8 @@ def relevant(entry, requirement):
         for synonyms in language_tags.values():
             if any(re.search(rf"\b{re.escape(word)}\b", terms) for word in synonyms):
                 return any(re.search(rf"\b{re.escape(word)}\b", title) for word in synonyms)
-    if requirement["id"] == "certification":
-        named = [word for word in ("scrum", "pmp", "aws", "azure", "kubernetes") if word in terms]
-        return not named or any(word in title for word in named)
+    if credential := requirement.get("credential"):
+        return bool(set(credential.split("|")).intersection(credential_names(title)))
     return True
 
 
