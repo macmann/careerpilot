@@ -1,5 +1,6 @@
 # ruff: noqa: F811
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -360,3 +361,57 @@ def test_qa_completion_enqueues_notification_only_on_opt_in(client, account, mon
     finally:
         with engine.begin() as db:
             db.execute(qa_runs.delete().where(qa_runs.c.workspace_id == workspace))
+
+
+def test_runner_startup_failure_clears_old_readiness(monkeypatch, tmp_path):
+    from app import qa_runner
+
+    marker = tmp_path / "ready"
+    marker.write_text("previous")
+    monkeypatch.setattr(qa_runner, "READY_FILE", marker)
+    monkeypatch.setattr(qa_runner, "ROOT", tmp_path)
+    monkeypatch.setattr(qa_runner, "Path", MagicMock())
+    monkeypatch.setattr(config, "qa_enabled", True)
+    monkeypatch.setattr(config, "app_base_url", "https://qa.example.com")
+    monkeypatch.setattr(
+        qa_runner, "smoke", MagicMock(side_effect=RuntimeError("private startup output"))
+    )
+    publish = MagicMock()
+    monkeypatch.setattr(qa_runner.redis, "set", publish)
+    with pytest.raises(SystemExit, match="runtime smoke failed"):
+        qa_runner.run_forever()
+    assert not marker.exists()
+    publish.assert_not_called()
+
+
+def test_active_scenarios_refresh_the_same_readiness_lease(monkeypatch):
+    from app import qa_runner
+
+    identifier = uuid4()
+    run = SimpleNamespace(
+        id=identifier, status="running", results=[], started_at=None, created_at=None
+    )
+    child = MagicMock()
+    child.poll.side_effect = [None, None, 0]
+    child.returncode = 0
+    operations = (
+        (qa_runner.subprocess, "Popen", MagicMock(return_value=child)),
+        (qa_runner, "drain_output", MagicMock()),
+        (qa_runner.os, "set_blocking", MagicMock()),
+        (qa_runner.os, "killpg", MagicMock()),
+        (qa_runner.time, "sleep", MagicMock()),
+        (qa_runner, "select_run", MagicMock(return_value=run)),
+        (qa_runner, "update", MagicMock()),
+        (qa_runner, "finish", MagicMock()),
+        (qa_runner, "engine", MagicMock()),
+    )
+    for owner, name, stub in operations:
+        monkeypatch.setattr(owner, name, stub)
+    publish = MagicMock()
+    monkeypatch.setattr(qa_runner.redis, "set", publish)
+    qa_runner.supervise(run, "current-runner")
+    assert publish.call_count == 3
+    for call in publish.call_args_list:
+        assert call.args == (qa_runner.HEARTBEAT, "current-runner")
+        assert call.kwargs == {"ex": qa_runner.HEARTBEAT_TTL}
+    assert qa_runner.finish.call_args.args[2] == "completed"

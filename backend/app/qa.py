@@ -16,11 +16,10 @@ from app.candidate_schemas import Strict
 from app.db import audit, config, now, redis
 from app.qa_catalog import CHECKS, plan_checks, summarize
 from app.qa_models import expires_at, qa_runs
-from app.qa_runtime import deployment_revision
+from app.qa_runtime import HEARTBEAT, deployment_revision
 from app.security import DB, PlatformAdmin
 
 router = APIRouter(prefix="/admin/qa")
-HEARTBEAT = "careerpilot:qa:runner"
 ACTIVE = ("queued", "preparing", "running", "cancelling")
 
 

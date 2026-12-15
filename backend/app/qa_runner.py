@@ -15,9 +15,17 @@ import sqlalchemy as sa
 
 from app.db import config, engine, now, redis
 from app.models import memberships, sessions, users, workspaces
-from app.qa import ACTIVE, HEARTBEAT, target
+from app.qa import ACTIVE, target
 from app.qa_models import expires_at, qa_runs
-from app.qa_runtime import ChildDiagnostics, safe_error, smoke, stage
+from app.qa_runtime import (
+    HEARTBEAT,
+    HEARTBEAT_TTL,
+    READY_FILE,
+    ChildDiagnostics,
+    safe_error,
+    smoke,
+    stage,
+)
 from app.security import hasher
 
 ROOT = Path(config.qa_artifact_root)
@@ -130,7 +138,7 @@ def drain_output(pipe, diagnostics):
         diagnostics.observe(chunk)
 
 
-def supervise(run):
+def supervise(run, readiness_token):
     started = time.monotonic()
     diagnostics = ChildDiagnostics()
     try:
@@ -159,7 +167,7 @@ def supervise(run):
         os.set_blocking(pipe.fileno(), False)
         while not STOP:
             drain_output(pipe, diagnostics)
-            redis.set(HEARTBEAT, "1", ex=15)
+            redis.set(HEARTBEAT, readiness_token, ex=HEARTBEAT_TTL)
             with engine.begin() as db:
                 row = select_run(db, run.id)
                 update(db, row.id, heartbeat=now())
@@ -211,11 +219,16 @@ def supervise(run):
 
 
 def run_forever():
+    READY_FILE.unlink(missing_ok=True)
     if not config.qa_enabled:
         while not STOP:
             time.sleep(2)
         return
-    if not Path("/usr/bin/chromium").is_file() or not os.access(ROOT, os.W_OK):
+    if (
+        not Path("/usr/bin/chromium").is_file()
+        or not ROOT.is_dir()
+        or not os.access(ROOT, os.W_OK | os.X_OK)
+    ):
         raise SystemExit("QA Chromium or artifact storage unavailable")
     if target() != config.app_base_url or not target().startswith("https://"):
         raise SystemExit("QA requires the configured HTTPS application origin")
@@ -242,12 +255,14 @@ def run_forever():
                     finish(db, row, "cancelled")
                 else:
                     finish(db, row, "interrupted", "Recovered after a runner restart.")
+        readiness_token = uuid4().hex
+        READY_FILE.write_text(readiness_token)
         try:
             while not STOP:
                 # Detect a lost advisory-lock connection before accepting another run.
                 lease.execute(sa.select(1))
                 lease.commit()
-                redis.set(HEARTBEAT, "1", ex=15)
+                redis.set(HEARTBEAT, readiness_token, ex=HEARTBEAT_TTL)
                 with engine.begin() as db:
                     cleanup_expired(db)
                     row = (
@@ -263,10 +278,11 @@ def run_forever():
                         finish(db, row, "cancelled")
                         row = None
                 if row and row.status == "queued":
-                    supervise(row)
+                    supervise(row, readiness_token)
                 else:
                     time.sleep(2)
         finally:
+            READY_FILE.unlink(missing_ok=True)
             redis.delete(HEARTBEAT)
 
 

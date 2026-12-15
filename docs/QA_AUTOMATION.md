@@ -38,7 +38,7 @@ Four QA backend tests passed against an isolated fresh database. They exercised 
 
 ## Phase 11.1 runtime verification
 
-The QA image installs Debian's `libatomic1` alongside Chromium and Liberation fonts. Its build checks the bundled Node driver with `ldd` and runs `python -m playwright --version` as UID 10001. With QA enabled, the runner opens a local Chromium smoke page before publishing its readiness lease. The Compose health check also verifies the installed driver.
+The QA image installs Debian's `libatomic1` alongside Chromium and Liberation fonts. Its build checks the bundled Node driver with `ldd` and runs `python -m playwright --version` as UID 10001. With QA enabled, the runner opens a local Chromium smoke page before publishing its readiness lease. Phase 11.7.1 keeps the driver check at build and startup. The recurring Compose health check verifies the current startup lease in Redis.
 
 To run the same browser smoke check on a built image through the QA service's user and security configuration, use the existing Compose project and environment:
 
