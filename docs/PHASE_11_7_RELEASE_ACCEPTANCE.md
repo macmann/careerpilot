@@ -16,6 +16,10 @@
 
 Phase 11.7.1 keeps the build and startup runtime checks and replaces the periodic Playwright invocation with a bounded Redis check of the expiring startup lease. The production container must be redeployed and verified before closing DEP-117-01 on the target. All 19 targeted QA tests passed. The backend suite reported 146 passed and 15 private-fixture skips. The 20 native probe timings ranged from 0.314 to 0.617 seconds, with a 0.371-second median. The complete production acceptance evidence listed below is still pending. [Phase 11.7.1 fix and verification](PHASE_11_7_1_QA_HEALTHCHECK_FIX.md)
 
+## Production authentication follow-up
+
+**QA-117-02 — session QA failure.** The administrator confirmed the Phase 11.7.1 deployment and healthy QA runner with zero consecutive health failures. On December 15, 2026, Full QA run `db6778db-b7ea-477c-aaf2-db7d3c4edd0c` recorded 16 passes and one session failure, with 15 expected prerequisite blocks. The generic assertion did not identify a step, so the exact production cause remains unresolved. Phase 11.7.2 adds safe step-level reporting and retains the security assertions. The deployed revision displayed `unknown`. Obtain revision evidence and repeat the session check on the patched deployment before accepting the authentication release gate. [Investigation and production verification](PHASE_11_7_2_AUTHENTICATION_QA.md)
+
 ## Baseline evidence carried forward
 
 | Environment | Phase 11.6 result |

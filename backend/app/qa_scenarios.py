@@ -151,35 +151,167 @@ def extract_document(context, origin, csrf):
         )
 
 
+class SessionCheckFailed(AssertionError):
+    def __init__(self, step, expected, actual, *, classification="application assertion"):
+        super().__init__(step)
+        self.diagnostic = {
+            "step": step,
+            "expected": expected,
+            "detail": actual,
+            "classification": classification,
+        }
+
+
+def browser_step(step, expected, operation):
+    try:
+        operation()
+    except SessionCheckFailed:
+        raise
+    except (AssertionError, BrowserError):
+        raise SessionCheckFailed(
+            step,
+            expected,
+            "Browser did not reach the expected interaction or page state.",
+            classification="browser expectation failure",
+        ) from None
+
+
+def assert_session_state(step, actor, field, expected):
+    value = actor.get(field) if isinstance(actor, dict) else None
+    if value is not True and value is not False and value not in ("admin", "user"):
+        value = "missing or unexpected"
+    if type(value) is not type(expected) or value != expected:
+        raise SessionCheckFailed(step, f"{field}: {expected}", f"{field}: {value}")
+
+
+def session_cookie(context, origin, step):
+    cookies = [cookie for cookie in context.cookies(origin) if cookie["name"] == "cp_session"]
+    if len(cookies) != 1:
+        raise SessionCheckFailed(
+            step, "Exactly one session cookie.", f"Session cookies found: {len(cookies)}."
+        )
+    return cookies
+
+
+def session_check(page, origin, account):
+    context = page.context
+
+    def sign_in():
+        page.goto(origin + "/login", wait_until="domcontentloaded")
+        page.get_by_label("Email address").fill(account[0])
+        page.get_by_label("Password", exact=True).fill(account[1])
+        with page.expect_response(
+            lambda response: (
+                response.url == origin + "/api/v1/auth/login" and response.request.method == "POST"
+            )
+        ) as submitted:
+            page.get_by_role("button", name="Sign in").click()
+        status = submitted.value.status
+        if status != 200:
+            raise SessionCheckFailed("temporary-login", "HTTP 200", f"HTTP {status}")
+
+    def check_form():
+        expect(page.get_by_role("heading", name="Secure your account")).to_be_visible()
+
+    browser_step("temporary-login", "Temporary credentials can be entered and submitted.", sign_in)
+    browser_step("password-change-required", "Mandatory password change form visible.", check_form)
+    initial = request(context, origin, "/auth/me", step="temporary-session")
+    assert_session_state("password-change-required", initial, "must_change_password", True)
+    previous = session_cookie(context, origin, "temporary-session-cookie")
+
+    def change_password():
+        page.get_by_label("Current password").fill(account[1])
+        page.get_by_label("New password").fill(secrets.token_urlsafe(32))
+        with page.expect_response(
+            lambda response: (
+                response.url == origin + "/api/v1/auth/change-password"
+                and response.request.method == "POST"
+            )
+        ) as submitted:
+            page.get_by_role("button", name="Change password").click()
+        status = submitted.value.status
+        if status != 200:
+            raise SessionCheckFailed("password-change-submit", "HTTP 200", f"HTTP {status}")
+
+    browser_step("password-change-submit", "Password change response completes.", change_password)
+    browser_step(
+        "dashboard-ready",
+        "Dashboard heading visible after password replacement.",
+        lambda: expect(page.get_by_role("heading", name="Dashboard", exact=True)).to_be_visible(),
+    )
+    actor = request(context, origin, "/auth/me", step="new-session")
+    assert_session_state("workspace-role", actor, "role", "admin")
+    assert_session_state("password-change-state", actor, "must_change_password", False)
+    assert_session_state("platform-role", actor, "platform_admin", False)
+    request(context, origin, "/admin/qa", status=403, step="admin-access-denied")
+    csrf = actor.get("csrf")
+    if not isinstance(csrf, str) or not csrf:
+        raise SessionCheckFailed(
+            "session-csrf", "New session CSRF token available.", "Token absent or malformed."
+        )
+    with closing(context.browser.new_context(service_workers="block")) as previous_session:
+        previous_session.add_cookies(previous)
+        request(previous_session, origin, "/auth/me", status=401, step="previous-session-revoked")
+        previous_session.clear_cookies()
+        previous_session.add_cookies(session_cookie(context, origin, "new-session-cookie"))
+        request(
+            context,
+            origin,
+            "/auth/logout",
+            status=204,
+            method="POST",
+            csrf=csrf,
+            step="logout",
+        )
+        request(context, origin, "/auth/me", status=401, step="session-revoked")
+        request(previous_session, origin, "/auth/me", status=401, step="server-session-revoked")
+
+
 def request(
-    context, origin, path, *, status=200, method="GET", data=None, csrf=None, request_origin=None
+    context,
+    origin,
+    path,
+    *,
+    status=200,
+    method="GET",
+    data=None,
+    csrf=None,
+    request_origin=None,
+    step=None,
 ):
     headers = {"origin": request_origin or origin}
     if csrf:
         headers["x-csrf-token"] = csrf
-    response = context.request.fetch(
-        origin + "/api/v1" + path,
-        method=method,
-        data=data,
-        headers=headers,
-        max_redirects=0,
-        timeout=10000,
-    )
-    if response.status != status:
-        raise AssertionError(f"Expected HTTP {status}, received HTTP {response.status}")
-    return response.json() if status != 204 else None
+    try:
+        response = context.request.fetch(
+            origin + "/api/v1" + path,
+            method=method,
+            data=data,
+            headers=headers,
+            max_redirects=0,
+            timeout=10000,
+        )
+        if response.status != status:
+            if step:
+                raise SessionCheckFailed(step, f"HTTP {status}", f"HTTP {response.status}")
+            raise AssertionError(f"Expected HTTP {status}, received HTTP {response.status}")
+        return response.json() if status != 204 else None
+    except (BrowserError, ValueError):
+        if not step:
+            raise
+        raise SessionCheckFailed(
+            step,
+            f"HTTP {status} with the expected response",
+            "The API response was unavailable or unreadable.",
+            classification="browser or environment failure",
+        ) from None
 
 
-def login(page, origin, account, *, temporary=False):
+def login(page, origin, account):
     page.goto(origin + "/login", wait_until="domcontentloaded")
     page.get_by_label("Email address").fill(account[0])
     page.get_by_label("Password", exact=True).fill(account[1])
     page.get_by_role("button", name="Sign in").click()
-    if temporary:
-        expect(page.get_by_role("heading", name="Secure your account")).to_be_visible()
-        page.get_by_label("Current password").fill(account[1])
-        page.get_by_label("New password").fill(secrets.token_urlsafe(32))
-        page.get_by_role("button", name="Change password").click()
     expect(page.get_by_role("heading", name="Dashboard", exact=True)).to_be_visible()
 
 
@@ -210,26 +342,16 @@ def scenario(key, page, origin, accounts):
         expect(page.get_by_role("button", name="Sign in")).to_be_visible()
         request(context, origin, "/profile", status=401)
         return
-    if key == "session" or not any(
-        cookie["name"] == "cp_session" for cookie in context.cookies(origin)
-    ):
-        login(
-            page,
-            origin,
-            accounts["admin" if key == "session" else "user"],
-            temporary=key == "session",
-        )
+    if key == "session":
+        session_check(page, origin, accounts["admin"])
+        return
+    if not any(cookie["name"] == "cp_session" for cookie in context.cookies(origin)):
+        login(page, origin, accounts["user"])
     else:
         page.goto(origin + "/", wait_until="domcontentloaded")
     actor = request(context, origin, "/auth/me")
     csrf = actor["csrf"]
-    if key == "session":
-        assert actor["role"] == "admin" and actor["must_change_password"] is False
-        assert actor["platform_admin"] is False
-        request(context, origin, "/admin/qa", status=403)
-        request(context, origin, "/auth/logout", status=204, method="POST", csrf=csrf)
-        request(context, origin, "/auth/me", status=401)
-    elif key == "roles":
+    if key == "roles":
         assert actor["role"] == "user" and actor["platform_admin"] is False
         for path in (
             "/admin/qa",
@@ -421,7 +543,9 @@ def execute(row, accounts, root, select_run, update):
                     detail=f"Check did not complete ({type(error).__name__}).",
                     reproduce=f"Run the {item['module']} module against the same deployment.",
                 )
-                if isinstance(error, AssertionError) and re.fullmatch(
+                if isinstance(error, SessionCheckFailed):
+                    item.update(error.diagnostic)
+                elif isinstance(error, AssertionError) and re.fullmatch(
                     r"Expected HTTP \d{3}, received HTTP \d{3}", str(error)
                 ):
                     item["detail"] = str(error)

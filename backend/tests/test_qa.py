@@ -90,6 +90,32 @@ def test_qa_permissions_queue_and_reports(client, account):
             db.execute(qa_runs.delete().where(qa_runs.c.workspace_id == workspace))
 
 
+def test_authentication_failed_step_appears_in_private_reports(client, account):
+    admin, _, workspace = account()
+    headers = login(client, admin)
+    queued = client.post(
+        ROOT + "/runs",
+        headers=headers,
+        json={"mode": "selected", "modules": ["authentication"]},
+    )
+    identifier = UUID(queued.json()["id"])
+    try:
+        with engine.begin() as db:
+            row = select_run(db, identifier)
+            results = row.results
+            session = next(item for item in results if item["id"] == "session")
+            session.update(status="FAIL", step="logout", expected="HTTP 204", detail="HTTP 403")
+            update(db, identifier, results=results)
+        base = f"{ROOT}/runs/{identifier}/report"
+        assert "Failed step: logout" in client.get(base + "/md").text
+        assert "HTTP 204" in client.get(base + "/html").text
+        results = client.get(base + "/json").json()["results"]
+        assert next(item for item in results if item["id"] == "session")["detail"] == "HTTP 403"
+    finally:
+        with engine.begin() as db:
+            db.execute(qa_runs.delete().where(qa_runs.c.workspace_id == workspace))
+
+
 def test_qa_temporary_accounts_cannot_recurse_and_are_revoked(client, account):
     admin, _, workspace = account()
     headers = login(client, admin)
