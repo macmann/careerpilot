@@ -189,7 +189,7 @@ test("persists Phase 02 onboarding and edits verified candidate facts", async ({
   await page.getByRole("link", { name: "Open onboarding" }).click();
   await page.getByLabel("Go to step").selectOption("4");
   await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
-  await page.getByRole("button", { name: "Add fact" }).click();
+  await page.getByRole("region", { name: "Languages", exact: true }).getByRole("button", { name: "Add fact" }).click();
   await page.getByLabel("Name", { exact: true }).fill("German");
   await page.getByRole("combobox", { name: "Level", exact: true }).selectOption("A1");
   await page.getByRole("button", { name: "Add verified fact" }).click();
@@ -299,6 +299,7 @@ test("configures a discovery integration and multiple geographic targets", async
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
   await page.goto("/administration?tab=discovery");
   const source = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Arbeitnow", exact: true }) });
   await source.getByRole("button", { name: "Configure provider" }).click();
@@ -542,10 +543,15 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
   await page.route("**/api/v1/admin/qa", async route => {
     requests++;
     await route.fulfill({ json: {
-      enabled: true, online: true, origin: "https://qa.example.test", modules: ["foundation"],
+      enabled: true, online: true, origin: "https://qa.example.test", revision: "fixture",
+      modules: ["authorization"], prerequisites: ["Run isolated fixtures separately."],
       runs: [{
         id: "fixture-run", mode: "smoke", status: "completed", revision: "fixture",
-        created_at: "2026-01-01T10:00:00Z", finished_at: "2026-01-01T10:00:03Z", results: [],
+        created_at: "2026-01-01T10:00:00Z", finished_at: "2026-01-01T10:00:03Z",
+        summary: { planned: 1, executed: 1, execution_coverage: 1, executed_pass_rate: 0,
+          release_ready: false, gates: { isolation: "FAIL" } },
+        results: [{ id: "roles", module: "authorization", title: "Platform access is restricted",
+          status: "FAIL", layer: "deployed" }],
       }],
     } });
   });
@@ -553,6 +559,11 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
   await expect(page.getByRole("link", { name: "Debug", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "QA Automation" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Download JSON" })).toHaveAttribute("href", "/api/v1/admin/qa/runs/fixture-run/report/json");
+  await expect(page.getByText("Release gates incomplete or failed")).toBeVisible();
+  await page.getByLabel("Filter results").selectOption("PASS");
+  await expect(page.getByText("authorization · Platform access is restricted")).toHaveCount(0);
+  await page.getByLabel("Filter results").selectOption("FAIL");
+  await expect(page.getByRole("button", { name: "Re-run this check" })).toBeEnabled();
   await expect.poll(() => requests).toBeGreaterThan(0);
   expect(overviewRequests).toBe(0);
   await page.getByRole("navigation", { name: "Administration sections" }).getByRole("link", { name: "Operations" }).click();

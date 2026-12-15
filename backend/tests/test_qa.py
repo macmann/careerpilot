@@ -236,3 +236,127 @@ def test_optional_ai_analysis_is_bounded_and_preserves_outcome(client, account, 
         with engine.begin() as db:
             db.execute(runs.delete().where(runs.c.correlation_id == identifier))
             db.execute(qa_runs.delete().where(qa_runs.c.id == identifier))
+
+
+def test_full_qa_gates_and_owned_failed_regression(client, account):
+    admin, _, workspace = account()
+    headers = login(client, admin)
+    queued = client.post(ROOT + "/runs", headers=headers, json={"mode": "full"})
+    assert queued.status_code == 202
+    run = queued.json()
+    source = UUID(run["id"])
+    try:
+        by_id = {item["id"]: item for item in run["results"]}
+        assert by_id["migration"]["status"] == "BLOCKED"
+        assert by_id["integrations"]["layer"] == "authorized-live"
+        assert run["summary"]["execution_coverage"] == 0
+        assert run["summary"]["release_ready"] is False
+        with engine.begin() as db:
+            row = select_run(db, source)
+            results = row.results
+            for item in results:
+                if item["id"] == "roles":
+                    item.update(status="FAIL", classification="application assertion")
+                elif item["id"] == "health":
+                    item["status"] = "PASS"
+            update(db, source, results=results)
+            finish(db, select_run(db, source), "completed")
+        report = client.get(f"{ROOT}/runs/{source}/report/json").json()
+        assert report["summary"]["executed"] == 2
+        assert report["summary"]["executed_pass_rate"] == 0.5
+        assert report["summary"]["gates"]["isolation"] == "FAIL"
+        assert report["summary"]["gates"]["migration"] == "INCOMPLETE"
+        markdown = client.get(f"{ROOT}/runs/{source}/report/md").text
+        assert "## Codex remediation" in markdown and "Execution coverage" in markdown
+        payload = {"mode": "regression", "source_run": str(source)}
+        outsider, _, _ = account()
+        assert (
+            client.post(ROOT + "/runs", headers=login(client, outsider), json=payload).status_code
+            == 404
+        )
+        headers = login(client, admin)
+        assert (
+            client.post(
+                ROOT + "/runs", headers=headers, json={**payload, "scenarios": ["health"]}
+            ).status_code
+            == 422
+        )
+        retry = client.post(
+            ROOT + "/runs", headers=headers, json={**payload, "scenarios": ["roles"]}
+        )
+        assert retry.status_code == 202
+        assert [item["id"] for item in retry.json()["results"]] == ["roles"]
+        assert retry.json()["summary"]["release_ready"] is False
+    finally:
+        with engine.begin() as db:
+            db.execute(qa_runs.delete().where(qa_runs.c.workspace_id == workspace))
+
+
+def test_qa_peer_identity_disabled_and_timeout_is_environment_failure(client, account):
+    admin, _, workspace = account()
+    headers = login(client, admin)
+    identifier = UUID(
+        client.post(ROOT + "/runs", headers=headers, json={"mode": "full"}).json()["id"]
+    )
+    try:
+        with engine.begin() as db:
+            update(db, identifier, status="preparing")
+        _, accounts = provision(identifier)
+        login(client, *accounts["peer"])
+        assert client.get("/api/v1/auth/me").json()["platform_admin"] is False
+        assert client.get(ROOT).status_code == 403
+        with engine.begin() as db:
+            row = select_run(db, identifier)
+            assert len({row.workspace_id, row.test_workspace_id, row.peer_workspace_id}) == 3
+            results = row.results
+            results[0]["status"] = "RUNNING"
+            update(db, identifier, results=results)
+            finish(
+                db,
+                select_run(db, identifier),
+                "failed",
+                "Scenario timed out",
+                {"failure_stage": "scenario-timeout"},
+            )
+            ended = select_run(db, identifier)
+            assert ended.results[0]["status"] == "BLOCKED"
+            assert ended.results[0]["classification"] == "environment failure"
+            assert any(item["status"] == "NOT RUN" for item in ended.results)
+            assert (
+                db.scalar(
+                    sa.select(workspaces.c.status).where(workspaces.c.id == row.peer_workspace_id)
+                )
+                == "disabled"
+            )
+        assert client.get("/api/v1/auth/me").status_code == 401
+    finally:
+        with engine.begin() as db:
+            db.execute(qa_runs.delete().where(qa_runs.c.workspace_id == workspace))
+
+
+def test_qa_completion_enqueues_notification_only_on_opt_in(client, account, monkeypatch):
+    from app import candidate, telegram_delivery
+
+    owner = uuid4()
+    notifications = []
+    monkeypatch.setattr(candidate, "candidate", lambda *_: owner)
+    monkeypatch.setattr(
+        telegram_delivery, "enqueue", lambda _db, *items: notifications.append(items)
+    )
+    admin, _, workspace = account()
+    headers = login(client, admin)
+    try:
+        for enabled in (False, True):
+            queued = client.post(
+                ROOT + "/runs", headers=headers, json={"mode": "smoke", "telegram": enabled}
+            )
+            assert queued.status_code == 202
+            identifier = UUID(queued.json()["id"])
+            with engine.begin() as db:
+                finish(db, select_run(db, identifier), "cancelled")
+        ((recipient, event, category, message),) = notifications
+        assert (recipient, event, category) == (owner, f"qa:{identifier}", "qa")
+        assert "NOT RUN" in message and "/administration?tab=debug#qa" in message
+    finally:
+        with engine.begin() as db:
+            db.execute(qa_runs.delete().where(qa_runs.c.workspace_id == workspace))

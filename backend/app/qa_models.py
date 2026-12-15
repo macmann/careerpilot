@@ -12,6 +12,7 @@ qa_runs = sa.Table(
     sa.Column("workspace_id", UUID, nullable=False),
     sa.Column("user_id", UUID, nullable=False),
     sa.Column("test_workspace_id", UUID, unique=True),
+    sa.Column("peer_workspace_id", UUID, unique=True),
     text("status", 16),
     text("mode", 16),
     sa.Column("outcome_detail", sa.String(160)),

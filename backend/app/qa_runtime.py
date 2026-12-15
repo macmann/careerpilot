@@ -81,7 +81,7 @@ def smoke():
         browser = launch(playwright)
         try:
             page = browser.new_page()
-            page.goto("data:text/html,<title>JobRovo QA</title>", timeout=5000)
+            page.set_content("<title>JobRovo QA</title>", timeout=5000)
             if page.title() != "JobRovo QA":
                 raise RuntimeError("The Chromium smoke page did not return the expected title.")
         finally:

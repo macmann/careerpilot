@@ -34,10 +34,10 @@ def pdf(text=STATEMENT):
     return result.getvalue()
 
 
-def scan():
+def scan(text="Synthetic Scrum Certificate"):
     image = Image.new("RGB", (850, 200), "white")
     font = ImageFont.truetype("DejaVuSans.ttf", 32)
-    ImageDraw.Draw(image).text((32, 54), "Synthetic Scrum Certificate", font=font, fill="black")
+    ImageDraw.Draw(image).text((32, 54), text, font=font, fill="black")
     data = io.BytesIO()
     image.save(data, format="PNG")
     return data.getvalue()
@@ -137,6 +137,24 @@ def test_image_preview_and_scanned_ocr(client, account, monkeypatch, tmp_path):
     result = run_local(scanned_pdf, PDF, local=True, languages="eng", timeout=30)
     assert result["pages"][0]["method"] == "ocr"
     assert "Scrum Certificate" in result["pages"][0]["text"]
+
+
+def test_german_scanned_certificate_uses_requested_ocr_language(tmp_path):
+    import subprocess
+
+    tesseract = shutil.which("tesseract")
+    if tesseract is None:
+        pytest.skip("Requires local Tesseract")
+    languages = subprocess.run(
+        [tesseract, "--list-langs"], check=True, capture_output=True, text=True, timeout=5
+    ).stdout.splitlines()
+    if "deu" not in languages:
+        pytest.skip("Requires German Tesseract language data")
+    scanned = tmp_path / "de-certificate.pdf"
+    Image.open(io.BytesIO(scan("Prüfungszeugnis Deutsch B2"))).convert("RGB").save(scanned, "PDF")
+    result = run_local(scanned, PDF, local=True, languages="deu", timeout=30)
+    assert result["pages"][0]["method"] == "ocr"
+    assert "Prüfungszeugnis Deutsch B2" in result["pages"][0]["text"].strip()
 
 
 def configure_ai(client, account, monkeypatch):
@@ -353,6 +371,66 @@ def test_exact_support_package_download_and_authorization_invalidation(
         ).status_code
         == 404
     )
+
+
+def test_required_attachment_recommendation_to_manual_handoff(client, account, monkeypatch):
+    headers, job, package, master = ready_package(
+        client,
+        account,
+        monkeypatch,
+        MANUAL,
+        additional_requirements="You must attach your Scrum certificate.",
+        expected_package_state="awaiting_approval",
+    )
+    identifier = upload(client, headers, filename="Scrum certificate.pdf")["id"]
+    unrelated = upload(
+        client,
+        headers,
+        pdf("Synthetic academic diploma"),
+        filename="Diploma.pdf",
+        category="degree",
+    )["id"]
+    path = f"/api/v1/application-packages/{package}/supporting"
+    options = client.get(path).json()
+    available = {item["id"]: item for item in options["available"]}
+    assert available[identifier]["recommendations"][0]["required"] is True
+    assert available[unrelated]["recommendations"] == []
+    incomplete = client.put(
+        path, headers=headers, json={"document_ids": [], "destination": MANUAL}
+    ).json()
+    assert incomplete["missing"]
+    assert (
+        client.post(
+            f"{path}/approve", headers=headers, json={"manifest_key": incomplete["manifest_key"]}
+        ).status_code
+        == 409
+    )
+    selected = client.put(
+        path, headers=headers, json={"document_ids": [identifier], "destination": MANUAL}
+    ).json()
+    assert not selected["missing"]
+    assert client.post(
+        f"{path}/approve", headers=headers, json={"manifest_key": selected["manifest_key"]}
+    ).is_success
+    assert selected["total_size"] == len(master) + len(pdf())
+    archive = client.get(f"{path}/archive")
+    with ZipFile(io.BytesIO(archive.content)) as zipped:
+        assert sorted(zipped.read(name) for name in zipped.namelist()) == sorted([pdf(), master])
+    application = prepare_application(client, headers, job, package, MANUAL, method="manual")
+    assert action(client, headers, application, "submit").status_code == 409
+    assert action(client, headers, application, "approve").is_success
+    assert action(client, headers, application, "submit").json()["state"] == "manual_handoff"
+    assert action(client, headers, application, "submit").status_code == 409
+
+
+@pytest.mark.xfail(
+    strict=True, reason="Attachment rules recognize Scrum certificate but miss Scrum certification"
+)
+def test_required_certification_wording_is_recognized():
+    assert [
+        (item["id"], item["required"])
+        for item in requested_documents("You must attach your Scrum certification.")
+    ] == [("certification", True)]
 
 
 def test_document_requests_preserve_required_and_optional_wording():

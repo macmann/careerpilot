@@ -52,3 +52,7 @@ A user-level platform grant protects shared service configuration and administra
 ## Phase 11.4 candidate document processing
 
 The candidate document library adds metadata and immutable evidence references to the existing owner-scoped file store. Celery runs local parsing and OCR in a bounded subprocess and invokes shared, budgeted AI tasks only with consent. Evidence review updates candidate fact revisions for downstream assessment and document generation. Manual package approvals bind the destination and selected files by version and checksum. [Phase 11.4 candidate documents](PHASE_11_4_CANDIDATE_DOCUMENTS.md)
+
+## Phase 11.5 QA execution boundaries
+
+The PostgreSQL QA queue stores each planned scenario, its execution layer, and current result. The application runner executes only deployed synthetic checks. Fixture and authorized live prerequisites remain visible in reports. The runner provisions independent synthetic workspaces for ownership checks and revokes both sessions on termination. Release reporting counts planned and executed checks separately and evaluates the mandatory catalog even when a run selects a subset.

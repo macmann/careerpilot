@@ -30,6 +30,7 @@ class Config(BaseSettings):
     qa_enabled: bool = False
     qa_target_origin: str = ""
     qa_artifact_root: str = "/app/qa-artifacts"
+    qa_scenario_timeout_seconds: int = Field(default=90, ge=15, le=300)
     qa_timeout_seconds: int = Field(default=900, ge=60, le=3600)
     deployed_revision: str = Field(default="unknown", max_length=80)
     application_fixture_enabled: bool = False

@@ -1,6 +1,6 @@
 # QA Automation Center
 
-In the self-contained Coolify application, deploy `docker-compose.coolify.yml` and let Alembic reach `0016_qa_automation`. Set `QA_ENABLED=true` to accept runs and set `DEPLOYED_REVISION` to the deployed commit if Coolify does not provide `SOURCE_COMMIT`. `APP_BASE_URL` must be the exact public HTTPS origin and the runner must be able to reach it with valid TLS. The usual API, scheduler and application worker retain their existing queues. The QA runner polls its own PostgreSQL queue and publishes an expiring health lease in Redis.
+In the self-contained Coolify application, deploy `docker-compose.coolify.yml` and let Alembic reach `0020_qa_peer_workspace`. Set `QA_ENABLED=true` to accept runs and set `DEPLOYED_REVISION` to the deployed commit if Coolify does not provide `SOURCE_COMMIT`. `APP_BASE_URL` must be the exact public HTTPS origin and the runner must be able to reach it with valid TLS. The usual API, scheduler and application worker retain their existing queues. The QA runner polls its own PostgreSQL queue and publishes an expiring health lease in Redis.
 
 The runner has no published port, drops Linux capabilities, runs as UID 10001, and uses one Chromium session at a time. It shares the application database trust boundary because it must provision normal accounts and revoke sessions. Keep that container and its environment private. The default limits are 2 GiB and two CPUs, configurable through `QA_MEMORY_LIMIT` and `QA_CPU_LIMIT`. The process is killed as a group when cancelled or timed out. A returning runner marks abandoned executions interrupted and revokes their sessions. The default run timeout is 900 seconds, configurable through `QA_TIMEOUT_SECONDS` up to 3,600 seconds.
 
@@ -11,7 +11,9 @@ The runner has no published port, drops Linux capabilities, runs as UID 10001, a
 
 The runner generates random credentials in the child process, writes only password hashes to PostgreSQL, uses normal browser login and never logs browser storage state or exception bodies. The automation restricts browser requests to the configured origin. On termination it revokes sessions and disables the synthetic workspace and its accounts. Synthetic database rows remain quarantined for audit and future cleanup. No QA action contacts an employer, recruits a user, resets the database, or enables the controlled submission fixture.
 
-## Requirements traceability
+For the current catalog, release gates, isolated suites, replay and validation, see [Phase 11.5 functional QA](PHASE_11_5_FUNCTIONAL_QA.md).
+
+## Phase 11 baseline requirements traceability
 
 | Area | QA coverage |
 | --- | --- |

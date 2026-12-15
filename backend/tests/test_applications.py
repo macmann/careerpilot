@@ -24,7 +24,15 @@ MANUAL = "https://boards.greenhouse.io/example/jobs/123"
 FIXTURE = "https://applications.careerpilot.test/jobs/finance"
 
 
-def ready_package(client, account, monkeypatch, destination=MANUAL):
+def ready_package(
+    client,
+    account,
+    monkeypatch,
+    destination=MANUAL,
+    *,
+    additional_requirements="",
+    expected_package_state="ready",
+):
     headers, skill, _ = setup_candidate(client, account)
     provider_fixture(monkeypatch, skill, OPTIONAL)
     result = client.post(
@@ -35,7 +43,7 @@ def ready_package(client, account, monkeypatch, destination=MANUAL):
             "employer": "Example AG",
             "source_url": "https://www.linkedin.com/jobs/view/15480",
             "application_url": destination,
-            "description": f"{SKILL}\n{OPTIONAL}",
+            "description": f"{SKILL}\n{OPTIONAL}\n{additional_requirements}",
         },
     )
     assert result.is_success, result.text
@@ -68,7 +76,7 @@ def ready_package(client, account, monkeypatch, destination=MANUAL):
     assert preferences.is_success, preferences.text
     monkeypatch.setattr("app.document_api.publish", lambda _: True)
     package = prepare(client, headers, job)["items"][0]
-    assert package["state"] == "ready", package
+    assert package["state"] == expected_package_state, package
     return headers, job, package["package_id"], original
 
 
