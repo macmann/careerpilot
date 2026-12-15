@@ -179,3 +179,7 @@ Candidate Profile and onboarding support private document uploads, local PDF and
 ## Phase 11.5 functional QA
 
 QA Automation supports layered test planning, isolated synthetic candidate peers, scenario deadlines, failed-scenario replay and explicit release-gate reporting. Routine deployed checks use local extraction and never consent to a provider call. The [Phase 11.5 traceability and execution guide](PHASE_11_5_FUNCTIONAL_QA.md) records validation and remaining prerequisites.
+
+## Phase 11.6 production readiness
+
+Attachment recommendations recognize explicit certification evidence requests in English and German and distinguish mandatory attachments, optional evidence and separately requested credentials. See the [production readiness runbook](PHASE_11_6_PRODUCTION_READINESS.md) for cross-environment acceptance, tested backup and restore, and pending deployment and authorized-provider checks.

@@ -131,3 +131,7 @@ Apply migration 0018_platform_services through the existing one-shot migrate ser
 Back up PostgreSQL and private application storage together before redeploying. Rebuild and deploy the backend, worker, scheduler and migration services from the same revision as the frontend. The migration service applies `0019_candidate_documents` before the application starts. Keep the shared private file mount on both backend and worker. The backend image provides the local OCR binaries and language data. Existing deployments need no new environment values. Optional resource bounds are documented in [.env.coolify.example](../.env.coolify.example).
 
 After migration, sign in as a candidate and upload a synthetic scanned PDF under Candidate Profile → Documents. Queue local extraction, check the text preview, download the original, then verify that another candidate cannot fetch it. For AI-assisted extraction, configure the shared provider and document tasks in Platform Administration, then consent from a candidate account. Review the [Phase 11.4 recovery and validation guide](PHASE_11_4_CANDIDATE_DOCUMENTS.md) before restoring an earlier database or release.
+
+## Phase 11.6 production acceptance
+
+Use the [Phase 11.6 production readiness runbook](PHASE_11_6_PRODUCTION_READINESS.md) for coordinated backups, target image and health checks, and consented verification of shared services. The existing migration head and volume mappings remain in use.
