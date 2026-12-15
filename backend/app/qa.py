@@ -227,6 +227,7 @@ def report_markdown(row):
             ("classification", "Classification"),
             ("severity", "Severity"),
             ("screenshot", "Private screenshot available"),
+            ("step", "Failed step"),
             ("detail", "Actual"),
             ("expected", "Expected"),
             ("reproduce", "Reproduce"),

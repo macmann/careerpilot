@@ -110,6 +110,7 @@ def test_temporary_password_and_session_security(client, account):
             "$argon2id$"
         )
     headers = login(client, email)
+    original_cookie = client.cookies.get("cp_session")
     assert client.get("/api/v1/profile").status_code == 403
     assert (
         client.post(
@@ -125,12 +126,34 @@ def test_temporary_password_and_session_security(client, account):
         json={"current_password": PASSWORD, "new_password": NEW_PASSWORD},
     )
     assert response.status_code == 200
+    identity = response.json()
+    assert identity["must_change_password"] is False
+    active_cookie = client.cookies.get("cp_session")
+    assert active_cookie and active_cookie != original_cookie
+    assert (
+        client.get(
+            "/api/v1/auth/me", headers={"cookie": f"cp_session={original_cookie}"}
+        ).status_code
+        == 401
+    )
+    with engine.connect() as db:
+        assert db.scalar(sa.select(users.c.must_change_password).where(users.c.id == user)) is False
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": email, "password": PASSWORD}, headers=ORIGIN
+        ).status_code
+        == 401
+    )
     assert "HttpOnly" in response.headers["Set-Cookie"]
     assert "SameSite=strict" in response.headers["Set-Cookie"]
     assert client.post("/api/v1/auth/logout", headers=headers).status_code == 403
     new_headers = {**ORIGIN, "x-csrf-token": response.json()["csrf"]}
     assert client.post("/api/v1/auth/logout", headers=new_headers).status_code == 204
     assert client.get("/api/v1/auth/me").status_code == 401
+    assert (
+        client.get("/api/v1/auth/me", headers={"cookie": f"cp_session={active_cookie}"}).status_code
+        == 401
+    )
     login(client, email, NEW_PASSWORD)
     with engine.begin() as db:
         db.execute(sessions.update().where(sessions.c.user_id == user).values(expires_at=now()))
