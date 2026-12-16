@@ -1,5 +1,6 @@
 "use client";
 
+import { Feedback, SectionPanel, Heading } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import Link from "next/link";
@@ -73,12 +74,6 @@ function useWrite(refresh: string[] = []) {
   });
 }
 
-function Message({ error, waiting, saved }: { error?: Error | null; waiting?: boolean; saved?: boolean }) {
-  if (error) return <p className="notice error" role="alert">{error.message}</p>;
-  if (waiting) return <p className="loading" role="status">Loading…</p>;
-  if (saved) return <p className="notice success" role="status">Saved.</p>;
-  return null;
-}
 
 function resolve(schema: Schema, root: Schema): Schema {
   if (schema.$ref) return root.$defs?.[schema.$ref.split("/").at(-1) ?? ""] ?? {};
@@ -223,10 +218,6 @@ export function Editor({ model, initial, save, busy, title = "Save" }: {
   </form>;
 }
 
-function Box({ title, children }: { title: string; children: React.ReactNode }) {
-  const id = useId();
-  return <section className="panel phase-panel" aria-labelledby={id}><h2 id={id}>{title}</h2>{children}</section>;
-}
 
 function Facts({ section }: { section: keyof typeof sections }) {
   const path = `/profile/knowledge/${section}`;
@@ -237,8 +228,8 @@ function Facts({ section }: { section: keyof typeof sections }) {
   const [adding, setAdding] = useState(false);
   const titleField = { personal: "full_name", employment: "title", education: "qualification",
     "work-authorization": "country", "screening-answers": "category" }[section as string] ?? "name";
-  return <Box title={sections[section]}>
-    <Message error={schema.error ?? records.error ?? action.error} waiting={records.isPending} saved={action.isSuccess} />
+  return <SectionPanel title={sections[section]}>
+    <Feedback error={schema.error ?? records.error ?? action.error} waiting={records.isPending} saved={action.isSuccess} />
     {records.data?.filter(record => !["rejected", "superseded"].includes(record.status)).map(record =>
       <details className="phase-record" key={record.id} open={record.status === "pending" || undefined}>
         <summary>{String(record.value[titleField] ?? sections[section])} · {record.status === "pending" ? "Pending verification" : labelFor(record.status)}</summary>
@@ -256,7 +247,7 @@ function Facts({ section }: { section: keyof typeof sections }) {
       save={(value, done) => action.mutate({ path, method: "POST", data: { value } }, {
         onSuccess: () => { done(); setAdding(false); },
       })} /> : <button className="button" onClick={() => setAdding(true)}>Add fact</button>)}
-  </Box>;
+  </SectionPanel>;
 }
 
 export function Settings({ domain, title, proposal }: { domain: string; title: string; proposal?: Value }) {
@@ -265,12 +256,12 @@ export function Settings({ domain, title, proposal }: { domain: string; title: s
   const schemas = useQuery(read<Schemas>("/profile/field-schemas"));
   const write = useWrite([path]);
   const model = schemas.data?.settings[domain];
-  return <Box title={title}>
-    <Message error={settings.error ?? schemas.error ?? write.error} waiting={settings.isPending} saved={write.isSuccess} />
+  return <SectionPanel title={title}>
+    <Feedback error={settings.error ?? schemas.error ?? write.error} waiting={settings.isPending} saved={write.isSuccess} />
     {model && settings.data && <Editor key={JSON.stringify(proposal)} model={model}
       initial={proposal ?? settings.data} busy={write.isPending}
       save={(value, done) => write.mutate({ path, method: "PUT", data: value }, { onSuccess: done })} />}
-  </Box>;
+  </SectionPanel>;
 }
 
 function useRun(id: string | null) {
@@ -300,7 +291,7 @@ function MasterCv() {
       if (receipt?.status && receipt.id) setJob(receipt.id);
     } });
   }
-  return <Box title="Master CV">
+  return <SectionPanel title="Master CV">
     <form className="form" onSubmit={event => {
       event.preventDefault(); const form = event.currentTarget;
       action.mutate({ path, method: "POST", data: new FormData(form) }, { onSuccess: () => form.reset() });
@@ -314,7 +305,7 @@ function MasterCv() {
     <label className="check"><input type="checkbox" checked={force} onChange={event => setForce(event.target.checked)} />
       Parse again even if a result already exists
     </label>
-    <Message error={list.error ?? action.error ?? run.error} waiting={list.isPending} />
+    <Feedback error={list.error ?? action.error ?? run.error} waiting={list.isPending} />
     <RunFeedback run={run.data} />
     <ul className="record-list">{list.data?.map(cv => <li className="phase-record" key={cv.id}>
       <strong>{cv.filename}</strong> · {cv.active ? "Active" : "Earlier version"} · {cv.extracted ? "Text extracted" : "Awaiting extraction"}
@@ -332,7 +323,7 @@ function MasterCv() {
       </div>
     </li>)}</ul>
     <p className="muted">Review suggestions with their source excerpts in the profile sections.</p>
-  </Box>;
+  </SectionPanel>;
 }
 
 export function JobPreferences() {
@@ -343,12 +334,12 @@ export function JobPreferences() {
   return <>
     <Settings domain="jobs" title="Job Preferences" proposal={proposal} />
     <Settings domain="instructions" title="Natural language instructions" />
-    <Box title="Interpret instructions">
+    <SectionPanel title="Interpret instructions">
       <p>Send your saved instructions and job preferences to the configured AI provider for a proposal.</p>
       <button className="button" disabled={write.isPending} onClick={() => write.mutate({
         path: "/preferences/interpret", method: "POST", data: { consent: true },
       }, { onSuccess: value => setId((value as Run).id) })}>Send and interpret</button>
-      <Message error={write.error ?? run.error} /><RunFeedback run={run.data} />
+      <Feedback error={write.error ?? run.error} /><RunFeedback run={run.data} />
       {run.data?.result?.proposal && <>
         {!!run.data.result.changed_confirmed_fields?.length && <p>Changes to confirmed settings
           {" · "}{run.data.result.changed_confirmed_fields.map(labelFor).join(", ")}</p>}
@@ -356,7 +347,7 @@ export function JobPreferences() {
           <li key={index}>{item}</li>)}</ul>}
         <button className="button" onClick={() => setProposal(run.data?.result?.proposal)}>Load proposal for review</button>
       </>}
-    </Box>
+    </SectionPanel>
   </>;
 }
 
@@ -366,7 +357,7 @@ export function Assessment() {
     <Settings domain="professional-scoring" title="Professional JD Matching · Scoring weights" />
     <Settings domain="language-policy" title="Language Eligibility · Mandatory language policy" />
     <Facts section="languages" />
-    <Box title="Policy example"><p>A candidate with A1 German fails a mandatory B2 German requirement even with a 95% professional score.</p></Box>
+    <SectionPanel title="Policy example"><p>A candidate with A1 German fails a mandatory B2 German requirement even with a 95% professional score.</p></SectionPanel>
   </>;
 }
 
@@ -387,8 +378,8 @@ export function ProviderSettings() {
     } }, { onSuccess: () => { const key = form.elements.namedItem("api_key") as HTMLInputElement; key.value = ""; } });
   }
   return <>
-    <Box title="AI provider">
-      <Message error={provider.error ?? write.error} waiting={provider.isPending} saved={write.isSuccess} />
+    <SectionPanel title="AI provider">
+      <Feedback error={provider.error ?? write.error} waiting={provider.isPending} saved={write.isSuccess} />
       {entry && <>
         <form className="form" key={JSON.stringify(entry)} onSubmit={submit}>
           <div className="field-grid">
@@ -413,46 +404,47 @@ export function ProviderSettings() {
             onClick={() => write.mutate({ path: `${path}/import`, method: "POST" })}>Import my legacy configuration</button>}
         </div>
       </>}
-    </Box>
+    </SectionPanel>
   </>;
 }
 
 export function AIUsage() {
   const usage = useQuery({ ...read<Usage[]>("/integrations/ai/usage"), refetchInterval: 10000 });
-  return <Box title="Recent AI usage">
-    <Message error={usage.error} waiting={usage.isPending} />
+  return <SectionPanel title="Recent AI usage">
+    <Feedback error={usage.error} waiting={usage.isPending} />
     {usage.data?.length === 0 && <p className="muted">No AI requests recorded yet.</p>}
     <ul className="record-list">{usage.data?.map(item => <li key={item.id} className="phase-record">
       {labelFor(item.task)} · {item.model} · {item.success ? "Succeeded" : "Failed"} ·
       {" "}{item.usage?.total_tokens ?? "Unknown"} tokens ·
       {" "}{item.estimated_cost === null ? "Unknown cost" : `USD ${item.estimated_cost}`}
     </li>)}</ul>
-  </Box>;
+  </SectionPanel>;
 }
 
 export function CandidateReadiness() {
   const state = useQuery(read<Readiness>("/profile/completeness"));
   const value = state.data;
-  return <Box title="Candidate readiness">
-    <Message error={state.error} waiting={state.isPending} />
+  return <SectionPanel title="Candidate readiness">
+    <Feedback error={state.error} waiting={state.isPending} />
     {value && <>
+      <progress className="profile-progress" aria-label="Profile completeness" value={value.completeness} max={100} />
       <p>{value.completeness}% complete · {value.verified_count} verified facts · {value.pending_count} pending suggestions</p>
       <ul className="status-list">{Object.entries(value.checks).map(([key, done]) =>
         <li key={key}><span>{labelFor(key)}</span><strong>{done ? "Complete" : "Required"}</strong></li>)}</ul>
       {value.reconfirmation_count > 0 && <p>{value.reconfirmation_count} facts require reconfirmation for the active CV.</p>}
       <p>{value.active_cv ? "Active master CV selected" : "No active master CV"} ·
         {" "}{value.ready_for_assessment ? "Profile ready for future assessments" : "Profile setup or verification required"}</p>
-      <p>AI provider {labelFor(value.provider_status).toLowerCase()}{value.model && ` · ${value.model}`} ·
-        {" "}{labelFor(value.mode)} mode · Threshold {value.threshold === null ? "unset" : `${value.threshold}%`}</p>
-      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : `step ${value.onboarding.step} of 10`}. Job discovery is available under Discovered Jobs. Track execution under Applications.</p>
+      <details><summary className="text-link">Assessment configuration</summary><p>AI provider {labelFor(value.provider_status).toLowerCase()}{value.model && ` · ${value.model}`} ·
+        {" "}{labelFor(value.mode)} mode · Threshold {value.threshold === null ? "unset" : `${value.threshold}%`}</p></details>
+      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : `step ${value.onboarding.step} of 10`}. Job discovery is available under Jobs. Track execution under Applications.</p>
     </>}
-  </Box>;
+  </SectionPanel>;
 }
 
 export function DocumentSettings() {
   return <>
     <Settings domain="documents" title="Document Settings" />
-    <Box title="Protected CV facts"><p>Employer names, official titles, dates, qualifications, certifications, verified skills and languages, numerical achievements, work authorization, and candidate identity are protected.</p></Box>
+    <SectionPanel title="Protected CV facts"><p>Employer names, official titles, dates, qualifications, certifications, verified skills and languages, numerical achievements, work authorization, and candidate identity are protected.</p></SectionPanel>
   </>;
 }
 
@@ -475,18 +467,18 @@ function Onboarding({ legacy }: { legacy: React.ReactNode }) {
     7: <Settings domain="documents" title="Application documents" />,
     8: <><Settings domain="automation" title="Automation policies" /><Settings domain="sources" title="Job sources" />
       </>,
-    9: <Box title="Optional connected accounts"><p>You can continue without connecting an external account.</p>
+    9: <SectionPanel title="Optional connected accounts"><p>You can continue without connecting an external account.</p>
       <Link className="text-link" href="/integrations?tab=email">Connect Gmail</Link>
       <Link className="text-link" href="/integrations?tab=notifications">Set up notifications</Link>
-    </Box>, 10: <CandidateReadiness />,
+    </SectionPanel>, 10: <CandidateReadiness />,
   } as Record<number, React.ReactNode>;
   return <>
-    <Box title={`Step ${step} of 10 · ${steps[step - 1]}`}>
+    <SectionPanel title={`Step ${step} of 10 · ${steps[step - 1]}`}>
       <label>Go to step<select value={step} disabled={write.isPending} onChange={event => jump(Number(event.target.value))}>
         {steps.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
       </select></label>
-      <Message error={write.error} saved={write.isSuccess} />
-    </Box>
+      <Feedback error={write.error} saved={write.isSuccess} />
+    </SectionPanel>
     <div className="phase-content" key={step}>{wizard[step]}</div>
     <div className="phase-actions">
       {step > 1 && <button className="button" disabled={write.isPending} onClick={() => jump(step - 1)}>Back</button>}
@@ -501,7 +493,7 @@ function Onboarding({ legacy }: { legacy: React.ReactNode }) {
 
 export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
   return <div className="phase-content">
-    <div className="page-heading"><div><h1>Candidate Profile</h1><p>Manage your verified facts, master CV, and onboarding.</p></div></div>
+    <Heading title="My profile" description="Manage your verified facts, master CV, and onboarding." />
     <TabSections label="Profile sections" tabs={[
       { id: "overview", label: "Overview", content: <>
         <CandidateReadiness />

@@ -1,9 +1,10 @@
 "use client";
 
+import { Heading, Feedback, SectionPanel } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { TabSections } from "./tab-sections";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 import { PrepareJobDocuments } from "./documents";
@@ -61,13 +62,6 @@ function useWrite<T>() {
     },
   });
 }
-function Message({ error, waiting }: { error?: Error | null; waiting?: boolean }) {
-  if (error) return <p className="notice error" role="alert">{error.message}</p>;
-  return waiting ? <p role="status" className="loading">Loading…</p> : null;
-}
-function Panel({ label, children }: { label: string; children: ReactNode }) {
-  return <section className="panel phase-panel"><h2>{label}</h2>{children}</section>;
-}
 function Evidence({ evidence }: { evidence?: string }) {
   return evidence ? <blockquote>{evidence}</blockquote> : null;
 }
@@ -118,8 +112,8 @@ export function JobAssessment({ jobId }: { jobId: string }) {
   const history = useAssessment<Decision[]>(`/jobs/${jobId}/assessment-history`, 8000);
   const write = useWrite<{ id: string }>();
   const result = detail.data?.decision?.result;
-  return <Panel label="Vacancy assessment">
-    <Message error={detail.error ?? write.error} waiting={detail.isPending} />
+  return <SectionPanel title="Vacancy assessment">
+    <Feedback error={detail.error ?? write.error} waiting={detail.isPending} />
     {detail.data && <p role="status"><strong>{title(detail.data.state)}</strong>
       {detail.data.decision && !detail.data.current && " · Showing historical evidence"}
     </p>}
@@ -146,13 +140,13 @@ export function JobAssessment({ jobId }: { jobId: string }) {
         {item.result.language && ` · Language ${title(item.result.language.status)}`}
       </li>)}</ul>
     </details>}
-  </Panel>;
+  </SectionPanel>;
 }
 
 export function AssessmentSummary() {
   const data = useAssessment<Statistics>("/assessments/statistics", 12000);
-  return <Panel label="Assessment activity">
-    <Message error={data.error} waiting={data.isPending} />
+  return <SectionPanel title="Assessment activity">
+    <Feedback error={data.error} waiting={data.isPending} />
     {data.data && <>
       <p>{data.data.runs} runs · {data.data.cache_hits} stages reused · {data.data.observed_attempts} provider attempts</p>
       <p>Provider-reported tokens {data.data.reported_tokens ?? "unavailable"} ·
@@ -160,7 +154,7 @@ export function AssessmentSummary() {
       {data.data.attempts_without_cost > 0 && <p>{data.data.attempts_without_cost} attempts have no cost estimate.</p>}
     </>}
     <Link className="text-link" href="/assessments">View assessments</Link>
-  </Panel>;
+  </SectionPanel>;
 }
 
 function RunList() {
@@ -170,13 +164,13 @@ function RunList() {
   function start(mode: string) {
     write.mutate({ path: "/assessments/batch", data: { mode, search } });
   }
-  return <Panel label="Assessment runs">
+  return <SectionPanel title="Assessment runs">
     <label>Filter pending vacancies<input value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></label>
     <div className="phase-actions">
       <button className="button primary" disabled={write.isPending} onClick={() => start("assess")}>Assess pending vacancies</button>
       <button className="button" disabled={write.isPending} onClick={() => start("recalculate")}>Recalculate cached eligibility</button>
     </div>
-    <Message error={write.error ?? runs.error} waiting={runs.isPending} />
+    <Feedback error={write.error ?? runs.error} waiting={runs.isPending} />
     {runs.data?.length === 0 && <p>No assessment runs yet.</p>}
     {runs.data?.map(run => <details className="phase-record" key={run.id}>
       <summary>{formatDate(run.created_at)} · {title(run.report.status)}</summary>
@@ -189,7 +183,7 @@ function RunList() {
       {["queued", "running"].includes(run.report.status) && <button className="button" disabled={write.isPending}
         onClick={() => write.mutate({ path: `/assessments/runs/${run.id}/cancel` })}>Cancel assessment run</button>}
     </details>)}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function AssessmentSettings() {
@@ -205,10 +199,10 @@ function AssessmentSettings() {
       batch_size: Number(fields.get("batch_size")), ai_calls_per_run: Number(fields.get("ai_calls_per_run")),
     } });
   }
-  return <Panel label="Assessment settings">
-    <p>Set professional weights, threshold, language policy, and hard filters under Agent Settings.
+  return <SectionPanel title="Assessment settings">
+    <p>Set professional weights, threshold, language policy, and hard filters under Settings.
       Provider, routing and budget controls are under Integrations.</p>
-    <Message error={data.error ?? write.error} waiting={data.isPending} />
+    <Feedback error={data.error ?? write.error} waiting={data.isPending} />
     {write.isSuccess && <p role="status">Assessment settings saved.</p>}
     {data.data && <form className="form" onSubmit={submit}>
       <label className="check"><input type="checkbox" name="consent" defaultChecked={data.data.consent} />
@@ -223,14 +217,14 @@ function AssessmentSettings() {
       </div>
       <button className="button primary" disabled={write.isPending}>Save assessment settings</button>
     </form>}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function ReviewQueue() {
   const reviews = useAssessment<Review[]>("/assessment-reviews", 10000);
   const write = useWrite<{ status: string }>();
-  return <Panel label="Assessment review">
-    <Message error={reviews.error ?? write.error} waiting={reviews.isPending} />
+  return <SectionPanel title="Assessment review">
+    <Feedback error={reviews.error ?? write.error} waiting={reviews.isPending} />
     {reviews.data?.length === 0 && <p>No pending assessment reviews.</p>}
     {reviews.data?.map(review => <details className="phase-record" key={review.id}>
       <summary>{review.vacancy.title || "Vacancy"} · {review.vacancy.employer || "Unknown employer"}</summary>
@@ -271,15 +265,15 @@ function ReviewQueue() {
         <button className="button" disabled={write.isPending}>Save review</button>
       </form>
     </details>)}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function QualifiedJobs() {
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const jobs = useAssessment<Qualification[]>(`/qualified-jobs?offset=${offset}`, 10000);
-  return <Panel label="Qualified vacancies">
-    <Message error={jobs.error} waiting={jobs.isPending} />
+  return <SectionPanel title="Qualified vacancies">
+    <Feedback error={jobs.error} waiting={jobs.isPending} />
     {jobs.data?.length === 0 && <p>No current qualified vacancies in this page.</p>}
     <ul className="record-list">{jobs.data?.map(item => <li className="phase-record" key={item.qualification_key}>
       <Link className="text-link" href={`/jobs/${item.job_id}`}>{item.vacancy.title || "Vacancy"}</Link>
@@ -297,13 +291,12 @@ function QualifiedJobs() {
     </div>
     {selected.length > 0 && <PrepareJobDocuments jobIds={selected} />}
     <Link className="text-link" href="/documents">Prepare application documents</Link>
-  </Panel>;
+  </SectionPanel>;
 }
 
 export function AssessmentsPage() {
   return <div className="phase-content">
-    <div className="page-heading"><div><h1>Assessments</h1>
-      <p>Compare verified professional evidence, mandatory languages, and other eligibility requirements.</p></div></div>
+    <Heading title="Assessments" description="Compare verified professional evidence, mandatory languages, and other eligibility requirements." />
     <TabSections label="Assessment sections" tabs={[
       { id: "runs", label: "Runs and usage", content: <><AssessmentSummary /><RunList /></> },
       { id: "qualified", label: "Qualified vacancies", content: <QualifiedJobs /> },

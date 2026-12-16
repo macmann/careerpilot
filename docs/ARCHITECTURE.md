@@ -56,3 +56,7 @@ The candidate document library adds metadata and immutable evidence references t
 ## Phase 11.5 QA execution boundaries
 
 The PostgreSQL QA queue stores each planned scenario, its execution layer, and current result. The application runner executes only deployed synthetic checks. Fixture and authorized live prerequisites remain visible in reports. The runner provisions independent synthetic workspaces for ownership checks and revokes both sessions on termination. Release reporting counts planned and executed checks separately and evaluates the mandatory catalog even when a run selects a subset.
+
+## UX-01 navigation
+
+Route registration stays independent of sidebar visibility. The shell selects a parent area from the pathname and leaves each module in charge of its query and fragment state. Candidate status reuses the authenticated agent and inbox queries. Platform administration retains its existing server permission checks and its own section navigation. See the [UX-01 guide](UX_01_DESIGN_SYSTEM_AND_NAVIGATION.md).

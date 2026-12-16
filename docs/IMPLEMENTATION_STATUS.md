@@ -183,3 +183,7 @@ QA Automation supports layered test planning, isolated synthetic candidate peers
 ## Phase 11.6 production readiness
 
 Attachment recommendations recognize explicit certification evidence requests in English and German and distinguish mandatory attachments, optional evidence and separately requested credentials. See the [production readiness runbook](PHASE_11_6_PRODUCTION_READINESS.md) for cross-environment acceptance, tested backup and restore, and pending deployment and authorized-provider checks.
+
+## UX-01
+
+Five candidate destinations, two management links, a separate administrator view and shared presentation components are implemented on the Phase 11.7.3 baseline. See [design system, route map and local validation](UX_01_DESIGN_SYSTEM_AND_NAVIGATION.md). Production UX review, live integration acceptance and authorization for real automatic submission remain outstanding.

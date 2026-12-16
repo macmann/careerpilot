@@ -3,8 +3,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, BellRing, BriefcaseBusiness, Check, CircleHelp, Clock3, ListChecks, Play, Plus, ScanSearch, UserRound } from "lucide-react";
 import Link from "next/link";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type Identity } from "@/lib/api";
+import { useId, useState, type FormEvent } from "react";
+import { api, type Identity } from "@/lib/api";
+import { ErrorMessage, Loading, Heading, Panel, StatusBadge } from "./ui";
 import { navigation } from "@/lib/navigation";
 import { AIUsage, Assessment, CandidateProfile, CandidateReadiness, DocumentSettings, JobPreferences, ProviderSettings, Settings as DomainSettings } from "./candidate";
 import { AssessmentSummary, AssessmentsPage } from "./assessments";
@@ -59,29 +60,7 @@ function useAction<T = unknown>(path: string, method: string, refresh?: string[]
   });
 }
 
-function ErrorMessage({ error }: { error: unknown }) {
-  if (!error) return null;
-  if (error instanceof ApiError && error.status === 401) {
-    return <p className="notice error" role="alert">Your session expired. <Link href="/login">Sign in again</Link>.</p>;
-  }
-  return <p className="notice error" role="alert">{error instanceof Error ? error.message : "The request failed."}
-    {error instanceof ApiError && error.correlation && <small>Reference {error.correlation}</small>}</p>;
-}
-
-function Loading() {
-  return <p className="loading" role="status">Loading…</p>;
-}
-
-function Heading({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
-  return <div className="page-heading"><div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
-}
-
-function Panel({ title, description, action, children }: { title: string; description?: string; action?: ReactNode; children: ReactNode }) {
-  return <section className="panel"><div className="panel-heading"><div><h2>{title}</h2>
-    {description && <p>{description}</p>}</div>{action}</div>{children}</section>;
-}
-
-function stateClass(value: string) {
+function stateClass(value: string): "good" | "bad" | "warn" | "neutral" {
   if (["succeeded", "Online", "Complete", "active"].includes(value)) return "good";
   if (["failed", "Unavailable", "disabled"].includes(value)) return "bad";
   if (["queued", "running", "Pending", "Setup needed"].includes(value)) return "warn";
@@ -89,7 +68,7 @@ function stateClass(value: string) {
 }
 
 function Badge({ value }: { value: string }) {
-  return <span className={`badge ${stateClass(value)}`}><i />{value.charAt(0).toUpperCase() + value.slice(1)}</span>;
+  return <StatusBadge tone={stateClass(value)}>{value.charAt(0).toUpperCase() + value.slice(1)}</StatusBadge>;
 }
 
 function useDate() {
@@ -148,9 +127,8 @@ export function Dashboard() {
   const identity = useIdentity();
   const profile = useApi<Profile | null>("/profile");
   const settings = useApi<Settings>("/settings");
-  const health = useApi<Health>(identity.platform_admin ? "/admin/system" : "/status", 10000);
+  const health = useApi<Health>("/status", 10000);
   const runs = useApi<Run[]>("/executions?limit=5", 4000);
-  const admin = identity.platform_admin;
   const jobs = useApi<{ vacancies: number }>("/discovery/statistics", 12000);
   const applications = useQuery({
     queryKey: ["recruitment", "analytics", 30],
@@ -164,11 +142,15 @@ export function Dashboard() {
       detail: "Unique vacancies in your workspace", icon: ScanSearch, href: "/jobs" },
     { title: "Confirmed applications", value: metric(applications.data?.real.submitted, applications.isPending),
       detail: "Real submissions · last 30 days", icon: BriefcaseBusiness, href: "/analytics" },
-    { title: "Action required", value: metric(actions.data?.length, actions.isPending),
+    { title: "Pending decisions", value: metric(actions.isSuccess && !actions.isPaused ? actions.data.length : undefined, actions.isLoading),
       detail: "Applications and documents to review", icon: BellRing, href: "/actions" },
   ];
   return <>
-    <Heading title="Dashboard" description={`Welcome, ${identity.display_name}. Review your job search and see what needs your attention.`} action={admin && <RunAction />} />
+    <Heading title="Home" description={`Welcome, ${identity.display_name}. Here’s your job search at a glance.`} />
+    <ErrorMessage error={health.error ?? jobs.error ?? applications.error} />
+    {health.data && Object.values(health.data).includes(false) && <p className="notice error" role="alert">
+      Some updates may be delayed. Check your <Link className="text-link" href="/agent">agent activity</Link> or contact your administrator if this continues.
+    </p>}
     <div className="metric-grid">{tiles.map(({ title, value, detail, icon: Icon, href }) =>
       <Link className="panel metric" key={title} href={href}><div><span className="tile-icon"><Icon size={20} aria-hidden="true" /></span><ArrowRight size={16} aria-hidden="true" /></div>
         <h2>{title}</h2><strong>{value}</strong><p>{detail}</p></Link>)}</div>
@@ -190,14 +172,9 @@ export function Dashboard() {
             <small>Check timezone and execution preferences.</small></div><Link href="/settings" className="text-link">Review <ArrowRight size={14} /></Link></li>
         </ul>}
       </Panel>
-      <Panel title="System health" description="Current service connectivity.">
-        <ErrorMessage error={health.error} />{health.isPending && <Loading />}
-        {health.data && <ComponentList values={health.data} />}
-      </Panel>
-      <Panel title="Recent executions" action={<Link className="text-link" href="/executions">View history <ArrowRight size={15} /></Link>}>
+      <Panel title="Recent activity history" action={<Link className="text-link" href="/executions">View history <ArrowRight size={15} /></Link>}>
         <ErrorMessage error={runs.error} />{runs.isPending && <Loading />}{runs.data && <ExecutionList rows={runs.data} />}
       </Panel>
-      {admin && <Panel title="Recent audit events" description="Security and workspace activity."><AuditList /></Panel>}
     </div>
   </>;
 }
@@ -317,7 +294,7 @@ function PersonalUsage() {
 
 function IntegrationsPage() {
   const query = useSearchParams();
-  return <><Heading title="Connected accounts" description="Connect personal services and choose job providers made available to you." />
+  return <><Heading title="Connections" description="Connect personal services and choose job providers made available to you." />
     <TabSections vertical label="Connected account sections" fallback={query.has("gmail") ? "email" : undefined} tabs={[
       { id: "email", label: "Email", content: <IntegrationHub group="email" /> },
       { id: "job-sources", label: "Job sources", content: <IntegrationHub group="sources" /> },
@@ -332,7 +309,7 @@ function ExecutionsPage() {
   const identity = useIdentity();
   const [offset, setOffset] = usePage();
   const runs = useApi<Run[]>(`/executions?offset=${offset}`, 4000);
-  return <><Heading title="Execution History" description="View diagnostic and candidate processing results."
+  return <><Heading title="Activity" description="View diagnostic and candidate processing results."
     action={identity.platform_admin && <RunAction />} />
     <Panel title="Execution runs"><ErrorMessage error={runs.error} />{runs.isPending && <Loading />}
       {runs.data && <><ExecutionList rows={runs.data} /><Pagination offset={offset} setOffset={setOffset} count={runs.data.length} /></>}</Panel></>;
@@ -484,17 +461,17 @@ function Administration() {
   return <><Heading title="Platform administration" description="Manage shared services, candidate access, and operations." />
     <TabSections vertical label="Administration sections" legacy={{ qa: "debug" }} tabs={[
       { id: "overview", label: "Overview", content: <PlatformOverview /> },
-      { id: "users", label: "Users", content: <Accounts /> },
+      { id: "users", label: "Candidate accounts", content: <Accounts /> },
       { id: "ai", label: "AI configuration", content: <><ProviderSettings /><DomainSettings domain="ai-routing" title="Per-task model routing" /></> },
-      { id: "discovery", label: "Discovery providers", content: <PlatformProviders group="sources" /> },
+      { id: "discovery", label: "Job discovery providers", content: <PlatformProviders group="sources" /> },
       { id: "oauth", label: "OAuth applications", content: <PlatformProviders group="email" /> },
       { id: "mcp", label: "MCP connectors", content: <PlatformProviders group="mcp" /> },
       { id: "notifications", label: "Notification infrastructure", content: <PlatformTelegram /> },
       { id: "browser", label: "Browser infrastructure", content: <DomainSettings domain="adaptive-browser" title="Adaptive browser settings" /> },
-      { id: "policies", label: "Platform policies", content: <PlatformPolicies /> },
+      { id: "policies", label: "Policies and limits", content: <PlatformPolicies /> },
       { id: "usage", label: "Usage and costs", content: <><PlatformOverview /><DomainSettings domain="ai-budgets" title="Global AI budgets and pricing" /></> },
-      { id: "operations", label: "Operations", content: <><RunAction /><AdministrationHealth /><ScheduleEditor /><Panel title="Audit events"><AuditList /></Panel></> },
-      { id: "debug", label: "Debug", content: <QACenter /> },
+      { id: "operations", label: "Operations", content: <><div className="section-row"><RunAction /><Link className="text-link" href="/executions">Activity history</Link></div><AdministrationHealth /><ScheduleEditor /><Panel title="Audit events"><AuditList /></Panel></> },
+      { id: "debug", label: "Debug and QA", content: <QACenter /> },
     ]} />
   </>;
 }
@@ -521,12 +498,12 @@ export function Section({ section }: { section: string }) {
   }
   if (item?.planned) return <><Heading title={item.label} description="Planned for a future release." />
     <Panel title="Module unavailable"><div className="empty"><CircleHelp size={24} />
-      <Link className="text-link" href="/">Return to dashboard <ArrowRight size={15} /></Link></div></Panel></>;
+      <Link className="text-link" href="/">Return home <ArrowRight size={15} /></Link></div></Panel></>;
   switch (section) {
     case "profile": return <CandidateProfile legacy={<LegacyProfile />} />;
     case "jobs": return <DiscoveredJobs />;
     case "assessments": return <AssessmentsPage />;
-    case "settings": return <><Heading title="Agent Settings" description="Set your operating policy and workspace preferences." />
+    case "settings": return <><Heading title="Settings" description="Choose how your agent works and manage your preferences." />
       <TabSections vertical label="Settings sections" legacy={{ agent: "agent-policy", general: "general", locations: "locations", preferences: "job-preferences" }} tabs={[
         { id: "general", label: "General", description: "Set the workspace locale and timezone used to display dates and times.",
           content: <SettingsPage /> },
@@ -547,7 +524,7 @@ export function Section({ section }: { section: string }) {
       ]} /></>;
     case "documents": return <DocumentsPage />;
     case "applications": return <ApplicationsPage />;
-    case "agent": return <><Heading title="Agent" description="Manage discovery, preparation and application workflows." /><AgentPanel /></>;
+    case "agent": return <><Heading title="Agent activity" description="Manage discovery, preparation and application workflows." /><AgentPanel /></>;
     case "actions": return <ActionRequiredPage />;
     case "browser": return <LiveBrowserPage />;
     case "integrations": return <IntegrationsPage />;

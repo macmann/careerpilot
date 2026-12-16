@@ -236,8 +236,8 @@ def session_check(page, origin, account):
     browser_step("password-change-submit", "Password change response completes.", change_password)
     browser_step(
         "dashboard-ready",
-        "Dashboard heading visible after password replacement.",
-        lambda: expect(page.get_by_role("heading", name="Dashboard", exact=True)).to_be_visible(),
+        "Home heading visible after password replacement.",
+        lambda: expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible(),
     )
     actor = request(context, origin, "/auth/me", step="new-session")
     assert_session_state("workspace-role", actor, "role", "admin")
@@ -312,7 +312,7 @@ def login(page, origin, account):
     page.get_by_label("Email address").fill(account[0])
     page.get_by_label("Password", exact=True).fill(account[1])
     page.get_by_role("button", name="Sign in").click()
-    expect(page.get_by_role("heading", name="Dashboard", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible()
 
 
 def scenario(key, page, origin, accounts):
@@ -394,7 +394,7 @@ def scenario(key, page, origin, accounts):
         expect(page.get_by_role("dialog", name="Workspace navigation")).to_be_visible()
         page.keyboard.press("Escape")
         expect(page.get_by_role("button", name="Open navigation")).to_be_focused()
-        page.get_by_label("Theme", exact=True).click()
+        page.get_by_label("Account menu", exact=True).click()
         page.get_by_role("button", name="Dark").click()
         expect(page.locator("html")).to_have_attribute("data-theme", "dark")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

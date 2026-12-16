@@ -39,13 +39,13 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await page.getByLabel("Current password").fill(temporaryPassword);
   await page.getByLabel("New password").fill(testPassword);
   await page.getByRole("button", { name: "Change password" }).click();
-  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   const cookies = await page.context().cookies();
   expect(cookies.find((cookie) => cookie.name === "cp_session")).toMatchObject({
     httpOnly: true, sameSite: "Strict",
   });
 
-  await page.getByRole("link", { name: "Candidate Profile", exact: true }).click();
+  await page.getByRole("link", { name: "My profile", exact: true }).click();
   await page.getByRole("link", { name: "Personal", exact: true }).click();
   await expect(page.getByLabel("Display name")).toBeVisible();
   const nameBox = await page.getByLabel("Display name").boundingBox();
@@ -95,7 +95,7 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   }
   await page.setViewportSize({ width: 1366, height: 768 });
 
-  await page.getByRole("link", { name: "Agent Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   const settingsLocale = page.getByRole("textbox", { name: "Interface locale", exact: true });
   const settingsTimezone = page.getByRole("combobox", { name: "Application timezone", exact: true });
   await expect(settingsLocale).toHaveAccessibleDescription("Used for date and time formatting.");
@@ -122,23 +122,23 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   expect(download.headers()["content-disposition"]).toContain("attachment");
   expect(await download.body()).toEqual(png);
 
-  await page.getByRole("link", { name: "Platform Administration" }).click();
+  await page.getByRole("link", { name: "Platform administration" }).click();
   await page.getByRole("link", { name: "Operations", exact: true }).click();
   await expect(page.getByText("Background worker", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Run diagnostic" }).click();
   await expect(page.getByText("Queued. The result appears in execution history.")).toBeVisible();
-  await page.getByRole("link", { name: "Execution History", exact: true }).click();
+  await page.getByRole("link", { name: "Activity history", exact: true }).click();
   await expect(page.getByText("Succeeded", { exact: true }).first()).toBeVisible({ timeout: 20000 });
   await page.getByText("System diagnostic", { exact: true }).first().click();
   await expect(page.getByText("PostgreSQL", { exact: true })).toBeVisible();
 
-  await page.getByRole("link", { name: "Platform Administration" }).click();
+  await page.getByRole("link", { name: "Platform administration" }).click();
   await page.getByRole("link", { name: "Operations", exact: true }).click();
   await page.getByLabel("Interval (minutes)").fill("1");
   await page.getByLabel("Enable scheduled diagnostics").check();
   await page.getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-  await page.getByRole("link", { name: "Execution History", exact: true }).click();
+  await page.getByRole("link", { name: "Activity history", exact: true }).click();
   await expect(page.getByText(/^Scheduled ·/).first()).toBeVisible({ timeout: 85_000 });
   await expect(page.locator("summary").filter({ hasText: "Scheduled" }).first()).toContainText("Succeeded");
 
@@ -146,15 +146,15 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
   await page.getByRole("button", { name: "Open navigation" }).click();
   const navigation = page.getByRole("dialog", { name: "Workspace navigation" });
   await expect(navigation).toBeVisible();
-  await expect(navigation.getByRole("link", { name: "Live Browser" })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Settings" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(navigation).toBeHidden();
   await expect(page.getByRole("button", { name: "Open navigation" })).toBeFocused();
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByLabel("Theme", { exact: true }).click();
+  await page.getByLabel("Account menu", { exact: true }).click();
   await page.getByRole("button", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
@@ -185,7 +185,7 @@ test("persists Phase 02 onboarding and edits verified candidate facts", async ({
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Candidate Profile", exact: true }).click();
+  await page.getByRole("link", { name: "My profile", exact: true }).click();
   await page.getByRole("link", { name: "Open onboarding" }).click();
   await page.getByLabel("Go to step").selectOption("4");
   await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
@@ -213,7 +213,7 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Discovered Jobs", exact: true }).click();
+  await page.getByRole("link", { name: "Jobs", exact: true }).click();
   await page.getByRole("link", { name: "Import jobs", exact: true }).click();
   await page.getByLabel("Job posting URL").fill("https://www.linkedin.com/jobs/view/101010");
   await page.getByLabel("Job title", { exact: true }).fill("Finance Analyst");
@@ -274,13 +274,14 @@ test("configures assessment permission and explains a blocked vacancy", async ({
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Jobs", exact: true }).click();
   await page.getByRole("link", { name: "Assessments", exact: true }).click();
   await page.getByRole("link", { name: "Assessment settings", exact: true }).click();
   await page.getByLabel(/Allow sending job description/).check();
   await page.getByLabel("Maximum vacancies per run").fill("3");
   await page.getByRole("button", { name: "Save assessment settings" }).click();
   await expect(page.getByText("Assessment settings saved.")).toBeVisible();
-  await page.getByRole("link", { name: "Discovered Jobs", exact: true }).click();
+  await page.getByRole("link", { name: "Jobs", exact: true }).click();
   await page.getByRole("link", { name: "Finance Analyst", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Professional JD match" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Mandatory language eligibility" })).toBeVisible();
@@ -299,7 +300,7 @@ test("configures a discovery integration and multiple geographic targets", async
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   await page.goto("/administration?tab=discovery");
   const source = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Arbeitnow", exact: true }) });
   await source.getByRole("button", { name: "Configure provider" }).click();
@@ -313,7 +314,7 @@ test("configures a discovery integration and multiple geographic targets", async
   await page.getByLabel("Enable this integration").check();
   await page.getByRole("button", { name: "Save integration", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Arbeitnow", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Agent Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Locations", exact: true }).click();
   await page.getByLabel("Country code or name").fill("DE");
   await page.getByRole("button", { name: "Add country", exact: true }).click();
@@ -331,7 +332,8 @@ test("shows document preparation and saves writing preferences on mobile", async
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Applications", exact: true }).click();
+  await page.getByRole("navigation", { name: "Applications pages" }).getByRole("link", { name: "Documents", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Application packages" })).toBeVisible();
   await page.getByLabel("Cover letter requirement").selectOption("optional");
   await page.getByRole("button", { name: "Prepare qualified batch" }).click();
@@ -381,7 +383,8 @@ test("reviews package evidence, opens downloads, and updates readiness", async (
   await page.getByLabel("Email address").fill(email!);
   await page.getByLabel("Password", { exact: true }).fill(testPassword!);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Documents", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Applications", exact: true }).click();
+  await page.getByRole("navigation", { name: "Applications pages" }).getByRole("link", { name: "Documents", exact: true }).click();
   await expect(page.getByText("awaiting approval", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Preview PDF" })).toHaveAttribute("href", /preview=true$/);
   await expect(page.getByRole("link", { name: "Download DOCX" })).toHaveAttribute("href", /format=docx$/);
@@ -469,7 +472,7 @@ test("persists agent mode and scheduling controls in the workspace", async ({ pa
   await page.reload();
   await expect(agent.getByLabel("Operation mode")).toHaveValue("discovery");
   await expect(agent.getByLabel("Discovery interval (minutes)")).toHaveValue("60");
-  await page.getByRole("link", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Discovery only" })).toBeVisible();
 });
 
@@ -484,13 +487,14 @@ test("opens recruitment views and separates fixture analytics", async ({ page })
     await page.getByLabel("Password", { exact: true }).fill(testPassword!);
     await page.getByRole("button", { name: "Sign in" }).click();
   }
-  await page.getByRole("link", { name: "Recruitment Inbox", exact: true }).click();
+  await page.getByRole("link", { name: "Recruitment", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Recruitment inbox", exact: true })).toBeVisible();
   await page.getByLabel("Unmatched messages only").check();
   await expect(page.getByText("No events in this view.")).toBeVisible();
-  await page.getByRole("link", { name: "View interviews" }).click();
+  await page.getByRole("link", { name: "Interviews", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Interviews", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Analytics", exact: true }).click();
+  await page.getByRole("link", { name: "Applications", exact: true }).click();
+  await page.getByRole("link", { name: "Insights", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Real applications" })).toBeVisible();
   await page.getByRole("link", { name: "Controlled fixtures", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Controlled fixtures" })).toBeVisible();
@@ -509,7 +513,7 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
     await page.getByLabel("Password", { exact: true }).fill(testPassword!);
     await page.getByRole("button", { name: "Sign in" }).click();
   }
-  await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
 
   for (const [hash, label] of [
     ["agent", "Agent policy"], ["general", "General"], ["locations", "Locations"], ["preferences", "Job preferences"],
@@ -556,7 +560,7 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
     } });
   });
   await page.goto("/administration#qa");
-  await expect(page.getByRole("link", { name: "Debug", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Debug and QA", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "QA Automation" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Download JSON" })).toHaveAttribute("href", "/api/v1/admin/qa/runs/fixture-run/report/json");
   await expect(page.getByText("Release gates incomplete or failed")).toBeVisible();
@@ -574,4 +578,120 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
   await page.goBack();
   await expect(page.getByRole("heading", { name: "QA Automation" })).toBeVisible();
   await expect.poll(() => requests).toBeGreaterThan(atSwitch);
+});
+
+test("keeps candidate routes, decisions and appearance separate from platform access", async ({ page, browser, baseURL }) => {
+  test.skip(!email || !testPassword, "Configure the disposable test account");
+  test.setTimeout(180_000);
+  const capture = async (name: string) => {
+    if (!process.env.UX_SCREENSHOTS) return;
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `${process.env.UX_SCREENSHOTS}/${name}.png`, fullPage: !name.startsWith("drawer") });
+  };
+  const fit = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  };
+  await page.goto("/login");
+  await capture("login");
+  if (documentReviewSession.length) {
+    await page.context().addCookies(documentReviewSession);
+    await page.goto("/");
+  } else {
+    await page.getByLabel("Email address").fill(email!);
+    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+    await page.getByRole("button", { name: "Sign in" }).click();
+  }
+  await page.getByRole("link", { name: "Platform administration" }).click();
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Administration sections" })).toBeVisible();
+  for (const width of [1440, 1024, 768, 360, 1280]) await fit(width);
+  await capture("administration");
+  await page.getByRole("link", { name: "Candidate workspace" }).click();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+
+  const actor = await (await page.request.get("/api/v1/auth/me")).json();
+  const address = `ux-${crypto.randomUUID()}@example.net`;
+  const created = await page.request.post("/api/v1/platform/users", {
+    headers: { origin: baseURL!, "x-csrf-token": actor.csrf },
+    data: { display_name: "Mia König", email: address },
+  });
+  expect(created.status()).toBe(201);
+  const temporary = (await created.json()).temporary_password;
+  await page.context().clearCookies();
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(address);
+  await page.getByLabel("Password", { exact: true }).fill(temporary);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Current password").fill(temporary);
+  await page.getByLabel("New password").fill(crypto.randomUUID());
+  await page.getByRole("button", { name: "Change password" }).click();
+
+  const main = page.getByRole("navigation", { name: "Main navigation" });
+  const manage = page.getByRole("navigation", { name: "Manage", exact: true });
+  await expect(main.getByRole("link")).toHaveCount(5);
+  await expect(manage.getByRole("link")).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Platform administration" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(main.getByRole("link", { name: "Home" })).toBeVisible();
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  for (const name of ["Home", "Decisions", "Jobs", "Applications", "Recruitment", "My profile", "Settings"]) {
+    const link = page.locator("aside").getByRole("link", { name, exact: true });
+    await link.click();
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("main h1")).toHaveText(name === "Recruitment" ? "Recruitment inbox" : name);
+    await page.waitForLoadState("networkidle");
+    for (const width of [1440, 1024, 768, 390, 360, 1280]) {
+      await fit(width);
+      if (width === 360 && ["Home", "Jobs", "Settings"].includes(name)) await capture(name + "-mobile");
+    }
+    await capture(name);
+  }
+  await page.getByRole("link", { name: "Connections", exact: true }).click();
+  await expect(page).toHaveURL(/\/integrations$/);
+  await page.getByRole("link", { name: "Advanced", exact: true }).click();
+  await page.getByRole("link", { name: "Live Browser", exact: true }).click();
+  await expect(page).toHaveURL(/\/browser$/);
+  await expect(manage.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  await page.goto("/administration?tab=debug");
+  await expect(page.getByRole("heading", { name: "Access restricted" })).toBeVisible();
+  for (const path of ["/admin/qa", "/admin/system", "/platform/users"]) {
+    expect((await page.request.get("/api/v1" + path)).status()).toBe(403);
+  }
+  await page.goto("/");
+  await page.getByLabel("Account menu").click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Account menu")).toBeFocused();
+  await page.getByLabel("Account menu").click();
+  await page.getByRole("button", { name: "Dark" }).click();
+  await capture("Home-dark");
+  await fit(390);
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await capture("drawer-dark");
+  await page.getByRole("dialog").getByRole("link", { name: "Decisions", exact: true }).click();
+  await expect(page).toHaveURL(/\/actions$/);
+  await page.getByLabel("Account menu").click();
+  await page.getByRole("button", { name: "Light" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  await page.route("**/api/v1/agent", route => route.fulfill({
+    status: 503, json: { error: { message: "Agent unavailable", correlation_id: "synthetic-reference" } },
+  }));
+  await page.goto("/agent");
+  await expect(page.getByRole("alert").filter({ hasText: "Reference synthetic-reference" })).toBeVisible();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "Agent · Status unavailable" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.unroute("**/api/v1/agent");
+  await page.route("**/api/v1/agent/action-required", route => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/actions");
+  await expect(page.getByRole("link", { name: "Sign in again" })).toHaveAttribute("href", "/login");
+
+  const previous = await browser.newContext({ storageState: await page.context().storageState() });
+  await page.getByLabel("Account menu").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await previous.request.get(baseURL + "/api/v1/auth/me")).status()).toBe(401);
+  await previous.close();
 });
