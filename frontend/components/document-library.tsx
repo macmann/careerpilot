@@ -304,7 +304,7 @@ export function DocumentLibrary({ onboarding = false }: { onboarding?: boolean }
   if (identifier && !onboarding) return <LibraryDetail key={identifier} id={identifier} />;
   return <section className="panel phase-panel">
     <h2>Supporting document library</h2>
-    {onboarding && <p>Optional. Add certificates, degrees or reference letters now, or return to Candidate Profile later.</p>}
+    {onboarding && <p>Optional. Add certificates, degrees or reference letters now, or return to My profile later.</p>}
     {stats.data && <div className="dashboard-grid">
       <p><strong>{stats.data.active}</strong> active documents</p>
       <p><strong>{stats.data.pending}</strong> facts to review</p>

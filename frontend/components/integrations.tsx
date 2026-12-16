@@ -1,8 +1,9 @@
 "use client";
 
+import { Feedback, SectionPanel } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/api";
 import { Editor, type Schema } from "./candidate";
 import { useIdentity } from "./shell";
@@ -55,13 +56,6 @@ function useWrite<T>() {
     },
   });
 }
-function Message({ error, waiting }: { error?: Error | null; waiting?: boolean }) {
-  if (error) return <p className="notice error" role="alert">{error.message}</p>;
-  return waiting ? <p role="status" className="loading">Loading…</p> : null;
-}
-function Panel({ heading, children }: { heading: string; children: ReactNode }) {
-  return <section className="panel phase-panel"><h2>{heading}</h2>{children}</section>;
-}
 const common = ["priority", "timeout_seconds", "max_pages", "page_size", "daily_limit", "monthly_limit", "cost_per_request_usd"];
 const rest = ["endpoint", "auth", "query_parameter", "country_parameter", "location_parameter", "page_parameter", "mapping"];
 const fields: Record<Provider, string[]> = {
@@ -113,7 +107,7 @@ function IntegrationEditor({ model, provider, record, close, platform = false }:
         path: platform ? `/platform/providers/${provider}` : record ? `/integrations/${record.id}` : "/integrations", method: record || platform ? "PUT" : "POST",
         data: { name, enabled, authorized, provider, settings, secret: secret || undefined, application_id: applicationId || undefined },
       }, { onSuccess: () => { setSecret(""); setApplicationId(""); done(); close(); } })} />
-    <Message error={write.error} />
+    <Feedback error={write.error} />
     <button className="button" type="button" onClick={close}>Close editor</button>
   </div>;
 }
@@ -177,11 +171,11 @@ function IntegrationActions({ record, mailbox }: { record: Integration; mailbox?
         if (window.confirm("Archive this integration? Its discovery history will remain.")) action.mutate({ path, method: "DELETE" });
       }}>Archive</button>
     </div>
-    <Message error={action.error ?? actionError} />
+    <Feedback error={action.error ?? actionError} />
     {action.data?.status && <p role="status">{title(action.data.status)}
       {action.data.results !== undefined && ` · ${action.data.results} results`}
       {action.data.message && ` · ${action.data.message}`}</p>}
-    {action.data?.id && <p role="status">Queued. Follow progress in <Link className="text-link" href="/jobs?tab=history">Discovered Jobs</Link>.</p>}
+    {action.data?.id && <p role="status">Queued. Follow progress in <Link className="text-link" href="/jobs?tab=history">Jobs</Link>.</p>}
     {tools && <ul className="record-list">{tools.map(tool => <li className="phase-record" key={tool.name}>
       <strong>{tool.name}</strong><p>{tool.description}</p>
       <details><summary>Input schema</summary><pre className="job-description">{JSON.stringify(tool.input_schema, null, 2)}</pre></details>
@@ -196,7 +190,7 @@ function SyncHistory({ id }: { id: string }) {
     source_report?: { status?: string; messages_processed?: number; messages_pending?: number; error?: string } }[]>(
     `/integrations/gmail/${id}/sync-history`, 5000,
   );
-  return <div className="phase-content"><Message error={data.error} waiting={data.isPending} />
+  return <div className="phase-content"><Feedback error={data.error} waiting={data.isPending} />
     {!data.data?.length && <p>No synchronization history yet.</p>}
     <ul className="record-list">{data.data?.map(row => <li key={row.execution_id} className="phase-record">
       <strong>{date(row.created_at)} · {title(row.source_report?.status ?? row.execution_status)}</strong>
@@ -235,11 +229,11 @@ export function IntegrationHub({ group }: { group: keyof typeof providerGroups }
   const [editing, setEditing] = useState<string | null>(null);
   const oauth = useSyncExternalStore(subscribeToLocation, readOAuthStatus, () => "");
   return <div className="phase-content">
-    <Panel heading={groupTitles[group]}>
-      {group === "sources" && <p>Authorize job APIs and employer feeds. Configure public boards under <Link className="text-link" href="/jobs?tab=sources">Discovered Jobs</Link>.</p>}
+    <SectionPanel title={groupTitles[group]}>
+      {group === "sources" && <p>Authorize job APIs and employer feeds. Configure public boards under <Link className="text-link" href="/jobs?tab=sources">Jobs</Link>.</p>}
       {group === "mcp" && <p>Manage authorized remote MCP tools used for job discovery.</p>}
       {group === "email" && <p>Authorize Gmail for native job alerts and recruitment monitoring.</p>}
-      <Message error={registry.error ?? schema.error ?? mail.error} waiting={registry.isPending} />
+      <Feedback error={registry.error ?? schema.error ?? mail.error} waiting={registry.isPending} />
       {group === "email" && oauth && <p role="status" className={oauth === "connected" ? "notice success" : "notice error"}>
         {oauth === "connected" ? "Gmail mailbox connected." : "Gmail authorization failed. Check the callback URL and expected mailbox, then reconnect."}
       </p>}
@@ -255,13 +249,13 @@ export function IntegrationHub({ group }: { group: keyof typeof providerGroups }
       {editing === "new" && schema.data && provider && <IntegrationEditor key={provider} model={schema.data.provider}
         provider={provider} close={() => setEditing(null)} />}
       {group === "sources" && registry.data?.restricted.length ? <p>Restricted access · {registry.data.restricted.join(", ")}</p> : null}
-    </Panel>
-    {group === "email" && <Panel heading="Gmail permissions">
+    </SectionPanel>
+    {group === "email" && <SectionPanel title="Gmail permissions">
       <p>JobRovo uses read-only Gmail access. You can limit job alerts and recruitment monitoring with separate filters. The platform manages the Google OAuth application.</p>
-    </Panel>}
+    </SectionPanel>}
     {registry.data?.items.filter(record => providerGroups[group](record.provider)).map(record => {
       const meter = stats.data?.find(item => item.integration_id === record.id);
-      return <Panel key={record.id} heading={record.name}>
+      return <SectionPanel key={record.id} title={record.name}>
         <p>{names[record.provider]} · {title(record.health.status ?? "configured")} · {record.enabled ? "Enabled" : "Disabled"}</p>
         <p>{registry.data.providers[record.provider].auth} · Geography {registry.data.providers[record.provider].geography.join(", ")}</p>
         <p>{meter?.requests ?? 0} observed requests · {meter?.requests_today ?? 0} today ·
@@ -274,7 +268,7 @@ export function IntegrationHub({ group }: { group: keyof typeof providerGroups }
         {editing === record.id && schema.data && <IntegrationEditor model={schema.data.provider} provider={record.provider}
           record={record} close={() => setEditing(null)} />}
         <IntegrationActions record={record} mailbox={mail.data?.mailboxes.find(box => box.integration_id === record.id)} />
-      </Panel>;
+      </SectionPanel>;
     })}
   </div>;
 }
@@ -294,21 +288,21 @@ export function PlatformProviders({ group }: { group: keyof typeof providerGroup
   const test = useWrite<{ status: string; message?: string }>();
   const [testing, setTesting] = useState<Provider>();
   return <div className="phase-content">
-    <Message error={registry.error ?? schema.error} waiting={registry.isPending} />
+    <Feedback error={registry.error ?? schema.error} waiting={registry.isPending} />
     {registry.data?.filter(item => providerGroups[group](item.provider)).map(item =>
-      <Panel key={item.provider} heading={names[item.provider]}>
+      <SectionPanel key={item.provider} title={names[item.provider]}>
         <p>{item.configuration?.enabled ? "Enabled" : "Unavailable"}</p>
         {item.callback_url && <><p>Register this exact redirect URI in Google Cloud.</p><code className="job-description">{item.callback_url}</code><p>{item.scope}</p></>}
         <button className="button" disabled={!schema.data} onClick={() => setEditing(item.provider)}>Configure provider</button>
         {item.provider !== "gmail" && item.configuration?.enabled && <button className="button" disabled={test.isPending}
           onClick={() => { setTesting(item.provider); test.mutate({ path: `/platform/providers/${item.provider}/test` }); }}>Test connection</button>}
-        {testing === item.provider && <><Message error={test.error} waiting={test.isPending} />
+        {testing === item.provider && <><Feedback error={test.error} waiting={test.isPending} />
           {test.data && <p role="status">{title(test.data.status)}{test.data.message && ` · ${test.data.message}`}</p>}</>}
         {editing === item.provider && schema.data && <IntegrationEditor platform provider={item.provider} model={schema.data.provider}
           record={item.configuration ? { ...item.configuration, id: item.provider, provider: item.provider, revision: 1,
             has_credentials: item.has_credentials, health: { authorized: item.configuration.enabled } } : undefined}
           close={() => setEditing(undefined)} />}
-      </Panel>)}
+      </SectionPanel>)}
   </div>;
 }
 
@@ -350,8 +344,8 @@ export function LocationPreferences() {
   const value = draft ?? existing.data;
   const lookup = (code: string) => countries.data?.find(item => item.code === code)?.name ?? code;
   const formats = [["onsite", "On-site"], ["hybrid", "Hybrid"], ["remote", "Remote"]];
-  return <Panel heading="Search geography">
-    <Message error={existing.error ?? countries.error ?? write.error} waiting={existing.isPending} />
+  return <SectionPanel title="Search geography">
+    <Feedback error={existing.error ?? countries.error ?? write.error} waiting={existing.isPending} />
     {value && <>
       <div className="phase-actions">
         <label>Country code or name<input list="job-discovery-countries" value={country} onChange={event => setCountry(event.target.value)} /></label>
@@ -394,5 +388,5 @@ export function LocationPreferences() {
       {draft && <p role="status">Unsaved geography changes</p>}
       {write.isSuccess && !draft && <p role="status">Search geography saved.</p>}
     </>}
-  </Panel>;
+  </SectionPanel>;
 }

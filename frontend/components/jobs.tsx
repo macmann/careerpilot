@@ -5,8 +5,8 @@ import Link from "next/link";
 import { TabSections } from "./tab-sections";
 import { CalendarClock, ChevronLeft, ChevronRight, ClipboardList, Layers3, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
-import { EmptyState, MetricCard, StatusBadge } from "./ui";
+import { useState, type FormEvent } from "react";
+import { Feedback, SectionPanel, Heading, EmptyState, MetricCard, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { Editor, type Schema } from "./candidate";
 import { JobAssessment } from "./assessments";
@@ -80,23 +80,14 @@ function useWrite<T = unknown>() {
   });
 }
 
-function Notice({ error, waiting, saved }: { error?: Error | null; waiting?: boolean; saved?: boolean }) {
-  if (error) return <p className="notice error" role="alert">{error.message}</p>;
-  if (waiting) return <p role="status" className="loading">Loading…</p>;
-  if (saved) return <p role="status" className="notice success">Saved.</p>;
-  return null;
-}
 
-function Panel({ heading, children }: { heading: string; children: ReactNode }) {
-  return <section className="panel phase-panel"><h2>{heading}</h2>{children}</section>;
-}
 
 export function DiscoverySummary({ expanded = false }: { expanded?: boolean }) {
   const stats = useRead<Stats>("/discovery/statistics", 12000);
   const data = stats.data;
   return <section className={`panel phase-panel discovery-summary ${expanded ? "expanded" : ""}`}>
     <div className="section-row"><h2>Job discovery</h2>{!expanded && <Link href="/jobs" className="text-link">View discovered jobs <ChevronRight size={14} /></Link>}</div>
-    <Notice error={stats.error} waiting={stats.isPending} />
+    <Feedback error={stats.error} waiting={stats.isPending} />
     {data && <>
       <dl className="stat-grid">{[
         { label: "Unique vacancies", value: data.vacancies, Icon: Layers3 },
@@ -186,7 +177,7 @@ function ImportJobs({ onImported }: { onImported: (id: string) => void }) {
       else { form.reset(); setContent(""); }
     } });
   }
-  return <Panel heading="Import jobs">
+  return <SectionPanel title="Import jobs">
     <label>Import method<select value={kind} onChange={event => { setKind(event.target.value); input.reset(); }}>
       <option value="manual">Job URL or description</option>
       <option value="alert">Native job alert</option>
@@ -216,9 +207,9 @@ function ImportJobs({ onImported }: { onImported: (id: string) => void }) {
       </>}
       <button className="button primary" disabled={input.isPending}>Import {kind === "alert" ? "alert" : "job"}</button>
     </form>
-    <Notice error={input.error} />
+    <Feedback error={input.error} />
     {input.data?.links && <p role="status">{input.data.duplicate_import ? "Alert already imported." : `Imported ${input.data.links} job links.`}</p>}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function VacancyList({ onImport }: { onImport: () => void }) {
@@ -230,7 +221,7 @@ function VacancyList({ onImport }: { onImport: () => void }) {
     .filter(([name, value]) => name !== "order" || value !== "recent");
   const advancedCount = activeFilters.filter(([name]) => name !== "q" && name !== "state").length;
   const total = list.data?.total ?? 0;
-  return <Panel heading="Vacancies">
+  return <SectionPanel title="Vacancies">
     <form className="filter-form" onReset={() => { setFilter(""); setOffset(0); }} onSubmit={event => {
       event.preventDefault();
       const values = saveFields(event.currentTarget);
@@ -268,7 +259,7 @@ function VacancyList({ onImport }: { onImport: () => void }) {
       </div>
       {(advanced || activeFilters.length > 0) && <button className="button" type="reset">Reset filters</button>}
     </form>
-    <Notice error={list.error} waiting={list.isPending} />
+    <Feedback error={list.error} waiting={list.isPending} />
     {list.data?.items.length === 0 && <div className="vacancy-empty"><Search size={22} aria-hidden="true" />
       {activeFilters.length ? <EmptyState title="No vacancies match these filters">Try broadening your search or reset your filters.</EmptyState>
         : <><EmptyState title="No discovered vacancies">Import a vacancy to start your workspace.</EmptyState>
@@ -298,15 +289,15 @@ function VacancyList({ onImport }: { onImport: () => void }) {
         <button className="button small-button" disabled={offset + 25 >= total} onClick={() => setOffset(offset + 25)}>Next<ChevronRight size={15} aria-hidden="true" /></button>
       </nav>}
     </footer>}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function DuplicateReview() {
   const [offset, setOffset] = useState(0);
   const pairs = useRead<Pair[]>(`/jobs/duplicates?offset=${offset}`);
   const write = useWrite();
-  return <Panel heading="Potential duplicates">
-    <Notice error={pairs.error ?? write.error} waiting={pairs.isPending} saved={write.isSuccess} />
+  return <SectionPanel title="Potential duplicates">
+    <Feedback error={pairs.error ?? write.error} waiting={pairs.isPending} saved={write.isSuccess} />
     {pairs.data?.length === 0 && <p className="muted">No vacancies need duplicate review.</p>}
     <ul className="record-list">{pairs.data?.map(pair => <li className="phase-record" key={pair.id}>
       <p><Link className="text-link" href={`/jobs/${pair.left_id}`}>{pair.left_job.title || "Untitled vacancy"}</Link>
@@ -319,15 +310,15 @@ function DuplicateReview() {
     </li>)}</ul>
     {offset > 0 && <button className="button" onClick={() => setOffset(offset - 25)}>Previous</button>}
     {pairs.data?.length === 25 && <button className="button" onClick={() => setOffset(offset + 25)}>Next</button>}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function QueryEditor({ schema }: { schema: Schema }) {
   const registry = useRead<QueryList>("/job-search-queries");
   const write = useWrite();
   const [adding, setAdding] = useState(false);
-  return <Panel heading="Search queries">
-    <Notice error={registry.error ?? write.error} waiting={registry.isPending} saved={write.isSuccess} />
+  return <SectionPanel title="Search queries">
+    <Feedback error={registry.error ?? write.error} waiting={registry.isPending} saved={write.isSuccess} />
     {!!registry.data?.suggested_keywords.length && <p>Target titles from your preferences
       {" · "}{registry.data.suggested_keywords.join(", ")}</p>}
     {registry.data?.queries.map(query => <details className="phase-record" key={query.id}>
@@ -345,18 +336,18 @@ function QueryEditor({ schema }: { schema: Schema }) {
       save={(value, done) => write.mutate({ path: "/job-search-queries", data: value }, {
         onSuccess: () => { done(); setAdding(false); },
       })} /> : <button className="button" onClick={() => setAdding(true)}>New search query</button>}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function RunReports() {
   const [offset, setOffset] = useState(0);
   const reports = useRead<Report[]>(`/discovery/runs?offset=${offset}`, 3500);
   const write = useWrite();
-  return <Panel heading="Discovery runs">
+  return <SectionPanel title="Discovery runs">
     <button className="button primary" disabled={write.isPending} onClick={() => write.mutate({
       path: "/discovery/run",
     })}>Run discovery now</button>
-    <Notice error={reports.error ?? write.error} waiting={reports.isPending} />
+    <Feedback error={reports.error ?? write.error} waiting={reports.isPending} />
     {reports.data?.length === 0 && <p className="muted">No discovery runs yet.</p>}
     {reports.data?.map(row => <details className="phase-record" key={row.execution_id}>
       <summary>{date(row.created_at)} · {title(row.report.status)}</summary>
@@ -374,7 +365,7 @@ function RunReports() {
     </details>)}
     {offset > 0 && <button className="button" onClick={() => setOffset(offset - 20)}>Previous</button>}
     {reports.data?.length === 20 && <button className="button" onClick={() => setOffset(offset + 20)}>Next</button>}
-  </Panel>;
+  </SectionPanel>;
 }
 
 function DiscoverySettings() {
@@ -386,9 +377,9 @@ function DiscoverySettings() {
   const domains = { "job-sources": "Employer feeds", "discovery-schedule": "Discovery schedule",
     "discovery-limits": "Resource limits" } as const;
   return <>
-    <Panel heading="Source availability">
+    <SectionPanel title="Source availability">
       <Link className="text-link" href="/integrations?tab=job-sources">Configure discovery integrations</Link>
-      <Notice error={sources.error ?? settings.error ?? schemas.error} waiting={sources.isPending || settings.isPending} />
+      <Feedback error={sources.error ?? settings.error ?? schemas.error} waiting={sources.isPending || settings.isPending} />
       <ul className="record-list">{Object.entries(sources.data?.capabilities ?? {}).map(([key, info]) =>
         <li className="phase-record" key={key}><strong>{info.name}</strong> · {info.status}
           <p>{info.methods.join(", ")} · {info.credential}</p></li>)}</ul>
@@ -398,15 +389,15 @@ function DiscoverySettings() {
       {write.data?.status && <p role="status">{title(write.data.status)}
         {write.data.listings !== undefined && ` · ${write.data.listings} listings`}
         {write.data.message && ` · ${write.data.message}`}</p>}
-    </Panel>
-    <Notice error={write.error} saved={write.isSuccess && !write.data?.status} />
+    </SectionPanel>
+    <Feedback error={write.error} saved={write.isSuccess && !write.data?.status} />
     {settings.data && schemas.data && Object.entries(domains).map(([key, heading]) =>
-      <Panel key={key} heading={heading}>
+      <SectionPanel key={key} title={heading}>
         {key === "discovery-schedule" && <p>Next run {date(settings.data.next_execution_at)} ·
           {" "}{settings.data.scheduler_available ? "Scheduler enabled on server" : "Server scheduler disabled"}</p>}
         <Editor model={schemas.data[key]} initial={settings.data[key as keyof typeof domains]} busy={write.isPending}
           save={(value, done) => write.mutate({ path: `/discovery/configuration/${key}`, method: "PUT", data: value }, { onSuccess: done })} />
-      </Panel>)}
+      </SectionPanel>)}
     {schemas.data?.query && <QueryEditor schema={schemas.data.query} />}
   </>;
 }
@@ -414,7 +405,7 @@ function DiscoverySettings() {
 export function DiscoveredJobs() {
   const router = useRouter();
   return <div className="phase-content">
-    <div className="page-heading"><div><h1>Discovered Jobs</h1><p>Find vacancies from employer feeds and keep a history of jobs you import or review.</p></div></div>
+    <Heading title="Jobs" description="Find vacancies from employer feeds and keep a history of jobs you import or review." />
     <TabSections label="Job discovery sections" tabs={[
       { id: "vacancies", label: "Vacancies", content: <><DiscoverySummary expanded /><VacancyList onImport={() => router.push("/jobs?tab=import")} /></> },
       { id: "import", label: "Import jobs", content: <ImportJobs onImported={id => router.push(`/jobs/${id}`)} /> },
@@ -439,11 +430,11 @@ export function VacancyDetails({ id }: { id: string }) {
   const details = data?.details;
   return <div className="phase-content">
     <Link className="text-link" href="/jobs">Back to discovered jobs</Link>
-    <Notice error={job.error ?? write.error} waiting={job.isPending} saved={write.isSuccess} />
+    <Feedback error={job.error ?? write.error} waiting={job.isPending} saved={write.isSuccess} />
     {data && details && <>
       <div className="page-heading"><div><h1>{details.title || "Untitled vacancy"}</h1>
         <p>{[details.employer, details.location || details.city, title(data.state), title(data.availability)].filter(Boolean).join(" · ")}</p></div></div>
-      <Panel heading="Vacancy details"><dl className="job-stats">
+      <SectionPanel title="Vacancy details"><dl className="job-stats">
         <div><dt>First discovered</dt><dd>{date(data.created_at)}</dd></div>
         <div><dt>Last seen</dt><dd>{date(data.last_seen_at)}</dd></div>
         {Object.entries({ posted: details.posted, expires: details.expires, employment_type: details.employment_type,
@@ -456,13 +447,13 @@ export function VacancyDetails({ id }: { id: string }) {
       {data.decision.application && <p>Previously applied on {data.decision.application.applied_on} · {title(data.decision.application.outcome)}
         {data.decision.application.notes && ` · ${data.decision.application.notes}`}</p>}
       {data.decision.reason && <p>{data.decision.reason}</p>}
-      </Panel>
-      <Panel heading="Job description">
+      </SectionPanel>
+      <SectionPanel title="Job description">
         {data.versions.length > 1 && <label>JD revision<select value={selectedVersion} onChange={event => setSelectedVersion(event.target.value)}>
           <option value="">Selected for assessment</option>
           {data.versions.map(row => <option key={row.id} value={row.id}>{date(row.created_at)} · {title(row.metadata.method)}</option>)}
         </select></label>}
-        <Notice error={version.error} waiting={!!selectedVersion && version.isPending} />
+        <Feedback error={version.error} waiting={!!selectedVersion && version.isPending} />
         {description ? <><p>{description.metadata.complete ? "Complete" : "Incomplete"} · {title(description.metadata.method)}
           {description.metadata.language && ` · ${description.metadata.language}`}</p>
           <div className="job-description">{description.original}</div></> : <p className="muted">Add the vacancy description to prepare it for assessment.</p>}
@@ -481,8 +472,8 @@ export function VacancyDetails({ id }: { id: string }) {
           <PostingFields initial={{ ...details, ...{ source_url: data.sources[0]?.details.source_url } }} jd={data.description} lockedSource />
           <button className="button primary" disabled={write.isPending}>Save vacancy</button>
         </form>}
-      </Panel>
-      <Panel heading="Source listings">
+      </SectionPanel>
+      <SectionPanel title="Source listings">
         <ul className="record-list">{data.sources.map(source => <li className="phase-record" key={source.id}>
           <strong>{title(source.source)}</strong>{source.details.publisher && ` · ${source.details.publisher}`}
           <p>First seen {date(source.created_at)} · Last seen {date(source.last_seen_at)}</p>
@@ -493,9 +484,9 @@ export function VacancyDetails({ id }: { id: string }) {
             }, { onSuccess: result => { if (result.id) router.push(`/jobs/${result.id}`); } })}>Separate listing</button>}
           </div>
         </li>)}</ul>
-      </Panel>
+      </SectionPanel>
       <JobAssessment jobId={id} />
-      <Panel heading="Vacancy actions">
+      <SectionPanel title="Vacancy actions">
         {!["applied", "requires_review"].includes(data.state) && <div className="phase-actions">
           <button className="button" disabled={write.isPending} onClick={() => {
             const skipping = data.state !== "skipped_manual";
@@ -516,11 +507,11 @@ export function VacancyDetails({ id }: { id: string }) {
           <label>Notes<textarea name="notes" rows={3} maxLength={2500} /></label>
           <button className="button primary" disabled={write.isPending}>Save previous application</button>
         </form>}
-      </Panel>
-      <Panel heading="Processing history"><ul className="record-list">{data.history.map(row => <li key={row.id} className="phase-record">
+      </SectionPanel>
+      <SectionPanel title="Processing history"><ul className="record-list">{data.history.map(row => <li key={row.id} className="phase-record">
         <strong>{title(row.event)}</strong> · {date(row.created_at)}
         {typeof row.details.reason === "string" && row.details.reason && <p>{row.details.reason}</p>}
-      </li>)}</ul></Panel>
+      </li>)}</ul></SectionPanel>
     </>}
   </div>;
 }

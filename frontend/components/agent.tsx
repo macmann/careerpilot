@@ -5,7 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Clock3, Settings2, Workflow } from "lucide-react";
 import type { FormEvent } from "react";
 import { api } from "@/lib/api";
-import { EmptyState, MetricCard, StatusBadge } from "./ui";
+import { ErrorMessage, Heading, EmptyState, MetricCard, StatusBadge } from "./ui";
 import { RegionalSelect } from "./regional-select";
 import { useIdentity } from "./shell";
 
@@ -58,8 +58,9 @@ export function useActionRequired(enabled = true) {
 }
 
 function ActionItems({ inbox }: { inbox: ReturnType<typeof useActionRequired> }) {
+  if (inbox.isPaused) return <p role="status">Decisions unavailable while offline.</p>;
   if (inbox.isPending) return <p className="loading" role="status">Checking for work that needs your attention…</p>;
-  if (inbox.error) return <p className="notice error" role="alert">{inbox.error.message}</p>;
+  if (inbox.error) return <ErrorMessage error={inbox.error} />;
   if (!inbox.data?.length) return <div className="compact-empty"><CheckCircle2 size={18} aria-hidden="true" /><p>You’re all caught up.</p></div>;
   return <ul className="record-list action-list">{inbox.data.map(item => <li key={item.id}>
     <Link className="text-link" href={item.href}>{item.title ?? "Application"}{item.employer && ` · ${item.employer}`}</Link>
@@ -69,15 +70,18 @@ function ActionItems({ inbox }: { inbox: ReturnType<typeof useActionRequired> })
 
 export function ActionRequiredPage() {
   const inbox = useActionRequired();
-  return <><div className="page-heading"><div><h1>Action Required</h1>
-    <p>Review applications and documents waiting for your input.</p></div></div>
+  return <><Heading title="Decisions" description="Review applications and documents waiting for your input." />
     <section className="panel" aria-label="Pending decisions"><ActionItems inbox={inbox} /></section></>;
+}
+
+export function useAgent(enabled = true) {
+  return useQuery({ enabled, queryKey: ["agent"], queryFn: () => api<Agent>("/agent"), refetchInterval: 10000 });
 }
 
 export function AgentPanel({ settings = false }: { settings?: boolean }) {
   const identity = useIdentity();
   const client = useQueryClient();
-  const agent = useQuery({ queryKey: ["agent"], queryFn: () => api<Agent>("/agent"), refetchInterval: 10000 });
+  const agent = useAgent();
   const inbox = useActionRequired(!settings);
   const capacity = useQuery({
     queryKey: ["agent-browser-capacity"],
@@ -95,8 +99,8 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
     ),
     onSuccess: (value) => { client.setQueryData(["agent"], value); },
   });
-  const value = agent.data;
-  const error = write.error ?? agent.error ?? inbox.error;
+  const value = settings || agent.isSuccess && !agent.isPaused ? agent.data : undefined;
+  const error = write.error ?? agent.error;
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -122,11 +126,14 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
   return <section className="panel">
     <div className="panel-heading">
       <div><h2>{settings ? "Agent settings" : "JobRovo agent"}</h2>
-      {!settings && value && <p role="status">{modes[value.policy.mode]} <StatusBadge tone={value.state === "active" ? "good" : "neutral"}>{text(value.state)}</StatusBadge></p>}</div>
+      {!settings && value && <p role="status">{modes[value.policy.mode]} <StatusBadge tone={value.state === "active" ? "good" : "neutral"}>{value.state === "incomplete" ? "Setup required" : text(value.state)}</StatusBadge></p>}</div>
       {!settings && <Link className="button" href="/settings?tab=agent-policy"><Settings2 size={16} aria-hidden="true" />Agent settings</Link>}
     </div>
-    {error && <p role="alert" className="notice error">{error.message}</p>}
-    {agent.isPending && <p role="status">Loading agent…</p>}
+    <ErrorMessage error={error} />
+    {agent.isPaused && <p role="status">Agent status unavailable while offline.</p>}
+    {write.isPending && <p role="status">Updating agent…</p>}
+    {write.isSuccess && !error && <p className="notice success" role="status">{settings ? "Agent settings saved." : "Agent updated."}</p>}
+    {agent.isLoading && <p role="status">Loading agent…</p>}
     {value && (settings ? <form key={JSON.stringify(value.policy)} className="form" onSubmit={save}>
       <label>Operation mode<select name="mode" defaultValue={value.policy.mode}>
         {Object.entries(modes).map(([key, title]) => <option value={key} key={key}>{title}</option>)}
@@ -148,16 +155,16 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
         <option value="">Ask each time</option><option value="yes">Available</option><option value="no">Unavailable</option>
       </select></label>
       <label className="check"><input name="fixture_authorized" type="checkbox" defaultChecked={value.policy.fixture_authorized} />Allow automatic submissions to the isolated test portal</label>
-      <button className="button primary" disabled={write.isPending}>Save agent settings</button>
+      <button className="button primary" disabled={write.isPending || !agent.isSuccess || agent.isPaused}>Save agent settings</button>
     </form> : <>
       <section className="dashboard-section">
       <div className="section-row"><h3>Agent readiness</h3><StatusBadge tone={value.issues.some(issue => issue.severity === "blocking") ? "warn" : "good"}>
         {value.issues.some(issue => issue.severity === "blocking") ? "Setup required" : "Ready"}</StatusBadge></div>
       {value.issues.length > 0 && <ul className="record-list readiness-list">{value.issues.map(issue =>
         <li key={issue.message}><StatusBadge tone="warn">{issue.severity === "blocking" ? "Required" : "Review"}</StatusBadge><span>{issue.message}</span></li>)}</ul>}
-      {capacity.data && <p className="muted">{capacity.data.status === "disabled" ? "Browser automation is disabled in this environment." : `Browser capacity: ${text(capacity.data.status)}`}</p>}
-      {value.next_discovery_at && value.state === "active" && <p className="schedule-line"><Clock3 size={15} aria-hidden="true" />Next discovery API run <time dateTime={value.next_discovery_at}>{new Date(value.next_discovery_at).toLocaleString()}</time></p>}
-      {value.next_feed_at && value.state === "active" && <p className="schedule-line"><Clock3 size={15} aria-hidden="true" />Next employer feed run <time dateTime={value.next_feed_at}>{new Date(value.next_feed_at).toLocaleString()}</time></p>}
+      {capacity.data && <p className="muted">{capacity.data.status === "disabled" ? "Browser automation is unavailable. You can still prepare and review applications." : `Browser capacity: ${text(capacity.data.status)}`}</p>}
+      {value.next_discovery_at && value.state === "active" && <p className="schedule-line"><Clock3 size={15} aria-hidden="true" />Next job search <time dateTime={value.next_discovery_at}>{new Date(value.next_discovery_at).toLocaleString()}</time></p>}
+      {value.next_feed_at && value.state === "active" && <p className="schedule-line"><Clock3 size={15} aria-hidden="true" />Next employer update <time dateTime={value.next_feed_at}>{new Date(value.next_feed_at).toLocaleString()}</time></p>}
       <div className="phase-actions">
         {value.state !== "active" && <button className="button primary" disabled={write.isPending || value.issues.some(issue => issue.severity === "blocking")}
           onClick={() => write.mutate({ action: value.state === "paused" ? "resume" : "activate" })}>
@@ -169,22 +176,22 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
           <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "gmail" })}>Sync Gmail now</button>
           <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "process" })}>Process eligible work</button>
         </>}
-        {["active", "paused"].includes(value.state) && <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "emergency-stop" })}>Stop agent</button>}
+        {["active", "paused"].includes(value.state) && <button className="button danger" disabled={write.isPending} onClick={() => write.mutate({ action: "emergency-stop" })}>Stop agent</button>}
       </div>
       </section>
       <section className="dashboard-section">
-        <div className="section-row"><h3>Action required</h3><Link className="text-link" href="/actions">View queue</Link></div>
+        <div className="section-row"><h3>Decisions</h3><Link className="text-link" href="/actions">Review decisions</Link></div>
         <ActionItems inbox={inbox} />
       </section>
       <section className="dashboard-section">
-        <div className="section-row"><h3>Pipeline activity</h3></div>
+        <div className="section-row"><h3>Recent activity</h3></div>
         <dl className="stat-grid">{Object.entries(stageName).map(([stage, label]) =>
           <MetricCard key={stage} label={label} value={value.counts[stage] ?? 0} icon={<Workflow size={15} />} />)}</dl>
         {value.activity.length ? <ul className="record-list">{value.activity.map(item => <li className="report-row" key={item.id}>
           <div><Link className="text-link" href={`/jobs/${item.job_id}`}>{item.title ?? "Vacancy"}</Link>
             <small>{stageName[item.stage] ?? text(item.stage)}{item.created_at && <> · <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></>}</small></div>
           <StatusBadge>{text(item.application_state ?? item.run_status ?? "queued")}</StatusBadge>
-        </li>)}</ul> : <EmptyState title="No pipeline activity yet">Work appears here when the agent reserves a pipeline stage.</EmptyState>}
+        </li>)}</ul> : <EmptyState title="No activity yet">You’ll see jobs here when your agent starts working on them.</EmptyState>}
       </section>
     </>)}
   </section>;

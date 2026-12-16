@@ -1,11 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
 import { TabSections } from "./tab-sections";
 import { BriefcaseBusiness, CalendarCheck, MailCheck, Trophy } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { EmptyState, MetricCard, StatusBadge } from "./ui";
+import { ErrorMessage, Heading, EmptyState, MetricCard, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -45,16 +44,13 @@ export function RecruitmentPage({ interviews = false }: { interviews?: boolean }
   const [application, setApplication] = useState("");
   const heading = interviews ? "Interviews" : "Recruitment inbox";
   return <section className="phase-content">
-    <div className="page-heading"><div><h1>{heading}</h1>
-      <p>Review email evidence and record recruitment outcomes for your applications.</p></div></div>
-    {error && <p role="alert" className="notice error">{error.message}</p>}
-    <div className="phase-actions">
-      <Link href={interviews ? "/mailbox" : "/interviews"} className="text-link">{interviews ? "Recruitment inbox" : "View interviews"}</Link>
+    <Heading title={heading} description="Review email evidence and record recruitment outcomes for your applications." />
+    <ErrorMessage error={error} />
+    {write.isSuccess && <p role="status" className="notice success">Saved.</p>}
       {!interviews && <label className="check"><input type="checkbox" checked={unmatched}
         onChange={event => { setUnmatched(event.target.checked); setOffset(0); }} />Unmatched messages only</label>}
-    </div>
     {messages.isPending && <p role="status">Loading recruitment events…</p>}
-    {messages.data?.length === 0 && <EmptyState title="No events in this view." />}
+    {messages.data?.length === 0 && <EmptyState title="No events in this view.">Recruitment updates will appear here as you track applications.</EmptyState>}
     <ul className="record-list">{messages.data?.map(item => <li className="panel phase-record work-card" key={item.id}>
       <h3>{item.evidence.subject ?? item.vacancy ?? label(item.category)}</h3>
       <p><StatusBadge tone={item.category === "rejected" ? "bad" : item.association === "unmatched" ? "warn" : "neutral"}>{label(item.category)}</StatusBadge> · {label(item.association)}{item.occurred_at && ` · ${date(item.occurred_at)}`}</p>
@@ -84,11 +80,11 @@ export function RecruitmentPage({ interviews = false }: { interviews?: boolean }
         })}>Dismiss association</button>
       </form>}
     </li>)}</ul>
-    <div className="phase-actions">
+    {(offset > 0 || (messages.data?.length ?? 0) >= 50) && <div className="phase-actions">
       <button className="button" disabled={!offset} onClick={() => setOffset(offset - 50)}>Previous events</button>
       <button className="button" disabled={(messages.data?.length ?? 0) < 50} onClick={() => setOffset(offset + 50)}>Next events</button>
-    </div>
-    <section className="panel">
+    </div>}
+    {applications.data && applications.data.length > 0 && <section className="panel phase-panel">
       <h2>Record an outcome</h2>
       <form className="form" onSubmit={event => {
         event.preventDefault();
@@ -109,7 +105,7 @@ export function RecruitmentPage({ interviews = false }: { interviews?: boolean }
         <label>Interview date and time<input name="interview" type="datetime-local" /></label>
         <button className="button primary" disabled={!application || write.isPending}>Record outcome</button>
       </form>
-    </section>
+    </section>}
   </section>;
 }
 
@@ -216,7 +212,7 @@ export function TelegramSettings() {
   return <section className="panel">
     <h2>Telegram notifications</h2>
     <p>Save your notification preferences, then pair your private chat when the platform bot is available.</p>
-    {error && <p role="alert" className="notice error">{error.message}</p>}
+    <ErrorMessage error={error} />
     {feedback && <p role="status">{feedback}</p>}
     {data && <>
       <form className="form" onSubmit={save} key={JSON.stringify(data.preferences)}>

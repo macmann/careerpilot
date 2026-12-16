@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
-import { EmptyState, StatusBadge } from "./ui";
+import { ErrorMessage, Heading, EmptyState, StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -40,7 +40,6 @@ const stateLabels: Record<string, string> = {
   submission_uncertain: "Submission needs verification",
 };
 const displayState = (state: string) => stateLabels[state] ?? state.replaceAll("_", " ");
-const errorText = (error: unknown) => error instanceof Error ? error.message : "The request failed.";
 
 function useWrite() {
   const identity = useIdentity();
@@ -87,7 +86,7 @@ export function PrepareApplication({ packageId, jobId }: { packageId: string; jo
         </select></label>
         <button className="button primary" disabled={action.isPending}>Create application review</button>
       </>}
-      {(query.error || action.error) && <p className="notice error" role="alert">{errorText(query.error ?? action.error)}</p>}
+      <ErrorMessage error={query.error ?? action.error} />
       {action.isSuccess && <p role="status">Review created. <Link className="text-link" href="/applications">Open applications</Link></p>}
     </form>}
   </div>;
@@ -200,14 +199,14 @@ function ApplicationCard({ item }: { item: Application }) {
         <ul>{recruitment.data.map(event => <li key={event.id}>
           {event.category.replaceAll("_", " ")}{event.occurred_at && ` · ${new Date(event.occurred_at).toLocaleString()}`}
         </li>)}</ul></> : null}
-      {history.error && <p role="alert">{errorText(history.error)}</p>}
+      <ErrorMessage error={history.error} />
       <ul>{history.data?.map(entry => <li key={entry.id}>
         {displayState(entry.event)} · {new Date(entry.created_at).toLocaleString()}
         {entry.details?.reason && <p>{entry.details.reason}</p>}
       </li>)}</ul>
     </details>
     {item.receipt && <p>Confirmation source {item.receipt.source.replaceAll("_", " ")}{item.receipt.reference && ` · ${item.receipt.reference}`}</p>}
-    {action.error && <p className="notice error" role="alert">{errorText(action.error)}</p>}
+    <ErrorMessage error={action.error} />
   </li>;
 }
 
@@ -222,21 +221,19 @@ export function ApplicationsPage() {
   const entries = query.data?.filter(item => !actionOnly ||
     ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain", "auth_required", "paused"].includes(item.state));
   return <div className="phase-content">
-    <div className="page-heading"><div><h1>Applications</h1>
-      <p>Approve application plans from ready document packages and track submissions.</p></div></div>
+    <Heading title="Applications" description="Approve application plans from ready document packages and track submissions." />
     <div className="phase-actions">
-      <Link className="text-link" href="/documents">Open document packages</Link>
       <label className="document-selection"><input type="checkbox" checked={actionOnly}
         onChange={(event) => setActionOnly(event.target.checked)} />Show action required</label>
     </div>
     {query.isPending && <p role="status">Loading applications…</p>}
-    {query.error && <p className="notice error" role="alert">{errorText(query.error)}</p>}
+    <ErrorMessage error={query.error} />
     {entries?.length === 0 && <EmptyState title="No applications in this view">Plans from ready document packages will appear here.</EmptyState>}
     <ul className="record-list">{entries?.map(item => <ApplicationCard key={item.id} item={item} />)}</ul>
-    <div className="phase-actions">
+    {(offset > 0 || (query.data?.length ?? 0) >= 25) && <div className="phase-actions">
       <button className="button" disabled={!offset} onClick={() => setOffset(offset - 25)}>Previous applications</button>
       <button className="button" disabled={(query.data?.length ?? 0) < 25}
         onClick={() => setOffset(offset + 25)}>Next applications</button>
-    </div>
+    </div>}
   </div>;
 }
