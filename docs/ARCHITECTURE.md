@@ -60,3 +60,9 @@ The PostgreSQL QA queue stores each planned scenario, its execution layer, and c
 ## UX-01 navigation
 
 Route registration stays independent of sidebar visibility. The shell selects a parent area from the pathname and leaves each module in charge of its query and fragment state. Candidate status reuses the authenticated agent and inbox queries. Platform administration retains its existing server permission checks and its own section navigation. See the [UX-01 guide](UX_01_DESIGN_SYSTEM_AND_NAVIGATION.md).
+
+## UX-02 guided setup
+
+The focused Next.js route at `/setup` reads a candidate-scoped projection of profile, geography, policies and readiness. FastAPI serializes writes on the existing candidate row. It reuses domain validation, versioning and invalidation inside the request transaction. The onboarding JSON carries both guided progress and a ten-step position. Legacy preference reads return only the legacy fields. No backfill runs when a candidate opens the page.
+
+A settings revision detects competing saves. A second fingerprint covers the verified fact groups, current CV and readiness issues alongside that revision. Final confirmation and activation each recheck the review fingerprint. Only a separate activation request can start the agent, through the existing policy and readiness checks. CV and preference processing continue to use candidate-scoped jobs and the shared AI budget. See [UX-02](UX_02_GUIDED_CANDIDATE_ONBOARDING.md).

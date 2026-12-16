@@ -14,7 +14,7 @@ type Integration = {
   id: string; provider: Provider; name: string; enabled: boolean; revision: number; settings: Values;
   shared?: boolean; has_credentials: boolean; health: { status?: string; authorized?: boolean; last_error?: string; last_success_at?: string };
 };
-type Registry = {
+export type Registry = {
   items: Integration[];
   available: { provider: Provider; name: string }[];
   providers: Record<Provider, { auth: string; geography: string[]; description: string }>;
@@ -25,7 +25,7 @@ type Mail = { callback_url: string; scope: string; mailboxes: {
 }[] };
 type City = { name: string; radius_km: number };
 type Target = { country: string; nationwide: boolean; cities: City[] };
-type Geography = { targets: Target[]; work_arrangements: string[]; remote_scope: string; willing_to_relocate: boolean };
+export type Geography = { targets: Target[]; work_arrangements: string[]; remote_scope: string; willing_to_relocate: boolean };
 type Country = { code: string; name: string };
 type Statistics = { integration_id: string; requests: number; requests_today: number;
   unknown_cost_requests: number; estimated_usd: number | null;
@@ -335,22 +335,24 @@ function CountryCities({ target, change }: { target: Target; change: (item: Targ
   </>;
 }
 
-export function LocationPreferences() {
+export function LocationPreferences({ selected, onChange }: { selected?: Geography; onChange?: (next: Geography) => void } = {}) {
   const existing = useRead<Geography>("/preferences/locations");
   const countries = useRead<Country[]>("/geography/countries");
-  const [draft, setDraft] = useState<Geography | null>(null);
+  const [draft, update] = useState<Geography | null>(null);
+  const setDraft = onChange ?? update;
   const [country, setCountry] = useState("");
   const write = useWrite<Geography>();
-  const value = draft ?? existing.data;
+  const value = selected ?? draft ?? existing.data;
   const lookup = (code: string) => countries.data?.find(item => item.code === code)?.name ?? code;
   const formats = [["onsite", "On-site"], ["hybrid", "Hybrid"], ["remote", "Remote"]];
   return <SectionPanel title="Search geography">
     <Feedback error={existing.error ?? countries.error ?? write.error} waiting={existing.isPending} />
+    {onChange && <p>These are eligibility filters. Add countries by name, then narrow to cities if needed. Leave arrangements unchecked for flexibility.</p>}
     {value && <>
       <div className="phase-actions">
         <label>Country code or name<input list="job-discovery-countries" value={country} onChange={event => setCountry(event.target.value)} /></label>
         <datalist id="job-discovery-countries">{countries.data?.map(item =>
-          <option value={item.code} key={item.code}>{item.name}</option>)}</datalist>
+          <option value={item.name} key={item.code}>{item.code}</option>)}</datalist>
         <button className="button" disabled={!country.trim()} onClick={() => {
           const selected = countries.data?.find(item => item.code.toLowerCase() === country.trim().toLowerCase()
             || item.name.toLowerCase() === country.trim().toLowerCase());
@@ -382,9 +384,9 @@ export function LocationPreferences() {
       </select></label>
       <label className="check"><input type="checkbox" checked={value.willing_to_relocate}
         onChange={event => setDraft({ ...value, willing_to_relocate: event.target.checked })} />Willing to relocate</label>
-      <button className="button primary" disabled={write.isPending} onClick={() => write.mutate({
+      {!onChange && <button className="button primary" disabled={write.isPending} onClick={() => write.mutate({
         path: "/preferences/locations", method: "PUT", data: value,
-      }, { onSuccess: () => setDraft(null) })}>Save search geography</button>
+      }, { onSuccess: () => update(null) })}>Save search geography</button>}
       {draft && <p role="status">Unsaved geography changes</p>}
       {write.isSuccess && !draft && <p role="status">Search geography saved.</p>}
     </>}

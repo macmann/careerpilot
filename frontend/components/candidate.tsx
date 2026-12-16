@@ -7,7 +7,6 @@ import Link from "next/link";
 import { TabSections } from "./tab-sections";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
-import { LocationPreferences } from "./integrations";
 import { DocumentLibrary } from "./document-library";
 
 type Value = Record<string, unknown>;
@@ -19,7 +18,7 @@ export type Schema = {
   additionalProperties?: Schema; propertyNames?: Schema;
 };
 type Schemas = { facts: Record<string, Schema>; settings: Record<string, Schema> };
-type Fact = { id: string; value: Value; status: string; evidence: string | null; reconfirmation_required: boolean };
+type Fact = { id: string; cv_id?: string; value: Value; status: string; evidence: string | null; reconfirmation_required: boolean };
 type Cv = { id: string; file_id: string; filename: string; active: boolean; extracted: boolean };
 type Run = { id: string; status: string; error_summary?: string; result?: { proposal?: Value; ambiguities?: string[]; changed_confirmed_fields?: string[] } };
 type Provider = {
@@ -35,21 +34,15 @@ type Readiness = {
   checks: Record<string, boolean>; completeness: number; active_cv: string | null;
   pending_count: number; reconfirmation_count: number; verified_count: number; ready_for_assessment: boolean;
   provider_status: string; model: string | null; mode: string; threshold: number | null;
-  onboarding: { step: number; confirmed: boolean };
+  onboarding: { guided_step?: number; step: number; confirmed: boolean };
 };
 
-const sections = {
+export const sections = {
   personal: "Personal Details", employment: "Employment", education: "Education",
   certifications: "Certifications", skills: "Skills", projects: "Projects",
   achievements: "Achievements", languages: "Languages", "work-authorization": "Work Authorization",
   "screening-answers": "Screening Answers",
 };
-
-const steps = [
-  "Personal information", "Master CV", "Professional profile", "Languages", "Job preferences",
-  "Assessment policies", "Application documents", "Automation policies", "Connected accounts",
-  "Review and confirmation",
-];
 
 const labelFor = (key: string) => key.replaceAll(/[-_]/g, " ").replace(/^./, c => c.toUpperCase());
 
@@ -67,7 +60,7 @@ function useWrite(refresh: string[] = []) {
         body: data instanceof FormData ? data : data === undefined ? undefined : JSON.stringify(data),
       }),
     onSuccess: () => {
-      for (const key of [...refresh, "/profile/completeness"]) {
+      for (const key of [...refresh, "/profile/completeness", "/profile/setup", "agent"]) {
         void client.invalidateQueries({ queryKey: [key] });
       }
     },
@@ -219,10 +212,12 @@ export function Editor({ model, initial, save, busy, title = "Save" }: {
 }
 
 
-function Facts({ section }: { section: keyof typeof sections }) {
+export function Facts({ section }: { section: keyof typeof sections }) {
   const path = `/profile/knowledge/${section}`;
   const schema = useQuery(read<Schemas>("/profile/field-schemas"));
-  const records = useQuery({ ...read<Fact[]>(path), refetchInterval: 5000 });
+  const [offset, setOffset] = useState(0);
+  const records = useQuery({ queryKey: [path, offset], queryFn: () => api<Fact[]>(`${path}?offset=${offset}`), refetchInterval: 5000 });
+  const versions = useQuery({ ...read<Cv[]>("/profile/cv/versions"), enabled: !!records.data?.some(r => r.cv_id) });
   const action = useWrite([path]);
   const model = schema.data?.facts[section];
   const [adding, setAdding] = useState(false);
@@ -233,7 +228,12 @@ function Facts({ section }: { section: keyof typeof sections }) {
     {records.data?.filter(record => !["rejected", "superseded"].includes(record.status)).map(record =>
       <details className="phase-record" key={record.id} open={record.status === "pending" || undefined}>
         <summary>{String(record.value[titleField] ?? sections[section])} · {record.status === "pending" ? "Pending verification" : labelFor(record.status)}</summary>
-        {record.reconfirmation_required && <p className="notice">A different master CV is active. Review and reconfirm this fact.</p>}
+        {record.reconfirmation_required && <p className="notice">Your supporting evidence changed. Review and reconfirm this fact.</p>}
+        {record.status === "pending" && <p className="muted">AI suggestion · Check the details before verifying.</p>}
+        {record.status === "pending" && records.data?.some(other => ["verified", "corrected"].includes(other.status) &&
+          (section === "personal" || other.value[titleField] === record.value[titleField])) &&
+          <p role="alert" className="notice">Possible conflict. Compare the verified entry below. {section === "personal" ? "Verifying replaces your previous personal details." : "Reject duplicates."}</p>}
+        {record.cv_id && <small>Source · {versions.data?.find(cv => cv.id === record.cv_id)?.filename ?? "Master CV"}</small>}
         {record.evidence && <blockquote>{record.evidence}</blockquote>}
         {model && <Editor model={model} initial={record.value} busy={action.isPending}
           title={record.status === "pending" ? "Verify fact" : "Save verified fact"} save={(value, done) =>
@@ -243,6 +243,9 @@ function Facts({ section }: { section: keyof typeof sections }) {
           data: record.status === "pending" ? { reject: true } : undefined,
         })}>{record.status === "pending" ? "Reject suggestion" : "Remove fact"}</button>
       </details>)}
+    {(offset > 0 || records.data?.length === 50) && <div className="pagination">
+      <button className="button" disabled={!offset} onClick={() => setOffset(offset - 50)}>Previous</button>
+      <button className="button" disabled={records.data?.length !== 50} onClick={() => setOffset(offset + 50)}>Next</button></div>}
     {model && (adding ? <Editor model={model} initial={{}} title="Add verified fact" busy={action.isPending}
       save={(value, done) => action.mutate({ path, method: "POST", data: { value } }, {
         onSuccess: () => { done(); setAdding(false); },
@@ -264,27 +267,40 @@ export function Settings({ domain, title, proposal }: { domain: string; title: s
   </SectionPanel>;
 }
 
-function useRun(id: string | null) {
+export function useRun(id: string | null) {
   return useQuery({
     ...read<Run>(`/executions/${id}`), enabled: !!id,
     refetchInterval: query => ["succeeded", "failed"].includes(query.state.data?.status ?? "") ? false : 1800,
   });
 }
 
-function RunFeedback({ run }: { run?: Run }) {
+export function RunFeedback({ run }: { run?: Run }) {
   return run && <p role="status" className={run.status === "failed" ? "notice error" : "notice"}>
     {labelFor(run.status)}{run.error_summary && ` · ${run.error_summary}`}
   </p>;
 }
 
-function MasterCv() {
+export function MasterCv({ limit }: { limit?: number }) {
+  const client = useQueryClient();
+  const [picked, pick] = useState<File>();
+  const [uploaded, setUploaded] = useState("");
+  const recent = useQuery({
+    ...read<{id: string; run_type: string; status: string}[]>("/profile/setup/processing"),
+    enabled: !!limit,
+  });
   const path = "/profile/cv";
   const list = useQuery({ ...read<Cv[]>(`${path}/versions`), refetchInterval: 5000 });
   const action = useWrite([`${path}/versions`, "/files"]);
   const [job, setJob] = useState<string | null>(null);
   const [force, setForce] = useState(false);
   const [consent, setConsent] = useState(false);
-  const run = useRun(job);
+  const run = useRun(job ?? recent.data?.find(item => item.run_type.startsWith("cv-"))?.id ?? null);
+  const processing = ["queued", "running"].includes(run.data?.status ?? "");
+  useEffect(() => {
+    if (run.data?.status === "succeeded") {
+      void client.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/profile/") && q.queryKey[0] !== "/profile/setup/processing" });
+    }
+  }, [run.data?.id, run.data?.status, client]);
   function mutate(route: string, method: string, data?: unknown) {
     action.mutate({ path: route, method, data }, { onSuccess: result => {
       const receipt = result as Run | undefined;
@@ -292,30 +308,54 @@ function MasterCv() {
     } });
   }
   return <SectionPanel title="Master CV">
-    <form className="form" onSubmit={event => {
-      event.preventDefault(); const form = event.currentTarget;
-      action.mutate({ path, method: "POST", data: new FormData(form) }, { onSuccess: () => form.reset() });
+    <form className="form" data-unsaved={picked ? true : undefined} onSubmit={event => {
+      event.preventDefault();
+      if (!picked || action.isPending) return;
+      const form = event.currentTarget;
+      const data = new FormData();
+      data.set("file", picked);
+      action.mutate({ path, method: "POST", data }, { onSuccess: result => {
+        setUploaded(picked.name);
+        pick(undefined);
+        form.reset();
+        if (limit) mutate(`${path}/${(result as Cv).id}/extract`, "POST");
+      } });
     }}>
-      <label>PDF or DOCX <input name="file" type="file" required accept=".pdf,.docx" /></label>
-      <button className="button primary" disabled={action.isPending}>Upload master CV</button>
+      <label className="file-drop" onDragOver={event => event.preventDefault()} onDrop={event => {
+        event.preventDefault();
+        if (!action.isPending) pick(event.dataTransfer.files[0]);
+      }}>
+        Drop your CV here or choose a file
+        <input name="file" type="file" accept=".pdf,.docx" disabled={action.isPending}
+          onChange={event => pick(event.target.files?.[0])} />
+        <small>PDF or DOCX{limit && ` · Up to ${limit} MB · Text is extracted privately`}</small>
+        {picked && <strong>{picked.name}</strong>}
+      </label>
+      <button className="button primary" disabled={!picked || processing || action.isPending}>
+        {action.isPending && picked ? "Uploading…" : "Upload master CV"}</button>
+      {picked && <button className="button" type="reset" disabled={action.isPending} onClick={() => pick(undefined)}>Clear selection</button>}
     </form>
-    <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
-      I agree to send extracted CV text to my configured AI provider for parsing.
-    </label>
-    <label className="check"><input type="checkbox" checked={force} onChange={event => setForce(event.target.checked)} />
-      Parse again even if a result already exists
-    </label>
+    {uploaded && <p className="notice success" role="status">{uploaded} uploaded.</p>}
+    {list.data?.length ? <>
+      <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
+        I agree to send extracted CV text to the platform AI service for profile suggestions.
+      </label>
+      {!limit && <label className="check"><input type="checkbox" checked={force} onChange={event => setForce(event.target.checked)} />
+        Parse again even if a result already exists
+      </label>}
+    </> : null}
     <Feedback error={list.error ?? action.error ?? run.error} waiting={list.isPending} />
+    {processing && <p role="status">Processing your CV. You can return later.</p>}
     <RunFeedback run={run.data} />
     <ul className="record-list">{list.data?.map(cv => <li className="phase-record" key={cv.id}>
-      <strong>{cv.filename}</strong> · {cv.active ? "Active" : "Earlier version"} · {cv.extracted ? "Text extracted" : "Awaiting extraction"}
+      <strong>{cv.filename}</strong> · {cv.active ? "Active" : "Inactive"} · {cv.extracted ? "Text extracted" : "Awaiting extraction"}
       <div className="phase-actions">
         <a className="button" href={`/api/v1/files/${cv.file_id}`}>Download</a>
         {!cv.active && <button className="button" disabled={action.isPending} onClick={() =>
           mutate(`${path}/${cv.id}/activate`, "POST")}>Activate</button>}
-        {!cv.extracted && <button className="button" disabled={action.isPending} onClick={() =>
+        {!cv.extracted && <button className="button" disabled={action.isPending || processing} onClick={() =>
           mutate(`${path}/${cv.id}/extract`, "POST")}>Extract text</button>}
-        <button className="button" disabled={action.isPending || !cv.extracted || !consent} onClick={() =>
+        <button className="button" disabled={action.isPending || processing || !cv.extracted || !consent} onClick={() =>
           mutate(`${path}/${cv.id}/parse`, "POST", { consent, force })}>Parse with AI</button>
         {!cv.active && <button className="button" disabled={action.isPending} onClick={() => {
           if (window.confirm("Delete the original file for this CV version?")) mutate(`${path}/${cv.id}`, "DELETE");
@@ -436,7 +476,7 @@ export function CandidateReadiness() {
         {" "}{value.ready_for_assessment ? "Profile ready for future assessments" : "Profile setup or verification required"}</p>
       <details><summary className="text-link">Assessment configuration</summary><p>AI provider {labelFor(value.provider_status).toLowerCase()}{value.model && ` · ${value.model}`} ·
         {" "}{labelFor(value.mode)} mode · Threshold {value.threshold === null ? "unset" : `${value.threshold}%`}</p></details>
-      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : `step ${value.onboarding.step} of 10`}. Job discovery is available under Jobs. Track execution under Applications.</p>
+      <p>Onboarding {value.onboarding.confirmed ? "confirmed" : value.onboarding.guided_step ? `step ${value.onboarding.guided_step} of 4` : "in progress"}. Job discovery is available under Jobs. Track execution under Applications.</p>
     </>}
   </SectionPanel>;
 }
@@ -448,49 +488,6 @@ export function DocumentSettings() {
   </>;
 }
 
-function Onboarding({ legacy }: { legacy: React.ReactNode }) {
-  const state = useQuery(read<Readiness>("/profile/completeness"));
-  const write = useWrite();
-  const step = state.data?.onboarding.step ?? 1;
-  const confirmed = state.data?.onboarding.confirmed ?? false;
-  function jump(next: number, done = confirmed) {
-    if (!confirmDiscard()) return;
-    write.mutate({ path: "/preferences/onboarding", method: "PUT", data: { step: next, confirmed: done } });
-  }
-  const wizard = {
-    1: <>{legacy}<Facts section="personal" /></>, 2: <><MasterCv /><DocumentLibrary onboarding /></>,
-    3: <>{(["employment", "education", "certifications", "skills", "projects", "achievements"] as const)
-      .map(section => <Facts key={section} section={section} />)}<Facts section="work-authorization" />
-      <Facts section="screening-answers" /></>,
-    4: <><Facts section="languages" /><Facts section="work-authorization" /></>,
-    5: <><JobPreferences /><LocationPreferences /></>, 6: <Assessment />,
-    7: <Settings domain="documents" title="Application documents" />,
-    8: <><Settings domain="automation" title="Automation policies" /><Settings domain="sources" title="Job sources" />
-      </>,
-    9: <SectionPanel title="Optional connected accounts"><p>You can continue without connecting an external account.</p>
-      <Link className="text-link" href="/integrations?tab=email">Connect Gmail</Link>
-      <Link className="text-link" href="/integrations?tab=notifications">Set up notifications</Link>
-    </SectionPanel>, 10: <CandidateReadiness />,
-  } as Record<number, React.ReactNode>;
-  return <>
-    <SectionPanel title={`Step ${step} of 10 · ${steps[step - 1]}`}>
-      <label>Go to step<select value={step} disabled={write.isPending} onChange={event => jump(Number(event.target.value))}>
-        {steps.map((name, index) => <option key={name} value={index + 1}>{name}</option>)}
-      </select></label>
-      <Feedback error={write.error} saved={write.isSuccess} />
-    </SectionPanel>
-    <div className="phase-content" key={step}>{wizard[step]}</div>
-    <div className="phase-actions">
-      {step > 1 && <button className="button" disabled={write.isPending} onClick={() => jump(step - 1)}>Back</button>}
-      {step < 10 && <button className="button primary" disabled={write.isPending} onClick={() => jump(step + 1)}>
-        {step === 9 ? "Continue to review" : "Save progress and continue"}
-      </button>}
-      {step === 10 && <button className="button primary" disabled={write.isPending}
-        onClick={() => jump(10, true)}>Confirm verified profile</button>}
-    </div>
-  </>;
-}
-
 export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
   return <div className="phase-content">
     <Heading title="My profile" description="Manage your verified facts, master CV, and onboarding." />
@@ -499,7 +496,7 @@ export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
         <CandidateReadiness />
         <div className="phase-actions">
           <a className="button" href="/api/v1/profile/export" download="careerpilot-profile.json">Export profile</a>
-          <Link className="button primary" href="/profile?tab=onboarding">Open onboarding</Link>
+          <Link className="button primary" href="/setup">Open onboarding</Link>
         </div>
       </> },
       { id: "personal", label: "Personal", content: <>{legacy}<Facts section="personal" /></> },
@@ -508,7 +505,6 @@ export function CandidateProfile({ legacy }: { legacy: React.ReactNode }) {
       { id: "languages", label: "Languages", content: <Facts section="languages" /> },
       { id: "documents", label: "Documents", content: <><DocumentLibrary /><details className="panel" open><summary>Master CV versions</summary><MasterCv /></details></> },
       { id: "eligibility", label: "Eligibility", content: <><Facts section="work-authorization" /><Facts section="screening-answers" /></> },
-      { id: "onboarding", label: "Onboarding", content: <Onboarding legacy={legacy} /> },
     ]} />
   </div>;
 }

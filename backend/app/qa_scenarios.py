@@ -236,8 +236,10 @@ def session_check(page, origin, account):
     browser_step("password-change-submit", "Password change response completes.", change_password)
     browser_step(
         "dashboard-ready",
-        "Home heading visible after password replacement.",
-        lambda: expect(page.get_by_role("heading", name="Home", exact=True)).to_be_visible(),
+        "Guided setup visible after password replacement.",
+        lambda: expect(
+            page.get_by_role("heading", name="Your profile", exact=True)
+        ).to_be_visible(),
     )
     actor = request(context, origin, "/auth/me", step="new-session")
     assert_session_state("workspace-role", actor, "role", "admin")

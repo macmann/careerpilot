@@ -479,7 +479,11 @@ def get_config(domain: str, actor: Actor, db: DB):
         raise HTTPException(404, "Unknown configuration domain")
     if domain in PLATFORM_DOMAINS and not actor.platform_admin:
         raise HTTPException(403, "Managed by the platform administrator")
-    return configuration(db, candidate(db, actor), domain)
+    values = configuration(db, candidate(db, actor), domain)
+    if domain == "onboarding":
+        # Legacy clients PUT this response back through the strict ten-step schema.
+        return {key: values[key] for key in DOMAINS[domain].model_fields}
+    return values
 
 
 @router.put("/preferences/{domain}")

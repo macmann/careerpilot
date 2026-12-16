@@ -187,3 +187,7 @@ Attachment recommendations recognize explicit certification evidence requests in
 ## UX-01
 
 Five candidate destinations, two management links, a separate administrator view and shared presentation components are implemented on the Phase 11.7.3 baseline. See [design system, route map and local validation](UX_01_DESIGN_SYSTEM_AND_NAVIGATION.md). Production UX review, live integration acceptance and authorization for real automatic submission remain outstanding.
+
+## UX-02
+
+[Guided candidate onboarding](UX_02_GUIDED_CANDIDATE_ONBOARDING.md) replaces the ten-screen wizard with four steps. The candidate sidebar control is now in the header. Completion and agent activation are separate operations. Local results include 154 backend passes with 15 fixture skips, 14 Chromium passes, and 17 local HTTPS Full QA passes with 15 blocked checks. Production review, live services, private browser fixtures and human usability timing remain open.

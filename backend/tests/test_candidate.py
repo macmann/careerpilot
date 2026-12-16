@@ -193,11 +193,27 @@ def test_cv_provider_and_review(client, account, monkeypatch):  # noqa: F811
         == "verified"
     )
 
+    # A second interpretation of the same evidence cannot replace an approved skill.
+    duplicate = client.post(parse, headers=headers, json={"consent": True, "force": True}).json()
+    process.run(duplicate["id"])
+    setup = client.get(f"{ROOT}/profile/setup").json()
+    assert setup["groups"]["skills"]["pending"] == 1
+    assert len(setup["groups"]["skills"]["verified"]) == 1
+    assert "work-authorization" not in setup["groups"]
+    suggestion = next(row for row in client.get(knowledge).json() if row["status"] == "pending")
+    assert (
+        client.put(
+            f"{knowledge}/{suggestion['id']}", headers=headers, json={"reject": True}
+        ).json()["status"]
+        == "rejected"
+    )
+    reviewed = client.get(f"{ROOT}/profile/setup").json()["groups"]["skills"]
+    assert reviewed == {"pending": 0, "verified": [fact["value"]]}
     client.put(f"{ROOT}/preferences/ai-budgets", headers=headers, json={"token_limit": 1})
     retry = client.post(parse, headers=headers, json={"consent": True, "force": True}).json()
     process.run(retry["id"])
     assert "token bound" in client.get(f"{ROOT}/executions/{retry['id']}").json()["error_summary"]
-    assert len(client.get(f"{ROOT}/integrations/ai/usage").json()) == 1
+    assert len(client.get(f"{ROOT}/integrations/ai/usage").json()) == 2
 
     owner_file = client.get(f"{path}/versions").json()[0]["file_id"]
     assert client.get(f"{ROOT}/files/{owner_file}").content == original
@@ -262,6 +278,17 @@ def test_preference_proposal_requires_confirmation(client, account, monkeypatch)
     assert execution["status"] == "succeeded", execution
     assert execution["result"]["changed_confirmed_fields"] == ["roles"]
     assert execution["result"]["ambiguities"] == ["What does flexible mean?"]
+    assert client.get(f"{ROOT}/preferences/jobs").json()["roles"] == ["Operations manager"]
+    draft = {"consent": False, "draft": "Explore hybrid work."}
+    assert (
+        client.post(f"{ROOT}/preferences/interpret", headers=headers, json=draft).status_code == 422
+    )
+    draft["consent"] = True
+    second = client.post(f"{ROOT}/preferences/interpret", headers=headers, json=draft).json()["id"]
+    assert second != run
+    process.run(second)
+    assert client.get(f"{ROOT}/executions/{second}").json()["status"] == "succeeded"
+    assert client.get(f"{ROOT}/preferences/instructions").json()["text"].startswith("Maybe")
     assert client.get(f"{ROOT}/preferences/jobs").json()["roles"] == ["Operations manager"]
 
 

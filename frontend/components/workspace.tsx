@@ -137,6 +137,7 @@ export function Dashboard() {
   const actions = useActionRequired();
   const loaded = profile.isSuccess && settings.isSuccess;
   const metric = (value: number | undefined, waiting: boolean) => waiting ? "…" : value ?? "Unavailable";
+  const progress = useApi<{ onboarding: { confirmed: boolean; guided_step?: number } }>("/profile/completeness");
   const tiles = [
     { title: "Discovered vacancies", value: metric(jobs.data?.vacancies, jobs.isPending),
       detail: "Unique vacancies in your workspace", icon: ScanSearch, href: "/jobs" },
@@ -151,6 +152,11 @@ export function Dashboard() {
     {health.data && Object.values(health.data).includes(false) && <p className="notice error" role="alert">
       Some updates may be delayed. Check your <Link className="text-link" href="/agent">agent activity</Link> or contact your administrator if this continues.
     </p>}
+    {progress.data && !progress.data.onboarding.confirmed && <section className="panel resume-setup">
+      <div><h2>Finish setting up JobRovo</h2><p>Review your profile, career goals and automation before activating.
+        {progress.data.onboarding.guided_step && ` Step ${progress.data.onboarding.guided_step} of 4.`}</p></div>
+      <Link href="/setup" className="button primary">Continue setup <ArrowRight size={16} /></Link>
+    </section>}
     <div className="metric-grid">{tiles.map(({ title, value, detail, icon: Icon, href }) =>
       <Link className="panel metric" key={title} href={href}><div><span className="tile-icon"><Icon size={20} aria-hidden="true" /></span><ArrowRight size={16} aria-hidden="true" /></div>
         <h2>{title}</h2><strong>{value}</strong><p>{detail}</p></Link>)}</div>
