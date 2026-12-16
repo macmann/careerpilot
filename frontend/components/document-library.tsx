@@ -90,7 +90,7 @@ function Upload({ replacement }: { replacement?: Document }) {
     },
   });
   const select = (files: FileList) => setPicked(Array.from(files).slice(0, replacement ? 1 : 10));
-  return <form className="form" onSubmit={event => {
+  return <form className="form" data-unsaved={picked.length ? true : undefined} onSubmit={event => {
     event.preventDefault();
     upload.mutate();
   }}>
@@ -111,6 +111,11 @@ function Upload({ replacement }: { replacement?: Document }) {
     <button className="button primary" disabled={!picked.length || upload.isPending}>
       {upload.isPending ? "Uploading…" : replacement ? "Upload replacement and archive original" : "Upload documents"}
     </button>
+    {!!picked.length && <button type="button" className="button" disabled={upload.isPending} onClick={event => {
+      setPicked([]);
+      const field = event.currentTarget.form?.querySelector<HTMLInputElement>("input[type=file]");
+      if (field) field.value = "";
+    }}>Clear selection</button>}
     {!!feedback.length && <ul className="record-list" role="status">{feedback.map(text => <li key={text}>{text}</li>)}</ul>}
   </form>;
 }

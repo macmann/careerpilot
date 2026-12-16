@@ -187,17 +187,16 @@ test("persists Phase 02 onboarding and edits verified candidate facts", async ({
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("link", { name: "My profile", exact: true }).click();
   await page.getByRole("link", { name: "Open onboarding" }).click();
-  await page.getByLabel("Go to step").selectOption("4");
-  await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
+  await page.locator(".setup-group > summary").filter({hasText:"Languages"}).click();
   await page.getByRole("region", { name: "Languages", exact: true }).getByRole("button", { name: "Add fact" }).click();
   await page.getByLabel("Name", { exact: true }).fill("German");
   await page.getByRole("combobox", { name: "Level", exact: true }).selectOption("A1");
   await page.getByRole("button", { name: "Add verified fact" }).click();
   await expect(page.getByText("German · Verified")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Step 4 of 10 · Languages" })).toBeVisible();
+  await page.locator(".setup-group > summary").filter({hasText:"Languages"}).click();
   await expect(page.getByText("German · Verified")).toBeVisible();
-  await page.getByLabel("Go to step").selectOption("6");
+  await page.goto("/settings?tab=assessment");
   await page.getByLabel("Minimum", { exact: true }).fill("75");
   const threshold = page.getByRole("region", { name: "Professional JD Matching · Minimum score", exact: true });
   // Scope the save to the threshold editor rather than the independent policy forms.
@@ -587,7 +586,10 @@ test("keeps candidate routes, decisions and appearance separate from platform ac
     if (!process.env.UX_SCREENSHOTS) return;
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: `${process.env.UX_SCREENSHOTS}/${name}.png`, fullPage: !name.startsWith("drawer") });
+    if (/^\d/.test(name)) await page.evaluate(() => window.scrollTo(0,0));
+    // Include the complete form in long captures and the live sticky bar in viewport shots.
+    const viewport = name.startsWith("drawer") || name.endsWith("-viewport");
+    await page.screenshot({ path: `${process.env.UX_SCREENSHOTS}/${name}.png`, fullPage: !viewport, style: viewport ? undefined : ".setup-footer { position: static !important }" });
   };
   const fit = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
@@ -628,13 +630,123 @@ test("keeps candidate routes, decisions and appearance separate from platform ac
   await page.getByLabel("New password").fill(crypto.randomUUID());
   await page.getByRole("button", { name: "Change password" }).click();
 
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true, level: 1 });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(heading("Your profile")).toBeVisible();
+  const started = Date.now();
+  await capture("01-entry");
+  await capture("01-entry-viewport");
+  await button("Continue").click();
+  await expect(page.getByText(/Verify personal details/)).toBeVisible();
+  await button("Save and exit").click();
+  await page.getByRole("link", { name: "Continue setup" }).click();
+  await page.getByLabel("Drop your CV").setInputFiles("tests/fixtures/analyst.pdf");
+  await capture("02-upload");
+  await button("Upload master CV").click();
+  await expect(page.getByText(/Active · Text extracted/)).toBeVisible({timeout:30000});
+  await expect(button("Parse with AI")).toBeDisabled();
+  let processing = true;
+  await page.route("**/api/v1/profile/cv/*/parse", async route => {
+    expect(route.request().postDataJSON().consent).toBe(true);
+    await route.fulfill({ json: { id:"controlled-parse", status:"queued" } });
+  });
+  await page.route("**/api/v1/executions/controlled-parse", route => route.fulfill({
+    json: { id:"controlled-parse", status:processing ? "running" : "succeeded" },
+  }));
+  await page.getByLabel(/I agree to send extracted/).check();
+  await button("Parse with AI").click();
+  await expect(page.getByText(/Processing your CV/)).toBeVisible();
+  await capture("03-processing");
+  processing = false;
+  await expect(button("Parse with AI")).toBeEnabled();
+  for (const [section, label, value] of [["Personal Details","Full name","Mia König"],["Skills","Name","Financial reporting"],["Languages","Name","English"]]) {
+    const group = page.locator(".setup-group > summary").filter({hasText:section}).locator("..");
+    await group.locator(":scope > summary").click();
+    await group.getByText("Add fact", {exact:true}).click();
+    await group.getByLabel(label,{exact:true}).fill(value);
+    if(section==="Languages") await group.getByRole("combobox",{name:"Level",exact:true}).selectOption("C1");
+    await button("Add verified fact").click();
+    await expect(group.getByText(value+" · Verified")).toBeVisible();
+  }
+  await expect(page.getByText(/3 verified · 0 pending/)).toBeVisible();
+  await capture("04-facts");
+  await button("Continue").click();
+  await expect(heading("Career goals")).toBeVisible();
+  const instructions = "Finance analyst in Germany, preferably hybrid. Flexible on seniority.";
+  await page.getByLabel("Describe your ideal role").fill(instructions);
+  await capture("05-goals");
+  await fit(360);
+  await capture("05-goals-mobile-viewport");
+  await fit(1280);
+  let fail = true;
+  await page.route("**/api/v1/preferences/interpret", async route => {
+    expect(route.request().postDataJSON()).toEqual({consent:true,draft:instructions});
+    await route.fulfill(fail ? {status:503,json:{detail:"Try later"}} : {json:{id:"controlled-goals"}});
+  });
+  await page.route("**/api/v1/executions/controlled-goals", route => route.fulfill({json:{
+    status:"succeeded", result:{ proposal:{roles:["Finance analyst"],arrangements:["hybrid"]}, ambiguities:["Which seniority levels?"] },
+  }}));
+  await button("Send to AI for suggestions").click();
+  await expect(page.getByText(/continue manually/)).toBeVisible();
+  fail = false;
+  await button("Send to AI for suggestions").click();
+  await expect(page.getByText(/Please clarify/)).toBeVisible();
+  await expect(page.getByLabel("Target roles")).toHaveValue("");
+  await button("Copy preferences for review").click();
+  await page.getByLabel("Country code or name").fill("Germany");
+  await button("Add country").click();
+  await expect(page.getByLabel("Nationwide search")).toBeChecked();
+  await page.getByLabel("Minimum match").fill("81");
+  await capture("06-strategy");
+  await page.route("**/api/v1/profile/setup", route=>route.fulfill({status:401,json:{}}),{times:1});
+  await button("Continue").click();
+  await expect(page.getByText(/Your session expired/)).toBeVisible();
+  await page.route("**/api/v1/profile/setup", route=>route.fulfill({status:503,json:{detail:"Temporary outage"}}),{times:1});
+  await button("Continue").click();
+  await expect(page.getByText("Save failed",{exact:true})).toBeVisible();
+  await expect(page.getByLabel("Target roles")).toHaveValue("Finance analyst");
+  await button("Continue").click();
+  await expect(heading("Automation")).toBeVisible();
+  await page.reload();
+  await expect(heading("Automation")).toBeVisible();
+  await capture("07-automation");
+  await expect(page.getByLabel(/Prepare applications for me/)).toBeChecked();
+  await page.getByLabel("Account menu").click();
+  await button("Dark").click();
+  for (const width of [1440,1024,768,390,360,1280]) {
+    await fit(width);
+    if(width===360 || width===1280) await capture("07-dark-"+width);
+  }
+  await page.getByLabel("Account menu").click();
+  await button("Light").click();
+  await button("Continue").click();
+  await expect(heading("Review and activate")).toBeVisible();
+  await expect(page.getByText(/Match threshold · 81%/)).toBeVisible();
+  await capture("08-review");
+  await fit(390);
+  await capture("09-blockers");
+  await button("Complete setup").click();
+  await expect(page.getByText("Setup complete. Your agent is not active.")).toBeVisible();
+  await expect(button("Activate JobRovo")).toHaveCount(0);
+  console.log("Automated setup including captures and recovery (ms)",Date.now()-started);
+  await fit(1280);
+  await capture("10-complete");
+  await page.getByRole("link",{name:"Return home"}).click();
+  await expect(heading("Home")).toBeVisible();
+  await page.reload();
+  await expect(heading("Home")).toBeVisible();
+  await expect(page.getByRole("link",{name:"Continue setup"})).toHaveCount(0);
+
   const main = page.getByRole("navigation", { name: "Main navigation" });
   const manage = page.getByRole("navigation", { name: "Manage", exact: true });
   await expect(main.getByRole("link")).toHaveCount(5);
   await expect(manage.getByRole("link")).toHaveCount(2);
   await expect(page.getByRole("link", { name: "Platform administration" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(button("Collapse sidebar")).toHaveAttribute("title", "Collapse sidebar");
+  await button("Collapse sidebar").press("Enter");
+  await expect(button("Expand sidebar")).toHaveAttribute("title", "Expand sidebar");
   await expect(main.getByRole("link", { name: "Home" })).toBeVisible();
+  await capture("collapsed-light");
   await page.getByRole("button", { name: "Expand sidebar" }).click();
   for (const name of ["Home", "Decisions", "Jobs", "Applications", "Recruitment", "My profile", "Settings"]) {
     const link = page.locator("aside").getByRole("link", { name, exact: true });
@@ -666,6 +778,9 @@ test("keeps candidate routes, decisions and appearance separate from platform ac
   await page.getByLabel("Account menu").click();
   await page.getByRole("button", { name: "Dark" }).click();
   await capture("Home-dark");
+  await button("Collapse sidebar").click();
+  await capture("collapsed-dark");
+  await button("Expand sidebar").click();
   await fit(390);
   await page.getByRole("button", { name: "Open navigation" }).click();
   await capture("drawer-dark");

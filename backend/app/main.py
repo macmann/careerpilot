@@ -31,6 +31,7 @@ from app.qa import router as qa_router
 from app.recruitment_api import router as recruitment_router
 from app.resources import router as resources
 from app.security import bootstrap
+from app.setup import router as setup_router
 
 logger = service_logger("backend")
 
@@ -148,6 +149,7 @@ app.include_router(assessment_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(gmail_router, prefix="/api/v1")
 app.include_router(integrations_router, prefix="/api/v1")
+app.include_router(setup_router, prefix="/api/v1")
 app.include_router(candidate_router, prefix="/api/v1")
 app.include_router(candidate_jobs_router, prefix="/api/v1")
 app.include_router(ai_provider_router, prefix="/api/v1")

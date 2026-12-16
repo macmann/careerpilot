@@ -3,7 +3,7 @@
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ArrowLeft, Bell, Bot, ChevronDown, ChevronRight, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Shield, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, type Identity } from "@/lib/api";
 import { primary, secondary, workspaceArea } from "@/lib/navigation";
@@ -33,9 +33,11 @@ function WorkspaceFrame({ initialIdentity, children }: { initialIdentity: Identi
   const drawer = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const path = usePathname();
+  const router = useRouter();
+  const focused = path === "/setup";
   const admin = path === "/administration" && identity.platform_admin;
   const { root, route, title, links } = workspaceArea(path);
-  const enabled = !admin && !identity.must_change_password;
+  const enabled = !focused && !admin && !identity.must_change_password;
   const online = useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline(), () => true);
   const agent = useAgent(enabled);
   const inbox = useActionRequired(enabled);
@@ -71,18 +73,19 @@ function WorkspaceFrame({ initialIdentity, children }: { initialIdentity: Identi
     }
   }
 
+  const toggle = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const sidebar = (mobile: boolean) => <>
+    <div className="rail-header">
     <Link className="sidebar-brand" href="/" aria-label="JobRovo home" onClick={() => drawer.current?.close()}><Brand /></Link>
     {mobile && <button className="icon-button close-mobile" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={20} /></button>}
+    {!mobile && (<button className="icon-button desktop-toggle" aria-label={toggle} title={toggle}
+        aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>)}
+    </div>
     <CandidateLinks count={count} state={state} status={status} root={root} close={() => drawer.current?.close()} />
     {identity.platform_admin && <Link className="nav-link platform-link" href="/administration" title="Platform administration"
       aria-label="Platform administration" onClick={() => drawer.current?.close()}>
       <Shield size={18} /><span className="sidebar-text">Platform administration</span>
     </Link>}
-    {!mobile && <div className="sidebar-bottom">
-      <button className="icon-button desktop-toggle" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
-    </div>}
   </>;
 
   return <IdentityContext.Provider value={identity}>
@@ -90,24 +93,34 @@ function WorkspaceFrame({ initialIdentity, children }: { initialIdentity: Identi
       <Brand variant="full" />
       <div className="panel"><h1>Secure your account</h1>
         <p className="muted">Change your temporary password to open your workspace.</p>
-        <PasswordChange onChange={setIdentity} /><button className="button" onClick={logout}>Sign out</button>
+        <PasswordChange onChange={async next => {
+          if (!next.platform_admin) {
+            try {
+              const progress = await api<{ onboarding: { confirmed: boolean } }>("/profile/completeness");
+              if (!progress.onboarding.confirmed && await api("/profile") === null) router.replace("/setup");
+            } catch {
+              // Home retains a setup link when the first profile check is unavailable.
+            }
+          }
+          setIdentity(next);
+        }} /><button className="button" onClick={logout}>Sign out</button>
         {error && <p role="alert">{error}</p>}
       </div>
-    </main> : <div className={`shell ${admin ? "platform" : collapsed ? "collapsed" : ""}`}>
+    </main> : <div className={`shell ${focused ? "focused" : admin ? "platform" : collapsed ? "collapsed" : ""}`}>
       <a href="#workspace-main" className="skip-link">Skip to content</a>
-      {!admin && <><aside className="sidebar">{sidebar(false)}</aside>
+      {!admin && !focused && <><aside className="sidebar">{sidebar(false)}</aside>
       <dialog ref={drawer} id="mobile-navigation" className="navigation-drawer" aria-label="Workspace navigation"
         onClick={(event) => { if (event.target === event.currentTarget) drawer.current?.close(); }}>
         <div className="drawer-content">{sidebar(true)}</div>
       </dialog></>}
       <div className="main-area">
         <header className="topbar">
-          {admin ? <Link className="text-link" href="/"><ArrowLeft size={18} />Candidate workspace</Link> :
+          {focused ? <Link href="/" aria-label="JobRovo home"><Brand /></Link> : admin ? <Link className="text-link" href="/"><ArrowLeft size={18} />Candidate workspace</Link> :
           <div className="breadcrumbs"><button className="icon-button mobile-toggle" aria-label="Open navigation"
             aria-haspopup="dialog" aria-controls="mobile-navigation" onClick={() => drawer.current?.showModal()}><Menu size={21} /></button>
             <span>Workspace</span><ChevronRight size={14} /><strong>{title}</strong></div>}
           <div className="top-actions">
-            {!admin && <ActionLink count={count} />}
+            {!admin && !focused && <ActionLink count={count} />}
             <details className="popover" ref={account} onKeyDown={event => {
               if (event.key === "Escape") {
                 event.currentTarget.open = false;

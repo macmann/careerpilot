@@ -1,0 +1,52 @@
+# UX-02 · Guided candidate onboarding
+
+Based on main at `58286074d571cd922535356b33424d77941c8ef4`, including UX-01 and the Phase 11.7.3 readiness changes. No Compose, dependency or database migration changes.
+
+## Candidate journey
+
+After mandatory password replacement, a new candidate without a workspace profile or confirmed onboarding enters `/setup`. Platform administrators keep their existing entry. Home offers **Continue setup** while incomplete. **My profile → Open onboarding** also works for returning candidates. Old `/profile?tab=onboarding` links redirect to the new route.
+
+The previous ten screens split related data across many stops. Four steps now group decisions by what the candidate needs to accomplish. The focused layout retains the brand, appearance menu, account security and sign-out. The progress control links to visited steps. Back warns about unsaved edits. Save and exit persists the current position. Fact editors and selected files must be saved, uploaded or cleared first.
+
+1. **Your profile** accepts a PDF or DOCX master CV, supported additional documents or manual details. The server supplies the file size limit. Upload queues local text extraction. The first CV becomes active and later versions require explicit activation. AI parsing needs separate consent. Review each pending suggestion against its excerpt and source where available. Verify, correct or reject it. Check conflicts against existing records and reconfirm changed evidence. The required minimum is personal details, professional evidence such as a skill and a language, with pending and reconfirmation items resolved. Residence, proficiency and authorization are distinct. Missing authorization never establishes eligibility.
+2. **Career goals** accepts free text or structured entry. The optional AI action sends the draft and confirmed preferences for a proposal. Review ambiguities before copying supported preferences into the form. Unlisted instructions and proposed restrictions require manual review. A failed AI call leaves manual controls available. Choose countries by name and optionally narrow to cities and radii. Preferred arrangements remain flexible. Geographic restrictions, mandatory salary and treatment of unknown salary require explicit choices. The suggested professional threshold is 75% when unset. Existing thresholds are retained. Mandatory language and eligibility checks remain independent.
+3. **Automation** maps Find jobs for me to `assessment` and Prepare applications for me to `preparation`. The latter is suggested for new candidates when permitted. The summary distinguishes document preparations from submissions. The existing policy controls permitted modes, time zone, operating window, frequency and workload. Advanced controls stay in Settings. Existing active and fixture-authorized configurations cannot be edited through this form. Autopilot is unavailable. Matching needs its own consent.
+4. **Review and activate** summarizes verified facts, search targets, restrictions, threshold, mode, schedule, effective limits and notification states. Edit links return to individual steps. The connections panel links to the existing read-only Gmail OAuth, Telegram pairing and source management flows. Gmail and Telegram may be skipped. Complete setup saves confirmation even if a platform service is unavailable. Activation requires an explicit second action and a confirmed active response before returning Home.
+
+## Readiness, storage and security
+
+The existing agent service checks candidate ownership, scheduling, workspace execution, an authorized discovery source, profile readiness, a connected AI service and assessment consent for the two offered modes. Preparation also requires an active master CV. Missing geographic targets are a warning. A platform restriction can remove an option. No setup action grants permission to contact recruiters or submit applications.
+
+| API under /api/v1 | Purpose |
+| --- | --- |
+| GET /profile/setup | Load the current step, saved settings, verified summaries, counts, effective limits and readiness. |
+| GET /profile/setup/processing | Recover recent candidate job identifiers and states without returning private document text. |
+| PUT /profile/setup | Save progress and approved domain changes atomically under a candidate lock. Stale revisions fail with HTTP 409. Final review also checks a fingerprint covering facts, CV and blockers. |
+| POST /profile/setup/activate | Check confirmation, review freshness, stopped or paused state and allowed mode. Delegate to the existing activation service. |
+| POST /preferences/interpret | Accept optional draft text with consent. Omitting the draft uses saved instructions. The proposal does not write preference settings. |
+
+The existing onboarding version stores `guided_step`, `completed`, `confirmed` and legacy step 1, 5, 8 or 10. Legacy GET exposes only step and confirmation. A legacy save without guided fields resumes from domain state. Confirmed records initially open review. Incomplete records start with missing or pending profile data, then missing roles or threshold, then automation or review according to saved policy and prior progress. Viewing setup makes no changes. Existing document versions, evidence, approval checks, private storage and agent execution remain under their original services.
+
+The same session, CSRF, workspace and candidate checks apply. The guided API accepts no candidate identifier from the caller. Processing uses existing owner-scoped jobs, structured validation, shared provider routing, budgets and rate limits. AI requests can persist draft content in the private job context. The browser keeps unsaved values in memory. An expired session offers sign-in. Reloading or leaving can lose uncommitted changes. Save and exit is the durable recovery path. An in-flight job can finish independently. A preference proposal can be requested again if its review screen was closed.
+
+## Navigation and visual review
+
+The desktop header places a keyboard-accessible panel button beside the wordmark and below the compact mark when collapsed. Its title and accessible name change between Collapse sidebar and Expand sidebar. Mobile keeps the drawer close control. Administration uses its own section navigation and return link.
+
+Reviewed synthetic Chromium captures for [profile and goals](screenshots/ux-02/profile-goals.jpg), [automation and review](screenshots/ux-02/automation-review.jpg), [mobile](screenshots/ux-02/mobile.jpg) and [navigation](screenshots/ux-02/navigation.jpg). The logo and toggle remain separate in both themes. The mobile review label wraps and the action row fits at 360 px. Optional profile sections keep initial entry compact, though detailed forms and review still require scrolling. Full-page captures position the sticky footer at the document end to avoid covering fields. Viewport captures show its normal behavior. The accompanying JobRovo-UX-02.zip contains 20 synthetic PNGs.
+
+## Local validation
+
+- Fresh disposable PostgreSQL 17 and Redis 7, Alembic upgrade and schema check succeeded. Ruff passed for changed Python files. Backend pytest recorded 154 passed, 15 skipped for private, adaptive and graphical fixture services, plus a Starlette test client deprecation warning. The final targeted rerun passed all 13 setup and candidate tests including rejection of a repeated suggestion without losing verified evidence.
+- TypeScript, ESLint and Next.js production build passed. All 14 workspace tests passed in Chromium over trusted local HTTPS. Width checks included 1440, 1280, 1024, 768, 390 and 360 px. Tests covered first login, validation, exit and resume, local PDF extraction, consent, controlled interpretation, ambiguity, manual fallback, 401 and 503 responses, retry, threshold restoration, skipped integrations, blocked activation, themes and navigation. The backend tested explicit activation with controlled dependencies.
+- Local HTTPS Full QA recorded 17 passed, zero failed and 15 blocked out of 32. Thirteen require separate suites, one requires the private browser deployment and one requires authorized live integrations. The report remains release-blocked. Three additional authentication runs passed, including session replacement, access denial and logout checks. Controlled diagnostic classification checks passed. The password-change landing assertion now expects Your profile.
+- The automated synthetic journey took 12.096 seconds from the first profile heading through completion, including captures, retries and reload. It used 38 scripted interactions counting each click, fill, selection, checkbox, file choice or reload once. It entered three verified facts, used controlled AI responses and stopped before activation. Human reading, manual correction and external service delays remain unmeasured. The five-to-ten-minute human target is unverified.
+- Tests used local processes with a production frontend build. Docker fixture builds were omitted due to limited disk space. No live AI spend, real submissions or production deployment occurred.
+
+## Files and verification after deployment
+
+Backend changes are in `backend/app/{setup,main,candidate,candidate_jobs,qa_scenarios}.py` and `backend/tests/{test_setup,test_candidate}.py`. Frontend changes cover the setup and dynamic workspace routes, global styles, the setup, shell, workspace, candidate, document-library and integrations components, `tests/workspace.spec.ts` and the synthetic analyst PDF. Architecture and implementation status link to this document.
+
+After an authorized deployment to jobrovo.online, verify the deployed revision, worker and scheduler readiness, then run authentication QA. Use a disposable candidate to change the temporary password, upload a synthetic CV, confirm facts and resume after sign-out. Check both themes and sidebar states. Save a search with a flexible preference and a mandatory rule. Confirm the review values after reload. Complete setup with a missing prerequisite and verify the stopped agent. Check an existing confirmed candidate retains their active CV, threshold, schedule and agent state. Test activation only with an authorized, isolated account and permitted services. Review the real deployment with the owner before production acceptance.
+
+UX-03 retains the full Home redesign, including clearer delegation status, next actions and ongoing activity. Live provider acceptance, production automatic applications and the later decision workflows remain separate work.

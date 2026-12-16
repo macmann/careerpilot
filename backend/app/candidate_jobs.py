@@ -335,7 +335,7 @@ def publish(run_id):
     return True
 
 
-def enqueue(task, actor, correlation, cv_id=None, force=False, document_id=None):
+def enqueue(task, actor, correlation, cv_id=None, force=False, document_id=None, draft=None):
     rate_limit(f"candidate-jobs:{actor.user_id}", 30, 3600)
     with engine.begin() as db:
         owner = candidate(db, actor, lock=True, create=True)
@@ -358,7 +358,9 @@ def enqueue(task, actor, correlation, cv_id=None, force=False, document_id=None)
         if task == "cv-parsing" and not record.extracted_text:
             raise HTTPException(409, "Extract the master CV text before parsing")
         if task == "preference-interpretation":
-            instructions = configuration(db, owner, "instructions")["text"]
+            instructions = (
+                configuration(db, owner, "instructions")["text"] if draft is None else draft
+            )
             if not instructions:
                 raise HTTPException(422, "Save natural language instructions first")
             context["instructions"] = instructions
@@ -476,11 +478,21 @@ def queue_parsing(cv_id: UUID, data: ParseRequest, request: Request, actor: Acto
     return enqueue("cv-parsing", actor, request.state.correlation, cv_id, data.force)
 
 
+class InterpretationRequest(ParseRequest):
+    draft: str | None = Field(None, min_length=1, max_length=12000)
+
+
 @router.post("/preferences/interpret", status_code=202)
-def queue_interpretation(data: ParseRequest, request: Request, actor: Actor):
+def queue_interpretation(data: InterpretationRequest, request: Request, actor: Actor):
     if not data.consent:
         raise HTTPException(422, "Confirm sending your preferences to the selected AI provider")
-    return enqueue("preference-interpretation", actor, request.state.correlation, force=data.force)
+    return enqueue(
+        "preference-interpretation",
+        actor,
+        request.state.correlation,
+        force=data.force,
+        draft=data.draft,
+    )
 
 
 def run_task(db, job, run):
