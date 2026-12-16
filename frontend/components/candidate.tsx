@@ -20,7 +20,7 @@ export type Schema = {
 type Schemas = { facts: Record<string, Schema>; settings: Record<string, Schema> };
 type Fact = { id: string; cv_id?: string; value: Value; status: string; evidence: string | null; reconfirmation_required: boolean };
 type Cv = { id: string; file_id: string; filename: string; active: boolean; extracted: boolean };
-type Run = { id: string; status: string; error_summary?: string; result?: { proposal?: Value; ambiguities?: string[]; changed_confirmed_fields?: string[] } };
+type Run = { id: string; status: string; error_summary?: string; result?: { professional_threshold?: number; daily_document_limit?: number; proposal?: Value; ambiguities?: string[]; changed_confirmed_fields?: string[] } };
 type Provider = {
   name: string; kind: string; base_url: string; default_model: string | null;
   fallback_model: string | null; enabled: boolean; masked: string | null;

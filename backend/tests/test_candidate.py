@@ -261,6 +261,8 @@ def test_preference_proposal_requires_confirmation(client, account, monkeypatch)
                         "content": json.dumps(
                             {
                                 "preferences": {"roles": ["Analyst"]},
+                                "professional_threshold": 83,
+                                "daily_document_limit": 5,
                                 "ambiguities": ["What does flexible mean?"],
                             }
                         )
@@ -277,6 +279,9 @@ def test_preference_proposal_requires_confirmation(client, account, monkeypatch)
     execution = client.get(f"{ROOT}/executions/{run}").json()
     assert execution["status"] == "succeeded", execution
     assert execution["result"]["changed_confirmed_fields"] == ["roles"]
+    assert execution["result"]["professional_threshold"] == 83
+    assert execution["result"]["daily_document_limit"] == 5
+    assert client.get(f"{ROOT}/profile/setup").json()["minimum"] is None
     assert execution["result"]["ambiguities"] == ["What does flexible mean?"]
     assert client.get(f"{ROOT}/preferences/jobs").json()["roles"] == ["Operations manager"]
     draft = {"consent": False, "draft": "Explore hybrid work."}

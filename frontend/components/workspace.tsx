@@ -1,25 +1,26 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BellRing, BriefcaseBusiness, Check, CircleHelp, Clock3, ListChecks, Play, Plus, ScanSearch, UserRound } from "lucide-react";
+import { ArrowRight, ListChecks, CircleHelp, Clock3, Play, Plus } from "lucide-react";
 import Link from "next/link";
 import { useId, useState, type FormEvent } from "react";
 import { api, type Identity } from "@/lib/api";
 import { ErrorMessage, Loading, Heading, Panel, StatusBadge } from "./ui";
 import { navigation } from "@/lib/navigation";
-import { AIUsage, Assessment, CandidateProfile, CandidateReadiness, DocumentSettings, JobPreferences, ProviderSettings, Settings as DomainSettings } from "./candidate";
-import { AssessmentSummary, AssessmentsPage } from "./assessments";
+import { AIUsage, Assessment, CandidateProfile, DocumentSettings, JobPreferences, ProviderSettings, Settings as DomainSettings } from "./candidate";
+import { AssessmentsPage } from "./assessments";
 import { IntegrationHub, LocationPreferences, PlatformProviders } from "./integrations";
-import { DiscoveredJobs, DiscoverySummary } from "./jobs";
+import { DiscoveredJobs } from "./jobs";
 import { useIdentity } from "./shell";
 import { PreparedDocuments } from "./documents";
 import { ApplicationsPage } from "./applications";
-import { ActionRequiredPage, AgentPanel, useActionRequired } from "./agent";
+import { ActionRequiredPage, AgentPanel } from "./agent";
 import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
 import { LiveBrowserPage } from "./browser";
 import { QACenter } from "./qa";
 import { TabSections } from "./tab-sections";
 import { useSearchParams } from "next/navigation";
+import { PreferencesEditor } from "./preferences-editor";
 import { RegionalSelect } from "./regional-select";
 
 type Profile = { display_name: string; locale: string; timezone: string; country: string; city: string; description: string };
@@ -121,68 +122,6 @@ function AuditList() {
     {audit.data && <ul className="record-list">{audit.data.map((event) => <li key={event.id} className="record-summary">
       <strong>{event.event_type.replaceAll(".", " ").replaceAll("_", " ")}</strong><small>{date(event.created_at)}</small>
     </li>)}</ul>}</>;
-}
-
-export function Dashboard() {
-  const identity = useIdentity();
-  const profile = useApi<Profile | null>("/profile");
-  const settings = useApi<Settings>("/settings");
-  const health = useApi<Health>("/status", 10000);
-  const runs = useApi<Run[]>("/executions?limit=5", 4000);
-  const jobs = useApi<{ vacancies: number }>("/discovery/statistics", 12000);
-  const applications = useQuery({
-    queryKey: ["recruitment", "analytics", 30],
-    queryFn: () => api<{ real: { submitted: number; interviews: number } }>("/recruitment/analytics?days=30"),
-  });
-  const actions = useActionRequired();
-  const loaded = profile.isSuccess && settings.isSuccess;
-  const metric = (value: number | undefined, waiting: boolean) => waiting ? "…" : value ?? "Unavailable";
-  const progress = useApi<{ onboarding: { confirmed: boolean; guided_step?: number } }>("/profile/completeness");
-  const tiles = [
-    { title: "Discovered vacancies", value: metric(jobs.data?.vacancies, jobs.isPending),
-      detail: "Unique vacancies in your workspace", icon: ScanSearch, href: "/jobs" },
-    { title: "Confirmed applications", value: metric(applications.data?.real.submitted, applications.isPending),
-      detail: "Real submissions · last 30 days", icon: BriefcaseBusiness, href: "/analytics" },
-    { title: "Pending decisions", value: metric(actions.isSuccess && !actions.isPaused ? actions.data.length : undefined, actions.isLoading),
-      detail: "Applications and documents to review", icon: BellRing, href: "/actions" },
-  ];
-  return <>
-    <Heading title="Home" description={`Welcome, ${identity.display_name}. Here’s your job search at a glance.`} />
-    <ErrorMessage error={health.error ?? jobs.error ?? applications.error} />
-    {health.data && Object.values(health.data).includes(false) && <p className="notice error" role="alert">
-      Some updates may be delayed. Check your <Link className="text-link" href="/agent">agent activity</Link> or contact your administrator if this continues.
-    </p>}
-    {progress.data && !progress.data.onboarding.confirmed && <section className="panel resume-setup">
-      <div><h2>Finish setting up JobRovo</h2><p>Review your profile, career goals and automation before activating.
-        {progress.data.onboarding.guided_step && ` Step ${progress.data.onboarding.guided_step} of 4.`}</p></div>
-      <Link href="/setup" className="button primary">Continue setup <ArrowRight size={16} /></Link>
-    </section>}
-    <div className="metric-grid">{tiles.map(({ title, value, detail, icon: Icon, href }) =>
-      <Link className="panel metric" key={title} href={href}><div><span className="tile-icon"><Icon size={20} aria-hidden="true" /></span><ArrowRight size={16} aria-hidden="true" /></div>
-        <h2>{title}</h2><strong>{value}</strong><p>{detail}</p></Link>)}</div>
-    <AgentPanel />
-    <div className="dashboard-grid">
-      <CandidateReadiness />
-      <DiscoverySummary />
-      <AssessmentSummary />
-      <Panel title="Workspace onboarding" description="Set up your profile and review your preferences.">
-        {!loaded && <><ErrorMessage error={profile.error ?? settings.error} />
-          {(profile.isPending || settings.isPending) && <Loading />}</>}
-        {loaded && <ul className="step-list">
-          <li><span className="step-icon done"><Check size={17} /></span><div><strong>Secure your account</strong>
-            <small>Your workspace password is configured.</small></div><Badge value="Complete" /></li>
-          <li><span className={`step-icon ${profile.data ? "done" : ""}`}>{profile.data ? <Check size={17} /> : <UserRound size={17} />}</span>
-            <div><strong>Set up your candidate profile</strong><small>Add your name, location and application locale.</small></div>
-            <Link href="/profile?tab=personal" className="text-link">{profile.data ? "Edit" : "Set up"} <ArrowRight size={14} /></Link></li>
-          <li><span className="step-icon"><ListChecks size={17} /></span><div><strong>Review agent settings</strong>
-            <small>Check timezone and execution preferences.</small></div><Link href="/settings" className="text-link">Review <ArrowRight size={14} /></Link></li>
-        </ul>}
-      </Panel>
-      <Panel title="Recent activity history" action={<Link className="text-link" href="/executions">View history <ArrowRight size={15} /></Link>}>
-        <ErrorMessage error={runs.error} />{runs.isPending && <Loading />}{runs.data && <ExecutionList rows={runs.data} />}
-      </Panel>
-    </div>
-  </>;
 }
 
 function formValues(event: FormEvent<HTMLFormElement>) {
@@ -510,15 +449,18 @@ export function Section({ section }: { section: string }) {
     case "jobs": return <DiscoveredJobs />;
     case "assessments": return <AssessmentsPage />;
     case "settings": return <><Heading title="Settings" description="Choose how your agent works and manage your preferences." />
-      <TabSections vertical label="Settings sections" legacy={{ agent: "agent-policy", general: "general", locations: "locations", preferences: "job-preferences" }} tabs={[
+      <TabSections vertical label="Settings sections" advancedFrom="agent-policy" legacy={{ agent: "agent-policy", general: "general", locations: "locations", preferences: "job-preferences" }} tabs={[
         { id: "general", label: "General", description: "Set the workspace locale and timezone used to display dates and times.",
           content: <SettingsPage /> },
+        { id: "strategy", label: "Search strategy", content: <PreferencesEditor /> },
+        { id: "locations", label: "Locations", description: "Choose target countries and cities, and which work arrangements to consider.",
+          content: <LocationPreferences /> },
+        { id: "schedule", label: "Automation plan", content: <PreferencesEditor automation /> },
+        { id: "notifications", label: "Notifications", content: <><p className="muted">Manage decision alerts, recruitment updates, summaries and quiet hours. Workspace notifications are in General.</p><TelegramSettings /></> },
         { id: "agent-policy", label: "Agent policy", description: "Choose an operating mode, schedule and workload limits for the agent.",
           content: <AgentPanel settings /> },
         { id: "job-preferences", label: "Job preferences", description: "Define the roles and conditions the agent should look for when reviewing jobs.",
           content: <JobPreferences /> },
-        { id: "locations", label: "Locations", description: "Choose target countries and cities, and which work arrangements to consider.",
-          content: <LocationPreferences /> },
         { id: "job-discovery", label: "Job discovery", description: "Choose which sources the agent can use to find vacancies.",
           content: <><DomainSettings domain="sources" title="Job Sources" /><Link className="button" href="/jobs?tab=sources">Manage employer feeds and discovery queries</Link></> },
         { id: "assessment", label: "Assessment", description: "Set professional scoring and mandatory language rules independently.",

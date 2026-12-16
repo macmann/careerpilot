@@ -232,6 +232,13 @@ def test_telegram_failure_retry_and_cohort_isolation(client, account, monkeypatc
         db.execute(
             applications.update()
             .where(applications.c.id == identifier)
+            .values(state="submission_uncertain", finished_at=now())
+        )
+    assert client.get(ROOT + "/agent/outcomes").json()["counts"]["submitted"] == 0
+    with engine.begin() as db:
+        db.execute(
+            applications.update()
+            .where(applications.c.id == identifier)
             .values(
                 state="submitted",
                 finished_at=now(),
@@ -247,6 +254,11 @@ def test_telegram_failure_retry_and_cohort_isolation(client, account, monkeypatc
             db.scalar(sa.select(telegram.c.chat_id).where(telegram.c.candidate_id == owner))
             == chat_id
         )
+    dashboard = client.get(ROOT + "/agent/outcomes?days=30").json()
+    assert dashboard["counts"]["submitted"] == 1, dashboard
+    assert dashboard["counts"]["prepared"] == 1
+    assert dashboard["counts"]["qualified"] == 1
+    assert len(dashboard["activity"]) <= 6
     metrics = client.get(ROOT + "/recruitment/analytics").json()
     assert metrics["real"]["submitted"] == 1
     assert metrics["real"]["interviews"] == 1
@@ -322,6 +334,8 @@ def test_acknowledgement_reconciliation_needs_verified_provider_receipt(
     result = client.post(path, headers=headers).json()
     assert result["state"] == "submitted"
     assert result["receipt"]["reference"] == confirmation
+    dashboard = client.get(ROOT + "/agent/outcomes").json()
+    assert not any(dashboard["counts"].values()) and not dashboard["activity"]
 
 
 def test_quiet_hours_use_local_overnight_window():

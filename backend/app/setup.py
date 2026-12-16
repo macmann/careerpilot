@@ -1,10 +1,11 @@
 """Guided setup composes existing candidate domains in one locked transaction."""
 
+from datetime import time
 from typing import Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from app import agent_api, assessment_api, assessment_store, integration_api
 from app.agent_policy import MODES, AgentPolicy, effective_agent_policy, get_agent, policy_limits
@@ -46,7 +47,7 @@ def position(profile, configured):
     return 3 if not configured or progress["step"] < 9 else 4
 
 
-def snapshot(db, actor, owner):
+def snapshot(db, actor, owner, *, compact=False):
     profile = summary(db, owner)
     progress = profile["onboarding"]
     row = get_agent(db, owner)
@@ -69,6 +70,23 @@ def snapshot(db, actor, owner):
         ),
         "modes": [m for m in ("assessment", "preparation") if MODES.index(m) <= maximum],
     }
+    if compact:
+        # Home already subscribes to agent readiness. Skip evidence, AI instructions and review hashes.
+        return {
+            "step": step,
+            **{
+                key: values[key]
+                for key in (
+                    "confirmed",
+                    "state",
+                    "jobs",
+                    "locations",
+                    "minimum",
+                    "effective",
+                    "policy",
+                )
+            },
+        }
     # Fact edits are saved separately. Do not invalidate an in-progress goals draft.
     revision = fingerprint([values, progress])
     records = db.execute(
@@ -119,6 +137,11 @@ def setup(actor: Actor, db: DB):
     return public_setup(snapshot(db, actor, candidate(db, actor)))
 
 
+@router.get("/home")
+def home(actor: Actor, db: DB):
+    return public_setup(snapshot(db, actor, candidate(db, actor), compact=True))
+
+
 @router.get("/processing")
 def processing(actor: Actor, db: DB):
     owner = candidate(db, actor)
@@ -138,10 +161,8 @@ def processing(actor: Actor, db: DB):
     ]
 
 
-class GuidedSave(Strict):
+class Preferences(Strict):
     revision: str
-    step: int = Field(ge=1, le=4)
-    complete: Literal[1, 2, 3, 4] | None = None
     instructions: str | None = Field(None, max_length=12000)
     jobs: Jobs | None = None
     locations: Geography | None = None
@@ -149,18 +170,29 @@ class GuidedSave(Strict):
     mode: Literal["assessment", "preparation"] | None = None
     document_limit: int | None = Field(None, ge=1, le=150)
     consent: bool | None = None
+    from_time: time | None = None
+    until_time: time | None = None
+    weekdays: set[int] | None = None
+
+
+class GuidedSave(Preferences):
+    step: int = Field(ge=1, le=4)
+    complete: Literal[1, 2, 3, 4] | None = None
     review: str | None = None
 
 
-@router.put("")
-def save(data: GuidedSave, request: Request, actor: Actor, db: DB):
+def apply_preferences(data: Preferences, request, actor, db):
     owner = candidate(db, actor, lock=True, create=True)
     current = snapshot(db, actor, owner)
     if data.revision != current["revision"]:
         raise HTTPException(409, "Setup changed elsewhere. Reload before saving.")
-    if data.complete == 4 and (
-        data.review != current["review"]
-        or data.model_fields_set - {"step", "revision", "complete", "review"}
+    if (
+        isinstance(data, GuidedSave)
+        and data.complete == 4
+        and (
+            data.review != current["review"]
+            or data.model_fields_set - {"step", "revision", "complete", "review"}
+        )
     ):
         raise HTTPException(409, "Your details changed. Reload and review them again.")
     if data.instructions is not None:
@@ -172,27 +204,51 @@ def save(data: GuidedSave, request: Request, actor: Actor, db: DB):
         integration_api.save_locations(data.locations, request, actor, db)
     if data.minimum is not None and data.minimum != current["minimum"]:
         set_config("professional-threshold", {"minimum": data.minimum}, request, actor, db)
-    if data.mode or data.document_limit is not None or data.consent is not None:
+    changes = data.model_dump(
+        mode="json",
+        exclude_none=True,
+        include={"mode", "document_limit", "from_time", "until_time", "weekdays"},
+    )
+    if changes or data.consent is not None:
         if current["state"] == "active" or current["policy"]["mode"] == "authorized":
             raise HTTPException(
                 409, "Review this existing agent in Settings before changing automation."
             )
-        if data.mode:
-            if data.mode not in current["modes"]:
+        if changes:
+            policy = {**current["policy"], **changes}
+            if policy["mode"] not in current["modes"]:
                 raise HTTPException(
-                    409, "This option is unavailable under the current platform policy."
+                    409, "Choose an available automation mode before changing its schedule."
                 )
-            policy = {**current["policy"], "mode": data.mode}
-            if data.document_limit is not None and data.mode == "preparation":
-                policy["document_limit"] = data.document_limit
+            if data.document_limit is not None and policy["mode"] != "preparation":
+                raise HTTPException(409, "Document limits require preparation mode.")
+            try:
+                validated = AgentPolicy.model_validate(policy)
+            except ValidationError:
+                raise HTTPException(422, "Select operating days and valid local hours.") from None
             if policy != current["policy"] or current["state"] == "unconfigured":
-                agent_api.save(AgentPolicy.model_validate(policy), request, db, actor)
+                agent_api.save(validated, request, db, actor)
         if data.consent is not None and data.consent != current["consent"]:
             settings = assessment_store.settings_for(db, owner)
             settings.consent = data.consent
             if not data.consent:
                 settings.automatic = False
             assessment_api.update_settings(settings, request, actor, db)
+    return owner, current
+
+
+@router.put("/preferences")
+def update_preferences(data: Preferences, request: Request, actor: Actor, db: DB):
+    owner, previous = apply_preferences(data, request, actor, db)
+    result = snapshot(db, actor, owner)
+    if previous["confirmed"] and not result["jobs"]["roles"]:
+        raise HTTPException(409, "Keep at least one target role.")
+    return public_setup(result)
+
+
+@router.put("")
+def save(data: GuidedSave, request: Request, actor: Actor, db: DB):
+    owner, current = apply_preferences(data, request, actor, db)
     profile = summary(db, owner)
     checks = profile["checks"]
     done = set(current["completed"])
@@ -209,7 +265,11 @@ def save(data: GuidedSave, request: Request, actor: Actor, db: DB):
         raise HTTPException(409, "Add a target role and confirm a match threshold.")
     if data.complete == 3 and not get_agent(db, owner) and current["modes"]:
         raise HTTPException(409, "Choose how JobRovo should help.")
-    if data.complete == 4 and (not profile["ready_for_assessment"] or not {1, 2, 3} <= done):
+    if (
+        isinstance(data, GuidedSave)
+        and data.complete == 4
+        and (not profile["ready_for_assessment"] or not {1, 2, 3} <= done)
+    ):
         raise HTTPException(409, "Finish the required steps and review outstanding facts first.")
     if data.complete:
         done.add(data.complete)

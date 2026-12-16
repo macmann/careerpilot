@@ -20,7 +20,7 @@ const descriptions = [
   "Choose how much to delegate. You stay in charge of every application.",
   "Check what you’ve saved. Completing setup and activating your agent are separate decisions.",
 ];
-const lists = {
+export const lists = {
   roles: "Target roles",
   alternative_roles: "Alternative roles",
   seniority: "Seniority",
@@ -54,7 +54,7 @@ type Policy = {
   until_time: string;
   discovery_minutes: number;
 };
-type Data = {
+export type Data = {
   revision: string;
   review: string;
   step: number;
@@ -82,7 +82,10 @@ type Data = {
   };
   issues: { message: string; severity: string }[];
 };
-type Draft = Partial<Pick<Data, "jobs" | "locations" | "instructions" | "minimum" | "consent">> & {
+export type Draft = Partial<Pick<Data, "jobs" | "locations" | "instructions" | "minimum" | "consent">> & {
+  weekdays?: number[];
+  from_time?: string;
+  until_time?: string;
   mode?: Mode;
   document_limit?: number;
 };
@@ -165,11 +168,22 @@ function ProfileStep({ data }: { data: Data }) {
   );
 }
 
-const listKeys = Object.keys(lists) as (keyof typeof lists)[];
-function Goals({ data, draft, change }: { data: Data; draft: Draft; change: Change }) {
+export const listKeys = Object.keys(lists) as (keyof typeof lists)[];
+export function Goals({
+  data,
+  draft,
+  change,
+  adjustment = false,
+}: {
+  data: Data;
+  draft: Draft;
+  change: Change;
+  adjustment?: boolean;
+}) {
   const { csrf } = useIdentity();
   const jobs = draft.jobs ?? data.jobs;
-  const text = draft.instructions ?? data.instructions;
+  const [instruction, setInstruction] = useState("");
+  const text = adjustment ? instruction : (draft.instructions ?? data.instructions);
   const interpret = useMutation({
     mutationFn: (instructions: string) =>
       api<{ id: string }>("/preferences/interpret", {
@@ -206,7 +220,9 @@ function Goals({ data, draft, change }: { data: Data; draft: Draft; change: Chan
             rows={4}
             maxLength={12000}
             placeholder="Business analyst in Berlin, preferably hybrid and English-speaking. I’m looking for €45,000 gross a year."
-            onChange={(event) => change({ instructions: event.target.value })}
+            onChange={(event) =>
+              adjustment ? setInstruction(event.target.value) : change({ instructions: event.target.value })
+            }
           />
         </label>
         <p className="muted">
@@ -225,17 +241,60 @@ function Goals({ data, draft, change }: { data: Data; draft: Draft; change: Chan
         {proposal && (
           <div className="setup-proposal">
             <h3>Suggested strategy</h3>
+            {adjustment && (
+              <p>
+                Compare the current draft with each suggestion. Copy only changes you want, then save below.
+                Unlisted requests need manual configuration.
+              </p>
+            )}
             {listKeys.map((key) =>
               proposal[key]?.length ? (
                 <p key={key}>
-                  {lists[key]} · {proposal[key].join(", ")}
+                  {lists[key]} · {adjustment && <>{jobs[key].join(", ") || "Unspecified"} → </>}
+                  {proposal[key].join(", ")}
+                  {adjustment && (
+                    <button
+                      className="button"
+                      disabled={text !== interpret.variables}
+                      onClick={() => edit({ [key]: proposal[key] })}
+                    >
+                      Use {lists[key].toLowerCase()}
+                    </button>
+                  )}
                 </p>
               ) : null,
             )}
             {proposal.minimum_salary != null && (
               <p>
-                Salary · {proposal.minimum_salary} {proposal.currency} {proposal.salary_basis} per{" "}
-                {proposal.salary_period}
+                Salary ·{" "}
+                {adjustment && (
+                  <>
+                    {jobs.minimum_salary != null
+                      ? [jobs.minimum_salary, jobs.currency, jobs.salary_basis, jobs.salary_period].join(" ")
+                      : "Unspecified"}{" "}
+                    →{" "}
+                  </>
+                )}
+                {proposal.minimum_salary} {proposal.currency} {proposal.salary_basis} per {proposal.salary_period}
+                {adjustment &&
+                  (jobs.rules.some(salaryRule) ? (
+                    " · Mandatory minimum. Edit manually below."
+                  ) : (
+                    <button
+                      className="button"
+                      disabled={text !== interpret.variables}
+                      onClick={() =>
+                        edit({
+                          minimum_salary: proposal.minimum_salary,
+                          currency: proposal.currency,
+                          salary_basis: proposal.salary_basis,
+                          salary_period: proposal.salary_period,
+                        })
+                      }
+                    >
+                      Use salary
+                    </button>
+                  ))}
               </p>
             )}
             {run.data?.result?.ambiguities?.map((message, i) => (
@@ -248,33 +307,93 @@ function Goals({ data, draft, change }: { data: Data; draft: Draft; change: Chan
               </p>
             ) : null}
             {proposal.rules?.map((rule, i) => (
-              <p key={i}>
-                Review manually · {rule.field} {rule.value} ({rule.policy})
+              <p key={i} className={["mandatory", "excluded"].includes(rule.policy) ? "notice" : ""}>
+                Review manually · {rule.field.replaceAll("_", " ")} {rule.value} ({rule.policy})
+                {adjustment &&
+                  ["employment_type", "work_arrangement", "employer"].includes(rule.field) &&
+                  ["mandatory", "excluded"].includes(rule.policy) &&
+                  !jobs.rules.some((r) => r.field === rule.field && r.value === rule.value) && (
+                    <button
+                      className="button"
+                      disabled={text !== interpret.variables}
+                      onClick={() => edit({ rules: [...jobs.rules, rule] })}
+                    >
+                      Add restriction to draft
+                    </button>
+                  )}
               </p>
             ))}
-            <p>
-              Only listed preferences and salary can be copied. Confirm locations and mandatory filters separately.
-              Other instructions need manual review.
-            </p>
-            <button
-              className="button"
-              disabled={text !== interpret.variables}
-              onClick={() =>
-                edit({
-                  ...Object.fromEntries(listKeys.filter((k) => proposal[k]?.length).map((k) => [k, proposal[k]])),
-                  ...(proposal.minimum_salary != null && !jobs.rules.some(salaryRule)
-                    ? {
-                        minimum_salary: proposal.minimum_salary,
-                        currency: proposal.currency,
-                        salary_basis: proposal.salary_basis,
-                        salary_period: proposal.salary_period,
-                      }
-                    : {}),
-                })
-              }
-            >
-              Copy preferences for review
-            </button>
+            {adjustment ? (
+              <>
+                {run.data?.result?.professional_threshold != null && (
+                  <p>
+                    Minimum match · {draft.minimum ?? data.minimum ?? "Unset"} →{" "}
+                    {run.data.result.professional_threshold}%
+                    <button
+                      className="button"
+                      disabled={text !== interpret.variables}
+                      onClick={() => change({ minimum: run.data?.result?.professional_threshold })}
+                    >
+                      Use threshold
+                    </button>
+                  </p>
+                )}
+                {run.data?.result?.daily_document_limit != null && (
+                  <p>
+                    Daily document preparations · {draft.document_limit ?? data.policy.document_limit} →{" "}
+                    {run.data.result.daily_document_limit}
+                    {data.state !== "active" &&
+                    data.policy.mode === "preparation" &&
+                    data.state !== "unconfigured" ? (
+                      <button
+                        className="button"
+                        disabled={text !== interpret.variables}
+                        onClick={() => change({ document_limit: run.data?.result?.daily_document_limit })}
+                      >
+                        Use document limit
+                      </button>
+                    ) : (
+                      " · Requires a paused or stopped preparation plan. Manage in Automation plan."
+                    )}
+                  </p>
+                )}
+                <p>
+                  Confirm geographic and mandatory filters separately. Your instruction cannot authorize submissions
+                  or messages.
+                </p>
+                <button className="button" onClick={() => interpret.reset()}>
+                  Dismiss suggestions
+                </button>
+              </>
+            ) : (
+              <>
+                <p>
+                  Only listed preferences and salary can be copied. Confirm locations and mandatory filters
+                  separately. Other instructions need manual review.
+                </p>
+                <button
+                  className="button"
+                  disabled={text !== interpret.variables}
+                  onClick={() =>
+                    edit({
+                      ...Object.fromEntries(
+                        listKeys.filter((k) => proposal[k]?.length).map((k) => [k, proposal[k]]),
+                      ),
+                      ...(proposal.minimum_salary != null && !jobs.rules.some(salaryRule)
+                        ? {
+                            minimum_salary: proposal.minimum_salary,
+                            currency: proposal.currency,
+                            salary_basis: proposal.salary_basis,
+                            salary_period: proposal.salary_period,
+                          }
+                        : {}),
+                    })
+                  }
+                >
+                  Copy preferences for review
+                </button>
+              </>
+            )}
           </div>
         )}
       </SectionPanel>
@@ -286,6 +405,25 @@ function Goals({ data, draft, change }: { data: Data; draft: Draft; change: Chan
           {field("employment_types")}
           {field("language_preferences")}
         </div>
+        {adjustment && jobs.rules.some((r) => ["mandatory", "excluded"].includes(r.policy)) && (
+          <div className="setup-proposal">
+            <h3>Mandatory restrictions</h3>
+            <p>Exact values only. Unspecified vacancy details may require review.</p>
+            {jobs.rules.map((r, i) =>
+              ["mandatory", "excluded"].includes(r.policy) ? (
+                <p key={i}>
+                  {r.field.replaceAll("_", " ")} · {r.value} ({r.policy})
+                  <button
+                    className="button"
+                    onClick={() => edit({ rules: jobs.rules.filter((_, index) => index !== i) })}
+                  >
+                    Remove restriction
+                  </button>
+                </p>
+              ) : null,
+            )}
+          </div>
+        )}
         <details className="setup-more">
           <summary>Additional preferences</summary>
           <div className="field-grid">
@@ -401,24 +539,24 @@ function Goals({ data, draft, change }: { data: Data; draft: Draft; change: Chan
   );
 }
 
-const choices = {
+export const choices = {
   assessment: ["Find jobs for me", "Discover and assess vacancies. I’ll prepare and send applications myself."],
   preparation: [
     "Prepare applications for me",
     "Discover and assess vacancies, then prepare documents for eligible jobs. I’ll review them and handle submission.",
   ],
 };
-function selection(data: Data, draft: Draft) {
+export function selection(data: Data, draft: Draft) {
   return (
     draft.mode ??
     (data.state === "unconfigured" ? data.modes.at(-1) : data.modes.find((mode) => mode === data.policy.mode))
   );
 }
-function schedule(p: Policy) {
+export function schedule(p: Policy) {
   const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   return `${p.weekdays.length === 7 ? "Every day" : p.weekdays.map((day) => days[day]).join(", ")} · ${p.from_time.slice(0, 5)}–${p.until_time.slice(0, 5)} · ${p.timezone}`;
 }
-function Automation({ data, draft, change }: { data: Data; draft: Draft; change: Change }) {
+export function Automation({ data, draft, change }: { data: Data; draft: Draft; change: Change }) {
   const mode = selection(data, draft);
   const locked = data.state === "active" || data.policy.mode === "authorized";
   return (
@@ -427,7 +565,9 @@ function Automation({ data, draft, change }: { data: Data; draft: Draft; change:
         {locked || !data.modes.length ? (
           <p>
             {locked
-              ? "Your existing agent is unchanged. Manage it in Settings."
+              ? data.state === "active"
+                ? "Pause JobRovo in Agent activity before changing the plan. This keeps future work from starting during the change."
+                : "Manage your existing mode in detailed Agent policy settings."
               : "These automation options are unavailable under your platform policy. You can still finish setup."}
           </p>
         ) : (
@@ -774,7 +914,10 @@ function Wizard({ data }: { data: Data }) {
       client.setQueryData([path], result);
       setDraft({});
       setRevision(undefined);
-      await client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== path, refetchType: "none" });
+      await client.invalidateQueries({
+        predicate: (q) => q.queryKey[0] !== path || q.queryKey.length > 1,
+        refetchType: "none",
+      });
       heading.current?.focus();
       window.scrollTo(0, 0);
     },
@@ -843,7 +986,10 @@ function Wizard({ data }: { data: Data }) {
       }
     }
     if (step === 3 && complete && data.state === "unconfigured") body.mode = selection(data, draft);
-    if (step === 3 && body.document_limit !== undefined) body.mode = selection(data, draft);
+    if (step === 3 && body.document_limit !== undefined) {
+      body.mode = selection(data, draft);
+      if (body.mode !== "preparation") delete body.document_limit;
+    }
     save.mutate(
       {
         revision: revision ?? data.revision,

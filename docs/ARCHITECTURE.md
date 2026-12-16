@@ -66,3 +66,9 @@ Route registration stays independent of sidebar visibility. The shell selects a 
 The focused Next.js route at `/setup` reads a candidate-scoped projection of profile, geography, policies and readiness. FastAPI serializes writes on the existing candidate row. It reuses domain validation, versioning and invalidation inside the request transaction. The onboarding JSON carries both guided progress and a ten-step position. Legacy preference reads return only the legacy fields. No backfill runs when a candidate opens the page.
 
 A settings revision detects competing saves. A second fingerprint covers the verified fact groups, current CV and readiness issues alongside that revision. Final confirmation and activation each recheck the review fingerprint. Only a separate activation request can start the agent, through the existing policy and readiness checks. CV and preference processing continue to use candidate-scoped jobs and the shared AI budget. See [UX-02](UX_02_GUIDED_CANDIDATE_ONBOARDING.md).
+
+## UX-03 · Candidate dashboard
+
+Home subscribes to the shell's agent and decision queries. A compact setup projection supplies the strategy and continuation step without sending private fact values. The separate reporting endpoint combines dated business events into a single candidate-scoped PostgreSQL statement. Its counts and six recent outcomes share a statement snapshot. The report never triggers work. Live activity requires an owner-scoped running execution triggered by the agent.
+
+Ongoing configuration reuses the guided editor and the same locked domain writes. The preferences endpoint checks the saved revision without advancing onboarding. Interpreting an instruction can only return a suggestion. Candidate-approved changes are submitted separately. See [dashboard definitions and validation](UX_03_AUTONOMOUS_DASHBOARD_AND_CONFIGURATION.md).

@@ -39,10 +39,10 @@ function WorkspaceFrame({ initialIdentity, children }: { initialIdentity: Identi
   const { root, route, title, links } = workspaceArea(path);
   const enabled = !focused && !admin && !identity.must_change_password;
   const online = useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline(), () => true);
-  const agent = useAgent(enabled);
-  const inbox = useActionRequired(enabled);
-  const count = online && inbox.isSuccess && !inbox.isPaused ? inbox.data.length : undefined;
-  const state = online && agent.isSuccess && !agent.isPaused ? agent.data.state : "";
+  const agent = useAgent(enabled, true);
+  const inbox = useActionRequired(enabled, true);
+  const count = online && inbox.isSuccess && !inbox.isStale && !inbox.isPaused ? inbox.data.length : undefined;
+  const state = online && agent.isSuccess && !agent.isStale && !agent.isPaused ? agent.data.state : "";
   const status = agentStates[state] ?? (online && agent.isLoading ? "Checking…" : "Status unavailable");
   const account = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
