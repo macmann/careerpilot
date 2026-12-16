@@ -1,16 +1,15 @@
 """Local QA runtime checks and allowlisted diagnostics."""
 
-import os
 import re
-import signal
 import sys
 from pathlib import Path
+
+from app.service_health import bounded, check_lease, enabled, probe_settings, readiness_text
 
 CHROMIUM = "/usr/bin/chromium"
 HEARTBEAT = "careerpilot:qa:runner"
 HEARTBEAT_TTL = 15
 READY_FILE = Path("/tmp/jobrovo-qa-ready")
-PROBE_TIMEOUT = 4
 REVISION_FILE = Path("/app/.build-revision")
 STAGES = (
     "child-startup",
@@ -94,60 +93,16 @@ def smoke():
 
 
 def health():
-    # Keep the probe independent of full application configuration and imports.
-    settings = {key.lower(): value for key, value in os.environ.items() if value}
-    enabled = settings.get("qa_enabled", "false").lower()
-    if enabled in {"0", "off", "f", "false", "n", "no"}:
+    settings = probe_settings()
+    if not enabled(settings, "qa_enabled", False):
         return
-    if enabled not in {"1", "on", "t", "true", "y", "yes"}:
-        sys.exit("Invalid QA_ENABLED setting.")
-    try:
-        token = READY_FILE.read_text().strip()
-    except OSError:
-        sys.exit("QA runner startup is incomplete.")
-    if not token:
-        sys.exit("QA runner startup is incomplete.")
-
-    from redis import Redis
-    from redis.backoff import NoBackoff
-    from redis.exceptions import RedisError
-    from redis.retry import Retry
-
-    try:
-        with Redis.from_url(
-            settings.get("redis_url", ""),
-            socket_timeout=1,
-            socket_connect_timeout=1,
-            retry=Retry(NoBackoff(), 0),
-        ) as client:
-            # redis-py lets URL query options override keyword values.
-            client.connection_pool.connection_kwargs.update(
-                socket_timeout=1,
-                socket_connect_timeout=1,
-                retry_on_timeout=False,
-                decode_responses=False,
-            )
-            with client.pipeline() as probe:
-                heartbeat, ttl = probe.get(HEARTBEAT).pttl(HEARTBEAT).execute()
-    except (OSError, RedisError, ValueError):
-        sys.exit("QA runner heartbeat could not be read from Redis.")
-    if heartbeat != token.encode() or not 0 < ttl <= HEARTBEAT_TTL * 1000:
-        sys.exit("QA runner heartbeat is missing or stale.")
-
-
-def probe_timeout(*_):
-    sys.exit("QA runner health probe timed out.")
+    token = readiness_text(READY_FILE, "QA runner")
+    check_lease(settings, "QA runner", HEARTBEAT, HEARTBEAT_TTL, token)
 
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["health"]:
-        # Bound the entire CLI probe, including system DNS resolution.
-        signal.signal(signal.SIGALRM, probe_timeout)
-        signal.alarm(PROBE_TIMEOUT)
-        try:
-            health()
-        finally:
-            signal.alarm(0)
+        bounded(health)
         sys.exit(0)
     try:
         smoke()

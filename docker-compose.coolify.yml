@@ -103,11 +103,11 @@ services:
     volumes:
       - files:/app/storage
     healthcheck:
-      test: ["CMD", "python", "-c", "from app.db import redis; raise SystemExit(0 if redis.exists('careerpilot:worker') else 1)"]
+      test: ["CMD", "python", "-m", "app.service_health", "worker"]
       interval: 20s
-      timeout: 6s
+      timeout: 15s
       retries: 5
-      start_period: 25s
+      start_period: 90s
 
   scheduler:
     <<: *backend
@@ -119,11 +119,11 @@ services:
       worker:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "from app.db import config,redis; raise SystemExit(0 if not config.scheduler_enabled or redis.exists('careerpilot:scheduler') else 1)"]
+      test: ["CMD", "python", "-m", "app.service_health", "scheduler"]
       interval: 20s
-      timeout: 6s
+      timeout: 15s
       retries: 5
-      start_period: 30s
+      start_period: 60s
 
   qa-runner:
     build:

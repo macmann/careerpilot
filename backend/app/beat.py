@@ -5,9 +5,27 @@ import subprocess
 import sys
 from threading import Event
 
+from celery.beat import PersistentScheduler
+from redis.exceptions import RedisError
 from sqlalchemy import text
 
-from app.db import config, engine
+from app.db import config, engine, redis
+from app.service_health import SCHEDULER_KEY, SERVICE_TTL, mark_ready
+
+
+class HealthScheduler(PersistentScheduler):
+    readiness_token = None
+
+    def apply_async(self, entry, producer=None, advance=True, **kwargs):
+        result = super().apply_async(entry, producer=producer, advance=advance, **kwargs)
+        if entry.task == "careerpilot.dispatch":
+            if self.readiness_token is None:
+                self.readiness_token = mark_ready("scheduler")
+            try:
+                redis.set(SCHEDULER_KEY, self.readiness_token, ex=SERVICE_TTL)
+            except RedisError:
+                print("Scheduler heartbeat could not be published")
+        return result
 
 
 def main():
@@ -33,6 +51,8 @@ def main():
                 "beat",
                 "--loglevel",
                 config.log_level,
+                "--scheduler",
+                "app.beat:HealthScheduler",
                 "--schedule",
                 "/tmp/careerpilot-beat",
             ]

@@ -37,6 +37,12 @@ def main():
             for mount in service.get("volumes", [])
         ):
             raise SystemExit(f"{name} must mount the persistent files volume at STORAGE_ROOT.")
+    if services["scheduler"]["depends_on"]["worker"]["condition"] != "service_healthy":
+        raise SystemExit("The scheduler must wait for a healthy worker.")
+    for name in ("worker", "scheduler"):
+        health = services[name]["healthcheck"]
+        if health["test"] != ["CMD", "python", "-m", "app.service_health", name]:
+            raise SystemExit(f"{name} must use the lightweight health probe.")
     print("Production Compose topology passed.")
 
 
