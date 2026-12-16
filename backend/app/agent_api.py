@@ -11,7 +11,7 @@ from app.agent_policy import AgentPolicy, get_agent
 from app.agent_service import readiness
 from app.application_models import application_events, applications
 from app.candidate import candidate, scope
-from app.db import audit, now
+from app.db import audit, now, owned
 from app.job_models import vacancies
 from app.models import runs
 from app.security import DB, Actor
@@ -39,6 +39,22 @@ def dashboard(db: DB, actor: Actor):
     row = get_agent(db, owner)
     policy = AgentPolicy.model_validate(row.policy) if row else AgentPolicy()
     issues = readiness(db, actor, owner, policy)
+    running = (
+        db.execute(
+            sa.select(runs.c.run_type, runs.c.started_at)
+            .where(
+                owned(runs, actor),
+                runs.c.status == "running",
+                runs.c.trigger_type == "agent",
+                runs.c.started_at.is_not(None),
+                runs.c.run_type.in_(("job-discovery", "job-assessment", "document-preparation")),
+            )
+            .order_by(runs.c.started_at.desc())
+            .limit(1)
+        )
+        .mappings()
+        .first()
+    )
     counts = dict(
         db.execute(
             sa.select(stages.c.stage, sa.func.count())
@@ -75,6 +91,7 @@ def dashboard(db: DB, actor: Actor):
         "next_discovery_at": row.next_discovery_at if row else None,
         "next_feed_at": row.next_feed_at if row else None,
         "counts": counts,
+        "running": dict(running) if running else None,
         "activity": [dict(item) for item in activity],
     }
 

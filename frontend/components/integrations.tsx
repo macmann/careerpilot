@@ -52,6 +52,7 @@ function useWrite<T>() {
         body: data === undefined ? undefined : JSON.stringify(data) }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["integrations"] });
+      void client.invalidateQueries({ queryKey: ["/profile/setup"] });
       void client.invalidateQueries({ queryKey: ["jobs"] });
     },
   });

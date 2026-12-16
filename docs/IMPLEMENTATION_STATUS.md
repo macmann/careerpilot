@@ -191,3 +191,9 @@ Five candidate destinations, two management links, a separate administrator view
 ## UX-02
 
 [Guided candidate onboarding](UX_02_GUIDED_CANDIDATE_ONBOARDING.md) replaces the ten-screen wizard with four steps. The candidate sidebar control is now in the header. Completion and agent activation are separate operations. Local results include 154 backend passes with 15 fixture skips, 14 Chromium passes, and 17 local HTTPS Full QA passes with 15 blocked checks. Production review, live services, private browser fixtures and human usability timing remain open.
+
+## UX-03 — Autonomous dashboard and simplified configuration
+
+Home now prioritizes setup recovery, agent status, decisions and candidate-scoped outcomes. Settings reuses the setup editor for reviewed changes to strategy and automation. Existing detailed routes remain available. See the [implementation guide and visual evidence](UX_03_AUTONOMOUS_DASHBOARD_AND_CONFIGURATION.md).
+
+Local validation passed frontend checks, 14 Chromium tests and 156 backend tests with 15 fixture skips. HTTPS Full QA recorded 17 passes, zero failures and 15 blocked checks. Release readiness remains false pending additional evidence. UX-02 and UX-03 still require combined production review.

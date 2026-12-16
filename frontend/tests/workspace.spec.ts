@@ -1,3 +1,4 @@
+import { dashboardJourney } from "./dashboard";
 import { expect, test, type BrowserContext } from "@playwright/test";
 
 const email = process.env.INITIAL_ADMIN_EMAIL;
@@ -160,7 +161,7 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
 
   let release: () => void = () => {};
   const wait = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/api/v1/profile", async (route) => {
+  await page.route("**/api/v1/profile/setup/home", async (route) => {
     await wait;
     await route.fulfill({ status: 503, json: { error: { message: "Profile service unavailable" } } });
   });
@@ -171,7 +172,7 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
     release();
   }
   await expect(page.getByRole("alert").filter({ hasText: "Profile service unavailable" })).toBeVisible();
-  await page.unroute("**/api/v1/profile");
+  await page.unroute("**/api/v1/profile/setup/home");
 
   await page.getByLabel("Account menu").click();
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -456,6 +457,8 @@ test("persists agent mode and scheduling controls in the workspace", async ({ pa
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password", { exact: true }).fill(testPassword!);
     await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Agent activity", exact: true }).click();
     await expect(page.getByRole("heading", { name: "JobRovo agent", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Agent settings", exact: true }).click();
   }
@@ -586,7 +589,7 @@ test("keeps candidate routes, decisions and appearance separate from platform ac
     if (!process.env.UX_SCREENSHOTS) return;
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => document.fonts.ready);
-    if (/^\d/.test(name)) await page.evaluate(() => window.scrollTo(0,0));
+    if (!name.startsWith("drawer")) await page.evaluate(() => window.scrollTo(0,0));
     // Include the complete form in long captures and the live sticky bar in viewport shots.
     const viewport = name.startsWith("drawer") || name.endsWith("-viewport");
     await page.screenshot({ path: `${process.env.UX_SCREENSHOTS}/${name}.png`, fullPage: !viewport, style: viewport ? undefined : ".setup-footer { position: static !important }" });
@@ -639,6 +642,9 @@ test("keeps candidate routes, decisions and appearance separate from platform ac
   await button("Continue").click();
   await expect(page.getByText(/Verify personal details/)).toBeVisible();
   await button("Save and exit").click();
+  await expect(page.getByRole("link",{name:"Continue setup"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Search progress"})).toHaveCount(0);
+  await capture("dashboard-incomplete");
   await page.getByRole("link", { name: "Continue setup" }).click();
   await page.getByLabel("Drop your CV").setInputFiles("tests/fixtures/analyst.pdf");
   await capture("02-upload");
@@ -737,6 +743,7 @@ test("keeps candidate routes, decisions and appearance separate from platform ac
   await expect(heading("Home")).toBeVisible();
   await expect(page.getByRole("link",{name:"Continue setup"})).toHaveCount(0);
 
+  await dashboardJourney(page,capture,fit);
   const main = page.getByRole("navigation", { name: "Main navigation" });
   const manage = page.getByRole("navigation", { name: "Manage", exact: true });
   await expect(main.getByRole("link")).toHaveCount(5);

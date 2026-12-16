@@ -72,6 +72,8 @@ class ParsedCV(Strict):
 
 class PreferenceProposal(Strict):
     preferences: Jobs
+    professional_threshold: int | None = Field(None, ge=0, le=100)
+    daily_document_limit: int | None = Field(None, ge=1, le=150)
     ambiguities: list[Short] = Field(default_factory=list, max_length=30)
 
 
@@ -92,6 +94,8 @@ def prompt(task, text, preferences=None):
         action = (
             "Propose job preferences from the candidate instructions. Preserve confirmed settings "
             "when the instructions are ambiguous. List ambiguities instead of resolving them. "
+            "Set professional_threshold and daily_document_limit only for explicit numeric requests. "
+            "List unsupported instructions, location filters and restrictions for manual review in ambiguities. "
             "Return a JSON object matching the schema."
         )
         schema = PreferenceProposal.model_json_schema()
@@ -133,8 +137,8 @@ def plan(db, owner, task):
         "timeout_seconds": route.get("timeout_seconds", 45),
         "key_revision": key_revision.version if key_revision else None,
         "profile_version": profile_revision.version if profile_revision else None,
-        "prompt_version": PROMPT_VERSION,
-        "schema_version": SCHEMA_VERSION,
+        "prompt_version": 2 if task == "preference-interpretation" else PROMPT_VERSION,
+        "schema_version": 2 if task == "preference-interpretation" else SCHEMA_VERSION,
     }
 
 
@@ -608,6 +612,8 @@ def run_task(db, job, run):
         return {
             **metadata,
             "proposal": proposed,
+            "professional_threshold": review["professional_threshold"],
+            "daily_document_limit": review["daily_document_limit"],
             "ambiguities": review["ambiguities"],
             "changed_confirmed_fields": conflicts,
         }

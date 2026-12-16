@@ -35,7 +35,8 @@ type Policy = {
   fixture_authorized: boolean;
   fixture_interview_available: boolean | null;
 } & Record<keyof typeof limits, number>;
-type Agent = {
+export type Agent = {
+  running?: {run_type:string;started_at:string} | null;
   state: string;
   next_discovery_at: string | null;
   next_feed_at: string | null;
@@ -50,10 +51,10 @@ const stageName: Record<string, string> = {
   assessment: "Assessment", documents: "Documents", application: "Application", browser: "Browser preparation", submission: "Submission",
 };
 
-export function useActionRequired(enabled = true) {
+export function useActionRequired(enabled = true, poll = false) {
   return useQuery({
     queryKey: ["agent-inbox"], queryFn: () => api<Intervention[]>("/agent/action-required"),
-    enabled, refetchInterval: 10000,
+    enabled, staleTime: 45000, refetchInterval: poll ? 20000 : false,
   });
 }
 
@@ -61,6 +62,7 @@ function ActionItems({ inbox }: { inbox: ReturnType<typeof useActionRequired> })
   if (inbox.isPaused) return <p role="status">Decisions unavailable while offline.</p>;
   if (inbox.isPending) return <p className="loading" role="status">Checking for work that needs your attention…</p>;
   if (inbox.error) return <ErrorMessage error={inbox.error} />;
+  if (inbox.isStale) return <p>Refreshing decisions…</p>;
   if (!inbox.data?.length) return <div className="compact-empty"><CheckCircle2 size={18} aria-hidden="true" /><p>You’re all caught up.</p></div>;
   return <ul className="record-list action-list">{inbox.data.map(item => <li key={item.id}>
     <Link className="text-link" href={item.href}>{item.title ?? "Application"}{item.employer && ` · ${item.employer}`}</Link>
@@ -74,8 +76,8 @@ export function ActionRequiredPage() {
     <section className="panel" aria-label="Pending decisions"><ActionItems inbox={inbox} /></section></>;
 }
 
-export function useAgent(enabled = true) {
-  return useQuery({ enabled, queryKey: ["agent"], queryFn: () => api<Agent>("/agent"), refetchInterval: 10000 });
+export function useAgent(enabled = true, poll = false) {
+  return useQuery({ enabled, queryKey: ["agent"], queryFn: () => api<Agent>("/agent"), staleTime: 45000, refetchInterval: poll ? 20000 : false });
 }
 
 export function AgentPanel({ settings = false }: { settings?: boolean }) {
@@ -97,9 +99,9 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
         body: JSON.stringify(policy ?? {}),
       },
     ),
-    onSuccess: (value) => { client.setQueryData(["agent"], value); },
+    onSuccess: (value) => { client.setQueryData(["agent"], value); void client.invalidateQueries({queryKey:["/profile/setup"]}); },
   });
-  const value = settings || agent.isSuccess && !agent.isPaused ? agent.data : undefined;
+  const value = agent.isSuccess && !agent.isStale && !agent.isPaused ? agent.data : undefined;
   const error = write.error ?? agent.error;
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -133,6 +135,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
     {agent.isPaused && <p role="status">Agent status unavailable while offline.</p>}
     {write.isPending && <p role="status">Updating agent…</p>}
     {write.isSuccess && !error && <p className="notice success" role="status">{settings ? "Agent settings saved." : "Agent updated."}</p>}
+    {agent.isStale && agent.isSuccess && <p role="status">Waiting for a fresh agent update…</p>}
     {agent.isLoading && <p role="status">Loading agent…</p>}
     {value && (settings ? <form key={JSON.stringify(value.policy)} className="form" onSubmit={save}>
       <label>Operation mode<select name="mode" defaultValue={value.policy.mode}>
@@ -176,7 +179,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
           <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "gmail" })}>Sync Gmail now</button>
           <button className="button" disabled={write.isPending} onClick={() => write.mutate({ action: "process" })}>Process eligible work</button>
         </>}
-        {["active", "paused"].includes(value.state) && <button className="button danger" disabled={write.isPending} onClick={() => write.mutate({ action: "emergency-stop" })}>Stop agent</button>}
+        {["active", "paused"].includes(value.state) && <button className="button danger" disabled={write.isPending} onClick={() => { if(confirmStop()) write.mutate({ action: "emergency-stop" }); }}>Stop agent</button>}
       </div>
       </section>
       <section className="dashboard-section">
@@ -195,4 +198,8 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
       </section>
     </>)}
   </section>;
+}
+
+export function confirmStop(){
+  return window.confirm("Stop future agent work? Tasks already underway may finish. Check any uncertain submissions before retrying.");
 }

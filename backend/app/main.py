@@ -25,6 +25,7 @@ from app.job_api import router as jobs_router
 from app.library_api import router as library_router
 from app.logging_config import service_logger
 from app.master_cv import router as master_cv_router
+from app.outcomes import router as outcomes_router
 from app.package_support import router as package_support_router
 from app.platform_api import router as platform_router
 from app.qa import router as qa_router
@@ -149,6 +150,7 @@ app.include_router(assessment_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(gmail_router, prefix="/api/v1")
 app.include_router(integrations_router, prefix="/api/v1")
+app.include_router(outcomes_router, prefix="/api/v1")
 app.include_router(setup_router, prefix="/api/v1")
 app.include_router(candidate_router, prefix="/api/v1")
 app.include_router(candidate_jobs_router, prefix="/api/v1")
