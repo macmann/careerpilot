@@ -80,3 +80,7 @@ The optional [private runtime](PHASE_12_1_PRODUCTION_BROWSER_INFRASTRUCTURE.md) 
 ## Phase 12.2 controlled forms
 
 Applications can request a [controlled preparation checkpoint](PHASE_12_2_INTELLIGENT_APPLICATION_PREPARATION.md) on the existing single private display. Only exact synthetic destinations can receive the signed, application-bound operations. A local resource broker and network-isolated Chromium enforce the boundary. The platform model can classify a contact label with consent. It receives no browser tool. Application events persist the evidence and exact review fingerprint. This path has no transition to submission. See the [production checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md).
+
+## Phase 12.3 supervised execution
+
+The [supervised pilot](PHASE_12_3_SUPERVISED_APPLICATION_EXECUTION.md) reads one Lever EU posting through a numeric TLS pin and hardcoded API host. The approved multipart write runs only from a claimed application outbox row. A separate restricted verification stream can relay digits and backspace into an isolated synthetic field. It cannot grant provider privileges. Private Chromium remains offline. Both routes default off.

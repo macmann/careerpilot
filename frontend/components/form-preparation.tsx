@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
+import { SessionFrame } from "./browser";
 import { ErrorMessage, StatusBadge } from "./ui";
 
 type Question = {
@@ -13,7 +14,7 @@ type Question = {
   document?: { filename: string; version: string; sha256: string };
 };
 type Checkpoint = {
-  state: string; revision?: string; fields?: Question[]; completed?: Question[];
+  challenge?: boolean; state: string; revision?: string; fields?: Question[]; completed?: Question[];
   step?: number; steps?: number; session?: string; browser?: string;
   score?: number; language?: string; eligibility?: string; errors?: string[];
 };
@@ -34,6 +35,7 @@ export function FormPreparation({ id, job }: { id: string; job: string }) {
     queryKey, queryFn: () => api<Checkpoint>(path),
     refetchInterval: q => q.state.data?.session && q.state.data.browser !== "closed" ? 15000 : false,
   });
+  const [control,setControl] = useState(false);
   const [consent, setConsent] = useState(false);
   const data = query.data;
   const action = useMutation({
@@ -50,6 +52,7 @@ export function FormPreparation({ id, job }: { id: string; job: string }) {
       await client.cancelQueries({ queryKey });
       client.setQueryData(queryKey, result);
       setConsent(false);
+      setControl(false);
     },
     onSettled: () => client.invalidateQueries({ predicate: q =>
       ["form", "private-browser", "agent", "applications"].includes(String(q.queryKey[0])) }),
@@ -65,14 +68,22 @@ export function FormPreparation({ id, job }: { id: string; job: string }) {
       action.variables.command === "close" ? "Closing browser…" : "Completing your information…" : labels[state]}</h4>
     <p>Controlled test only. Nothing will be submitted.</p>
     {data.score != null && <p className="muted">Match {data.score}% · Language {data.language?.replaceAll("_", " ")} · Additional eligibility {data.eligibility?.replaceAll("_", " ")}</p>}
-    {state === "auth_required" && <p>Continue manually on the employer’s website. Do not enter credentials here.</p>}
+    {live && data.challenge && state === "auth_required" && <>
+      <p>Offline verification only. Use the test digits shown in Chromium. Never enter real credentials. Control expires in 90 seconds.</p>
+      {control && data.session ? <>
+        <SessionFrame privateView challenge={id} session={{id:data.session,state:"takeover"}} />
+        <button className="button primary" disabled={pending} onClick={()=>action.mutate({command:"return"})}>Return control</button>
+        <button className="button" onClick={()=>setControl(false)}>Disconnect</button>
+      </> : <button className="button" onClick={()=>setControl(true)}>Take control</button>}
+    </>}
+    {state === "auth_required" && !data.challenge && <p>Continue manually on the employer’s website. Do not enter credentials here.</p>}
     {state === "interrupted" && <p>The browser closed. Start again to check the latest information and rebuild the form.</p>}
     {state === "busy" && <p>Close your existing browser session or try again later.</p>}
     {state === "stale" && <p>Review your profile and document package before starting again.</p>}
     {state === "blocked" && <p>The website attempted an action outside the preparation permissions.</p>}
     {data.errors?.map((error,i) => <p role="alert" key={i}>{error}</p>)}
     {live && <div className="phase-actions">
-      <Link href="/browser" className="text-link">Observe in Live Browser</Link>
+      {!control && <Link href="/browser" className="text-link">Observe in Live Browser</Link>}
       <button className="button" disabled={pending} onClick={() => action.mutate({ command: "close" })}>Close browser</button>
     </div>}
     {(active || state === "review_ready") && <form className="form" key={data.revision} onSubmit={event => {

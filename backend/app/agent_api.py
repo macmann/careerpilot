@@ -177,6 +177,31 @@ def control(
             db.execute(mailboxes.update().where(scope(mailboxes, owner)).values(next_sync_at=now()))
     else:
         values = {"state": "paused" if action == "pause" else "stopped"}
+        from app.application_api import transition
+
+        queued = (
+            db.execute(
+                sa.select(applications)
+                .where(
+                    scope(applications, owner),
+                    applications.c.state == "queued",
+                    applications.c.approval["source"].as_string() == "lever-supervised",
+                )
+                .with_for_update()
+            )
+            .mappings()
+            .all()
+        )
+        for pending in queued:
+            transition(
+                db,
+                request,
+                actor,
+                pending,
+                "blocked",
+                approval=None,
+                detail={"reason": "Stopped before sending. Prepare a fresh approval."},
+            )
     current = {"state": "stopped", "policy": policy.model_dump(mode="json"), **values}
     db.execute(
         insert(agents)
@@ -223,6 +248,10 @@ def interventions(db: DB, actor: Actor):
     from app.form_api import latest
 
     for item, entry in zip(items, rows, strict=True):
+        if entry.manifest["destination"]["provider"] == "lever":
+            item["href"] = f"/applications?application={entry.id}"
+            if item["state"] == "submission_uncertain":
+                item["reason"] = "Check for independent confirmation. Do not send again."
         if item["state"] != "prepared":
             continue
         if entry.manifest["destination"]["provider"] == "synthetic":

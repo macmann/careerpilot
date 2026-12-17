@@ -205,3 +205,7 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ## Phase 12.2
 
 [Controlled application preparation](PHASE_12_2_INTELLIGENT_APPLICATION_PREPARATION.md) adds opt-in synthetic forms to Applications, document verification, scoped questions and read-only observation. External applications stay manual. The [consolidated production checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) remains open through UX-04.
+
+## Phase 12.3
+
+[Supervised execution](PHASE_12_3_SUPERVISED_APPLICATION_EXECUTION.md) adds a gated Lever EU Postings adapter, one-vacancy review and approval, durable attempt tracking and offline verification takeover. Employer authorization, provider sandbox validation and live acceptance remain outstanding. No stored candidate credentials, generic external browser or production Autopilot. Follow the [combined checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) after UX-04.

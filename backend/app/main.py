@@ -35,6 +35,7 @@ from app.recruitment_api import router as recruitment_router
 from app.resources import router as resources
 from app.security import bootstrap
 from app.setup import router as setup_router
+from app.supervised import router as supervised_router
 
 logger = service_logger("backend")
 
@@ -167,3 +168,4 @@ app.include_router(browser_router, prefix="/api/v1")
 app.include_router(private_browser_router, prefix="/api/v1")
 
 app.include_router(form_router, prefix="/api/v1")
+app.include_router(supervised_router, prefix="/api/v1")

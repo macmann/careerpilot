@@ -11,6 +11,13 @@ x-backend: &backend
   init: true
   security_opt: ["no-new-privileges:true"]
   environment: &backend-env
+    LEVER_CONNECT: ${LEVER_CONNECT:-false}
+    LEVER_VERIFIED: ${LEVER_VERIFIED:-false}
+    LEVER_TRANSFER: ${LEVER_TRANSFER:-false}
+    LEVER_SUBMIT: ${LEVER_SUBMIT:-false}
+    LEVER_USER: ${LEVER_USER:-}
+    LEVER_JOB: ${LEVER_JOB:-}
+    LEVER_IPV4: ${LEVER_IPV4:-}
     QA_ENABLED: ${QA_ENABLED:-false}
     QA_TIMEOUT_SECONDS: ${QA_TIMEOUT_SECONDS:-900}
     QA_SCENARIO_TIMEOUT_SECONDS: ${QA_SCENARIO_TIMEOUT_SECONDS:-90}
@@ -78,6 +85,7 @@ services:
     <<: *backend
     environment:
       <<: *backend-env
+      PRIVATE_BROWSER_CHALLENGE: ${PRIVATE_BROWSER_CHALLENGE:-false}
       PRIVATE_BROWSER_FORMS: ${PRIVATE_BROWSER_FORMS:-false}
       PRIVATE_BROWSER_ENABLED: ${PRIVATE_BROWSER_ENABLED:-false}
       PRIVATE_BROWSER_KEY: ${PRIVATE_BROWSER_KEY:?Generate a separate browser signing key}

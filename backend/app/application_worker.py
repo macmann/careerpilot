@@ -182,6 +182,26 @@ def execute(identifier):
             return
         if not agent_permits(db, row):
             return
+        if (row.approval or {}).get("source") == "lever-supervised":
+            from app.supervised import claim, deliver
+
+            try:
+                delivery = claim(db, actor, row, request)
+            except HTTPException:
+                transition(
+                    db,
+                    request,
+                    actor,
+                    row,
+                    "blocked",
+                    approval=None,
+                    detail={
+                        "reason": "The approved Lever plan is no longer available. Review before retrying."
+                    },
+                )
+                return
+            db.commit()
+            return deliver(identifier, request, query, delivery)
         try:
             if not row.preparation_only:
                 require_approval(row, row.manifest_key, state="queued")

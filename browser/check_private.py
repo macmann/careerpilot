@@ -187,6 +187,45 @@ async def test(root):
             )
             await service.runtime.browser.close()
             assert (await call("capacity")).json()["active"] == 0
+            from form_contract import ORIGIN
+
+            claims.update(
+                application=str(uuid4()),
+                manifest="approved",
+                package=str(uuid4()),
+                portal=ORIGIN + "/apply/login",
+                session=str(uuid4()),
+            )
+            assert (await call("form-open")).json()["state"] == "auth_required"
+            assert (await call("form-return", application=other)).status_code == 409
+            async with unix_connect(
+                address,
+                uri="ws://runtime/challenge",
+                additional_headers=headers("challenge"),
+            ) as ws:
+                await rfb(ws)
+                assert service.runtime.human
+                assert (await call("form-open")).status_code == 409
+                assert (await call("start")).status_code == 409
+                assert (
+                    await call("form-return", manifest="changed")
+                ).status_code == 409
+                await ws.send(
+                    b"".join(struct.pack(">BBHI", 4, 1, 0, ord(k)) for k in "123456")
+                )
+                async with asyncio.timeout(5):
+                    while not await service.runtime.page.locator("#challenge").evaluate(
+                        "e => e.value.length===6"
+                    ):
+                        await asyncio.sleep(0.05)
+                result = await call("form-return")
+                assert result.is_success and result.json()["state"] == "inspected", (
+                    result.text
+                )
+                assert not service.runtime.human and not service.runtime.viewer
+                assert not await service.runtime.page.locator("#challenge").count()
+            assert (await call("close")).is_success
+            assert not any(b"123456" in f.read_bytes() for f in root.glob("*.json"))
             print("Private runtime smoke passed")
     finally:
         server.should_exit = True

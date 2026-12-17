@@ -396,7 +396,10 @@ def require_platform_submission_capacity(db, row, *, include_queued=False):
         .where(
             scope(applications, row.candidate_id),
             applications.c.id != row.id,
-            applications.c.manifest["method"].as_string() != "manual",
+            sa.or_(
+                applications.c.manifest["method"].as_string() != "manual",
+                applications.c.approval["source"].as_string() == "lever-supervised",
+            ),
             counted,
         )
     )

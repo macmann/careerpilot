@@ -30,7 +30,7 @@ ACTIVE = {"inspected", "waiting", "review_ready"}
 
 
 class Command(Strict):
-    action: Literal["open", "complete"]
+    action: Literal["open", "complete", "return"]
     revision: UUID | None = None
     consent: bool = False
     answers: dict[str, str] = Field(default_factory=dict, max_length=20)
@@ -107,7 +107,13 @@ def summary(db, actor, row):
         if live.get("session") != previous.get("session"):
             state = "interrupted" if previous["state"] in ACTIVE else previous["state"]
             return dict(previous, state=state, browser="closed")
-        return dict(previous, browser=live["state"])
+        return dict(
+            previous,
+            browser=live["state"],
+            challenge=bool(
+                live.get("challenge") and os.getenv("PRIVATE_BROWSER_CHALLENGE") == "true"
+            ),
+        )
     return previous
 
 
@@ -199,7 +205,15 @@ def advance(identifier: UUID, body: Command, request: Request, actor: Actor, db:
         manifest=key,
         portal=target,
     )
-    if body.action == "open":
+    if body.action == "return":
+        if body.answers or not previous or previous["inputs"] != key:
+            raise HTTPException(409, "Reopen the form")
+        from app.private_browser import challenge_claims
+
+        challenge_claims(db, actor, UUID(previous["session"]), identifier)
+        data = previous
+        payload = None
+    elif body.action == "open":
         if (
             previous
             and previous["state"] in ACTIVE
@@ -244,7 +258,9 @@ def advance(identifier: UUID, body: Command, request: Request, actor: Actor, db:
         }
     try:
         if payload is None:
-            result = browser.call("form-open", binding, data["session"])
+            result = browser.call(
+                "form-return" if body.action == "return" else "form-open", binding, data["session"]
+            )
             inspect(db, actor, row, source, result, data, body.consent)
         else:
             result = browser.call("form-fill", binding, data["session"], payload=payload)
