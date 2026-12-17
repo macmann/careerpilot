@@ -187,7 +187,7 @@ export function LiveBrowserPage() {
   </div>;
 }
 
-type PrivateState = { state: string; session?: string; host?: string | null; saved?: boolean };
+type PrivateState = { form?: boolean; state: string; session?: string; host?: string | null; saved?: boolean };
 const privateLabels: Record<string, string> = {
   available: "Browser available", unavailable: "Browser service unavailable", busy: "Browser busy",
   ready: "Browser session open", observing: "Browser session open", expired: "Session expired",
@@ -223,7 +223,7 @@ function PrivateBrowser() {
   return <section className="panel form">
     <h2 role="status">{query.isLoading ? "Checking availability…" : action.isPending ?
       (action.variables ? "Finishing…" : "Preparing your browser…") : privateLabels[state]}</h2>
-    <p>{permitted ? "Private display check only. This read-only session cannot sign in or submit an application." :
+    <p>{data?.form ? "Observing a controlled application form. Submission and sign-in are disabled." : permitted ? "Private display check only. This read-only session cannot sign in or submit an application." :
       "You can still review and apply for jobs manually."}</p>
     {data?.host && <p>Approved test site · {data.host}</p>}
     {action.error && <p role="alert">{errorMessage(action.error)}</p>}
@@ -262,6 +262,6 @@ export function BrowserInfrastructure() {
       {data.active !== undefined && <p>{data.active} of 1 sessions active · Profiles {data.profile_bytes} bytes · Retention {data.retention} days</p>}
       {data.error && <p role="alert">{data.error}</p>}
     </>}
-    <p className="muted">Deployment settings control access and retention. Only the approved display check is available. Submission is disabled.</p>
+    <p className="muted">Deployment settings control access and retention. Only approved test sessions are available. Submission is disabled.</p>
   </section>;
 }

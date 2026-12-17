@@ -1,6 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FormPreparation } from "./form-preparation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
 import { ErrorMessage, Heading, EmptyState, StatusBadge } from "./ui";
@@ -115,6 +117,7 @@ function ApplicationCard({ item }: { item: Application }) {
   };
   const automated = item.manifest.method !== "manual";
   const browserMethod = ["fixture_playwright", "fixture_adaptive"].includes(item.manifest.method);
+  const test = item.manifest.destination.provider === "synthetic";
   const canApprove = item.state === "prepared" || (item.state === "approved" && !item.authorization_current);
   const canResolve = ["manual_handoff", "submission_uncertain"].includes(item.state);
   const tone = item.state === "submitted" ? "good" : item.state === "blocked" ? "bad" :
@@ -122,7 +125,7 @@ function ApplicationCard({ item }: { item: Application }) {
     ["preparing", "queued", "submitting"].includes(item.state) ? "info" : "neutral";
   return <li className="panel phase-record work-card">
     <h3>{item.manifest.title ?? "Application"}{item.manifest.employer && ` · ${item.manifest.employer}`}</h3>
-    <p role="status"><StatusBadge tone={tone}>{displayState(item.state)}</StatusBadge> <span className="muted">{mode[item.manifest.method]}</span></p>
+    <p role="status"><StatusBadge tone={tone}>{test && item.state === "prepared" ? "Test preparation" : displayState(item.state)}</StatusBadge> <span className="muted">{mode[item.manifest.method]}</span></p>
     <p className="document-master-text">{item.manifest.destination.url}</p>
     {(browserMethod && ["queued", "preparing", "paused", "auth_required"].includes(item.state) ||
       item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved"].includes(item.state)) &&
@@ -154,7 +157,8 @@ function ApplicationCard({ item }: { item: Application }) {
     {browserMethod && ["prepared", "paused"].includes(item.state) && item.browser_prepared_key !== item.manifest_key &&
       <button className="button" disabled={action.isPending}
         onClick={() => action.mutate({ path: `${path}/prepare-browser` })}>Run browser preparation</button>}
-    {canApprove && <div className="form">
+    {test && item.state === "prepared" && <FormPreparation id={item.id} job={item.job_id} />}
+    {!test && canApprove && <div className="form">
       <label className="document-selection"><input type="checkbox" checked={confirmed}
         onChange={(event) => setConfirmed(event.target.checked)} />I authorize this destination, method, and document package</label>
       <button className="button primary" disabled={!confirmed || action.isPending} onClick={() => authorize("approve")}>Authorize application</button>
@@ -211,17 +215,19 @@ function ApplicationCard({ item }: { item: Application }) {
 }
 
 export function ApplicationsPage() {
+  const selected = useSearchParams().get("application");
   const [offset, setOffset] = useState(0);
   const [actionOnly, setActionOnly] = useState(false);
   const query = useQuery({
-    queryKey: ["applications", offset],
-    queryFn: () => api<Application[]>(`/application-executions?offset=${offset}`),
+    queryKey: ["applications", offset, selected],
+    queryFn: async () => selected ? [await api<Application>(`/application-executions/${encodeURIComponent(selected)}`)] : api<Application[]>(`/application-executions?offset=${offset}`),
     refetchInterval: 5000,
   });
   const entries = query.data?.filter(item => !actionOnly ||
     ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain", "auth_required", "paused"].includes(item.state));
   return <div className="phase-content">
     <Heading title="Applications" description="Approve application plans from ready document packages and track submissions." />
+    {selected && <Link href="/applications" className="text-link">All applications</Link>}
     <Link className="text-link" href="/browser">Check browser availability</Link>
     <div className="phase-actions">
       <label className="document-selection"><input type="checkbox" checked={actionOnly}

@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from form_contract import MAX_BODY, REGISTRY
+from form_controller import Controller
 from playwright.async_api import async_playwright
 from private_grants import DESTINATION, OFFLINE, Grants, key, profile
 
@@ -137,6 +139,7 @@ class Runtime:
         self.lock = asyncio.Lock()
         self.claim = None
         self.browser = self.context = self.page = self.viewer = None
+        self.form = None
         self.error = None
         self.last = {}
         self.used = 0
@@ -156,7 +159,7 @@ class Runtime:
             and self.browser.is_connected()
             and self.page
             and not self.page.is_closed()
-            and self.page.url == DESTINATION
+            and self.page.url == (self.form.broker.url if self.form else DESTINATION)
         )
 
     async def close(self, reason):
@@ -177,6 +180,7 @@ class Runtime:
                 # A replacement must never inherit an unconfirmed display.
                 os._exit(1)
         self.browser = self.context = self.page = None
+        self.form = None
         self.last = {identifier: reason}
         (ROOT / ".lease").unlink(missing_ok=True)
 
@@ -246,11 +250,49 @@ class Runtime:
                 raise
             raise HTTPException(503) from None
 
-    async def command(self, op, d):
+    async def prepare(self, op, d, payload):
+        if (
+            DESTINATION != OFFLINE
+            or d.get("portal") not in REGISTRY
+            or not d.get("application")
+        ):
+            raise HTTPException(403)
+        if op == "form-open":
+            if self.claim:
+                raise HTTPException(409)
+            await self.start(d, ROOT / (profile(d) + ".json"))
+        elif (
+            not self.matches(d)
+            or not self.form
+            or any(
+                self.claim.get(k) != d.get(k)
+                for k in ("application", "portal", "package", "manifest")
+            )
+        ):
+            raise HTTPException(409)
+        try:
+            async with asyncio.timeout(12):
+                if op == "form-open":
+                    self.form = Controller(self.page, d["portal"])
+                    result = await self.form.open()
+                else:
+                    result = await self.form.fill(payload)
+                if result["state"] == "blocked":
+                    await self.close("closed")
+                return dict(result, session=d["session"])
+        except BaseException as exc:
+            await self.close("failed")
+            if isinstance(exc, asyncio.CancelledError):
+                raise
+            raise HTTPException(422) from None
+
+    async def command(self, op, d, payload=None):
         async with self.lock:
             if d["expires"] <= time.time():
                 raise HTTPException(403)
             await self.reconcile()
+            if op in {"form-open", "form-fill"}:
+                return await self.prepare(op, d, payload)
             if op == "capacity":
                 return {
                     "active": int(bool(self.claim)),
@@ -277,6 +319,7 @@ class Runtime:
                 return {
                     "state": "observing" if self.viewer else "ready",
                     "session": self.claim["session"],
+                    "form": bool(self.form),
                     "saved": saved,
                 }
             return {
@@ -368,7 +411,18 @@ def verify(headers, op):
 
 @app.post("/v1/{op}")
 async def command(op: str, request: Request):
-    return await runtime.command(op, verify(request.headers, op))
+    claims = verify(request.headers, op)
+    payload = None
+    if op == "form-fill":
+        raw = bytearray()
+        async for part in request.stream():
+            if len(raw) + len(part) > MAX_BODY:
+                raise HTTPException(413)
+            raw.extend(part)
+        if hashlib.sha256(raw).hexdigest() != claims.get("body"):
+            raise HTTPException(403)
+        payload = json.loads(raw)
+    return await runtime.command(op, claims, payload)
 
 
 class ReadOnly:

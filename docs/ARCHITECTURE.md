@@ -76,3 +76,7 @@ Ongoing configuration reuses the guided editor and the same locked domain writes
 ## Phase 12.1 private observation
 
 The optional [private runtime](PHASE_12_1_PRODUCTION_BROWSER_INFRASTRUCTURE.md) uses a signed Unix socket, one locked display, an offline Chromium process and candidate-scoped continuity markers. The backend can broker only a deployment-pinned static test page after explicit verification. Existing fixture approvals, application execution and agent outcomes are independent. Streaming reuses the authenticated relay with a separate observation-only ticket namespace.
+
+## Phase 12.2 controlled forms
+
+Applications can request a [controlled preparation checkpoint](PHASE_12_2_INTELLIGENT_APPLICATION_PREPARATION.md) on the existing single private display. Only exact synthetic destinations can receive the signed, application-bound operations. A local resource broker and network-isolated Chromium enforce the boundary. The platform model can classify a contact label with consent. It receives no browser tool. Application events persist the evidence and exact review fingerprint. This path has no transition to submission. See the [production checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md).

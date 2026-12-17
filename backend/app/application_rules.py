@@ -61,6 +61,8 @@ def normalize_destination(value):
 
 
 def provider_for(host):
+    if host == "forms.jobrovo.invalid":
+        return "synthetic"
     if host == FIXTURE_HOST:
         return "fixture"
     for provider, domains in PROVIDERS.items():

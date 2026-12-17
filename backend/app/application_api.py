@@ -329,6 +329,8 @@ def validate(identifier: UUID, actor: Actor, db: DB):
 @router.post("/application-executions/{identifier}/approve")
 def approve(identifier: UUID, data: Authorization, request: Request, actor: Actor, db: DB):
     row = owned_application(db, actor, identifier, lock=True)
+    if row.manifest["destination"]["provider"] == "synthetic":
+        raise HTTPException(409, "Controlled form checks cannot be submitted")
     if row.state not in {"prepared", "approved"} or row.manifest_key != data.manifest_key:
         raise HTTPException(409, "Review the current application manifest before authorizing")
     verify_current(db, actor, row)
