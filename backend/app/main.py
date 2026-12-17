@@ -28,6 +28,7 @@ from app.master_cv import router as master_cv_router
 from app.outcomes import router as outcomes_router
 from app.package_support import router as package_support_router
 from app.platform_api import router as platform_router
+from app.private_browser import router as private_browser_router
 from app.qa import router as qa_router
 from app.recruitment_api import router as recruitment_router
 from app.resources import router as resources
@@ -162,3 +163,4 @@ app.include_router(package_support_router, prefix="/api/v1")
 app.include_router(application_router, prefix="/api/v1")
 app.include_router(adaptive_model_router, prefix="/api/v1")
 app.include_router(browser_router, prefix="/api/v1")
+app.include_router(private_browser_router, prefix="/api/v1")

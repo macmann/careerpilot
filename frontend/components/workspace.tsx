@@ -16,7 +16,7 @@ import { PreparedDocuments } from "./documents";
 import { ApplicationsPage } from "./applications";
 import { ActionRequiredPage, AgentPanel } from "./agent";
 import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
-import { LiveBrowserPage } from "./browser";
+import { BrowserInfrastructure, LiveBrowserPage } from "./browser";
 import { QACenter } from "./qa";
 import { TabSections } from "./tab-sections";
 import { useSearchParams } from "next/navigation";
@@ -412,7 +412,7 @@ function Administration() {
       { id: "oauth", label: "OAuth applications", content: <PlatformProviders group="email" /> },
       { id: "mcp", label: "MCP connectors", content: <PlatformProviders group="mcp" /> },
       { id: "notifications", label: "Notification infrastructure", content: <PlatformTelegram /> },
-      { id: "browser", label: "Browser infrastructure", content: <DomainSettings domain="adaptive-browser" title="Adaptive browser settings" /> },
+      { id: "browser", label: "Browser infrastructure", content: <><BrowserInfrastructure /><DomainSettings domain="adaptive-browser" title="Adaptive browser settings" /></> },
       { id: "policies", label: "Policies and limits", content: <PlatformPolicies /> },
       { id: "usage", label: "Usage and costs", content: <><PlatformOverview /><DomainSettings domain="ai-budgets" title="Global AI budgets and pricing" /></> },
       { id: "operations", label: "Operations", content: <><div className="section-row"><RunAction /><Link className="text-link" href="/executions">Activity history</Link></div><AdministrationHealth /><ScheduleEditor /><Panel title="Audit events"><AuditList /></Panel></> },

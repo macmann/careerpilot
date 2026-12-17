@@ -7,6 +7,9 @@ const config: NextConfig = {
     return { beforeFiles: [{
       source: "/api/v1/browser/sessions/:id/stream/:mode(observe|control)",
       destination: `${process.env.BACKEND_URL ?? "http://backend:8000"}/api/v1/browser/sessions/:id/stream/:mode`,
+    }, {
+      source: "/api/v1/private-browser/sessions/:id/stream/observe",
+      destination: `${process.env.BACKEND_URL ?? "http://backend:8000"}/api/v1/private-browser/sessions/:id/stream/observe`,
     }] };
   },
   async headers() {

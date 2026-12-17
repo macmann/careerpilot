@@ -587,32 +587,9 @@ async def stream(identifier: UUID, mode: Literal["observe", "control"], socket: 
             await socket.accept(subprotocol="binary")
             connected = True
 
-            async def upload():
-                while True:
-                    data = await socket.receive_bytes()
-                    if len(data) > 65536:
-                        return
-                    await upstream.send(data)
-
-            async def download():
-                async for data in upstream:
-                    if not isinstance(data, bytes):
-                        return
-                    await socket.send_bytes(data)
-
-            async def revalidate():
-                while True:
-                    await asyncio.sleep(2)
-                    if await run_in_threadpool(authorize_stream, cookie, identifier, mode) != grant:
-                        return
-
-            tasks = [asyncio.create_task(fn()) for fn in (upload, download, revalidate)]
-            try:
-                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                for task in tasks:
-                    task.cancel()
-                await asyncio.gather(*tasks, return_exceptions=True)
+            await relay_stream(
+                socket, upstream, grant, lambda: authorize_stream(cookie, identifier, mode)
+            )
     except (HTTPException, OSError, WebSocketException, RedisError, sa.exc.SQLAlchemyError):
         pass
     finally:
@@ -625,3 +602,32 @@ async def stream(identifier: UUID, mode: Literal["observe", "control"], socket: 
             await socket.close(code=1008)
         except (RuntimeError, WebSocketDisconnect):
             pass
+
+
+async def relay_stream(socket, upstream, grant, check):
+    async def upload():
+        while True:
+            data = await socket.receive_bytes()
+            if len(data) > 65536:
+                return
+            await upstream.send(data)
+
+    async def download():
+        async for data in upstream:
+            if not isinstance(data, bytes):
+                return
+            await socket.send_bytes(data)
+
+    async def revalidate():
+        while True:
+            await asyncio.sleep(2)
+            if await run_in_threadpool(check) != grant:
+                return
+
+    tasks = [asyncio.create_task(fn()) for fn in (upload, download, revalidate)]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

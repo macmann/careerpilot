@@ -222,6 +222,7 @@ export function ApplicationsPage() {
     ["needs_input", "prepared", "approved", "blocked", "manual_handoff", "submission_uncertain", "auth_required", "paused"].includes(item.state));
   return <div className="phase-content">
     <Heading title="Applications" description="Approve application plans from ready document packages and track submissions." />
+    <Link className="text-link" href="/browser">Check browser availability</Link>
     <div className="phase-actions">
       <label className="document-selection"><input type="checkbox" checked={actionOnly}
         onChange={(event) => setActionOnly(event.target.checked)} />Show action required</label>

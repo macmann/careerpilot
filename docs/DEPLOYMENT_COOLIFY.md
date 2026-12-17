@@ -135,3 +135,7 @@ After migration, sign in as a candidate and upload a synthetic scanned PDF under
 ## Phase 11.6 production acceptance
 
 Use the [Phase 11.6 production readiness runbook](PHASE_11_6_PRODUCTION_READINESS.md) for coordinated backups, target image and health checks, and consented verification of shared services. The existing migration head and volume mappings remain in use.
+
+## Optional private display check
+
+Keep the standard file for deployments without private observation. For the opt-in single-file variant `docker-compose.coolify-browser.yml`, follow the [Phase 12.1 deployment and rollback runbook](PHASE_12_1_PRODUCTION_BROWSER_INFRASTRUCTURE.md#coolify-operator-runbook). It requires a dedicated signing key and two additional named volumes. Leave external access off pending target-host verification.
