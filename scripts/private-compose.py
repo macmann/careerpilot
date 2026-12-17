@@ -8,6 +8,7 @@ base = (root / "docker-compose.coolify.yml").read_text()
 target = root / "docker-compose.coolify-browser.yml"
 backend = """    environment:
       <<: *backend-env
+      PRIVATE_BROWSER_CHALLENGE: ${PRIVATE_BROWSER_CHALLENGE:-false}
       PRIVATE_BROWSER_FORMS: ${PRIVATE_BROWSER_FORMS:-false}
       PRIVATE_BROWSER_ENABLED: ${PRIVATE_BROWSER_ENABLED:-false}
       PRIVATE_BROWSER_KEY: ${PRIVATE_BROWSER_KEY:?Generate a separate browser signing key}

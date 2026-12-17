@@ -56,7 +56,7 @@ class Capability:
 REGISTRY = {
     f"{ORIGIN}/apply/{name}": Capability(
         "synthetic",
-        2 if name == "bilingual" else 1,
+        2 if name in {"bilingual", "login"} else 1,
         True,
         ("/style.css", "/form.js", *(["/note"] if name == "frame" else [])),
         True,

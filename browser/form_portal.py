@@ -36,7 +36,9 @@ def portal(name, step):
         "screening": "<label>Why this employer?<textarea required maxlength=400></textarea></label>",
         "declaration": "<label><input type=checkbox required>Accept binding terms</label>",
         "unsupported": '<div role=listbox aria-label="Custom category" aria-required=true></div>',
-        "login": "<label>Sign in<input type=password required></label>",
+        "login": "<p>Offline sign-in test. Use only the test digits 123456.</p><label>Test verification<input type=password id=challenge maxlength=6 autocomplete=off required></label>"
+        if step == 1
+        else identity,
         "captcha": "<section data-verification>Verify you are human</section>",
         "upload": cv.replace("type=file", "type=file id=upload"),
         "autosave": "<label>Full name<input id=autosave required></label>",

@@ -85,4 +85,14 @@ assert all(v in backend["volumes"] for v in base["services"]["backend"]["volumes
 assert any(
     v["source"] == "browser-channel" and v["read_only"] for v in backend["volumes"]
 )
+
+
+for config in (base, optional):
+    for name in ("backend", "worker"):
+        gates = config["services"][name]["environment"]
+        for operation in ("CONNECT", "VERIFIED", "TRANSFER", "SUBMIT"):
+            assert gates["LEVER_" + operation] == "false"
+        for pin in ("USER", "JOB", "IPV4"):
+            assert not gates["LEVER_" + pin]
+assert backend["environment"]["PRIVATE_BROWSER_CHALLENGE"] == "false"
 print("Base and optional Coolify topology passed")

@@ -17,7 +17,7 @@ from websockets.asyncio.client import unix_connect
 from websockets.exceptions import WebSocketException
 
 from app.browser_api import relay_stream, ticket_key
-from app.candidate import candidate, configuration
+from app.candidate import candidate, configuration, fingerprint
 from app.candidate_schemas import Strict
 from app.db import audit, config, engine, redis
 from app.form_contract import MAX_BODY
@@ -78,7 +78,7 @@ def call(op, claims=None, identifier=None, *, payload=None):
                     raise HTTPException(413, "Preparation exceeds the private browser limit")
                 data["body"] = hashlib.sha256(raw).hexdigest()
             token = sign(generation, op, **data)
-            if op == "observe":
+            if op in {"observe", "challenge"}:
                 return token
             response = client.post(
                 "/v1/" + op,
@@ -203,8 +203,85 @@ def authorize(cookie, identifier, token=None):
         return claims
 
 
+class Challenge(Strict):
+    application: UUID
+
+
+def challenge_claims(db, actor, identifier, application):
+    from app.agent_policy import get_agent
+    from app.application_api import owned_application
+    from app.form_api import access, latest, validate
+    from app.form_contract import ORIGIN
+
+    row = owned_application(db, actor, application)
+    claims = access(db, actor, row)
+    state = latest(db, row)
+    agent = get_agent(db, row.candidate_id)
+    if (
+        os.getenv("PRIVATE_BROWSER_CHALLENGE") != "true"
+        or not configuration(db, row.candidate_id, "adaptive-browser")["takeover_enabled"]
+        or (agent and agent.state != "active")
+        or not state
+        or state["state"] != "auth_required"
+        or state["destination"] != ORIGIN + "/apply/login"
+        or state["session"] != str(identifier)
+        or state["inputs"] != validate(db, actor, row)[1]
+    ):
+        raise HTTPException(403, "Control unavailable")
+    return dict(
+        claims,
+        application=str(application),
+        portal=state["destination"],
+        manifest=state["inputs"],
+        package=str(row.package_id),
+    )
+
+
+@router.post(ROOT + "/sessions/{identifier}/challenge-ticket")
+def challenge_ticket(identifier: UUID, body: Challenge, request: Request, actor: Actor, db: DB):
+    claims = challenge_claims(db, actor, identifier, body.application)
+    rate_limit(f"challenge:{actor.user_id}", 10, 60)
+    if call("status", claims).get("session") != str(identifier):
+        raise HTTPException(409, "Session ended")
+    token = token_urlsafe(32)
+    redis.set(ticket_key(token), "challenge:" + fingerprint(claims) + ":" + str(identifier), ex=20)
+    audit(
+        db,
+        request.state.correlation,
+        "browser.challenge_requested",
+        "application",
+        actor,
+        body.application,
+    )
+    return {"ticket": token}
+
+
+def authorize_challenge(cookie, identifier, application, token=None):
+    with engine.begin() as db:
+        actor = actor_for(db, cookie)
+        if not actor or actor.must_change_password:
+            raise HTTPException(403)
+        claims = challenge_claims(db, actor, identifier, application)
+        if (
+            token is not None
+            and redis.getdel(ticket_key(token))
+            != ("challenge:" + fingerprint(claims) + ":" + str(identifier)).encode()
+        ):
+            raise HTTPException(403)
+        return claims
+
+
+@router.websocket(ROOT + "/sessions/{identifier}/stream/control/{application}")
+async def control(identifier: UUID, application: UUID, socket: WebSocket):
+    await relay(identifier, socket, application)
+
+
 @router.websocket(ROOT + "/sessions/{identifier}/stream/observe")
 async def stream(identifier: UUID, socket: WebSocket):
+    await relay(identifier, socket, None)
+
+
+async def relay(identifier, socket, application):
     protocols = socket.scope.get("subprotocols", [])
     token = next((x[10:] for x in protocols if x.startswith("cp-ticket.")), "")
     cookie = socket.cookies.get(COOKIE, "")
@@ -215,18 +292,27 @@ async def stream(identifier: UUID, socket: WebSocket):
             or len(token) != 43
         ):
             return
-        claims = await run_in_threadpool(authorize, cookie, identifier, token)
-        grant = await run_in_threadpool(call, "observe", claims, identifier)
+
+        def check(ticket=None):
+            return (
+                authorize_challenge(cookie, identifier, application, ticket)
+                if application
+                else authorize(cookie, identifier, ticket)
+            )
+
+        op = "challenge" if application else "observe"
+        claims = await run_in_threadpool(check, token)
+        grant = await run_in_threadpool(call, op, claims, identifier)
         async with unix_connect(
             SOCKET,
-            uri="ws://runtime/observe",
+            uri="ws://runtime/" + op,
             additional_headers={"x-grant": grant},
             max_size=65536,
             open_timeout=6,
             close_timeout=2,
         ) as upstream:
             await socket.accept(subprotocol="binary")
-            await relay_stream(socket, upstream, claims, lambda: authorize(cookie, identifier))
+            await relay_stream(socket, upstream, claims, check)
     except (HTTPException, OSError, WebSocketException, RedisError, sa.exc.SQLAlchemyError):
         pass
     finally:

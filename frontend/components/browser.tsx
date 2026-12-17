@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { LeverSettings } from "./supervised";
 import { StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
@@ -17,7 +18,7 @@ const stateLabels: Record<string, string> = {
 const active = (state: string) => ["observing", "paused", "takeover", "running", "pause_requested"].includes(state);
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "The browser worker did not respond.";
 
-function SessionFrame({ session, privateView = false }: { session: Pick<Session, "id" | "state">; privateView?: boolean }) {
+export function SessionFrame({ session, privateView = false, challenge }: { challenge?: string; session: Pick<Session, "id" | "state">; privateView?: boolean }) {
   const identity = useIdentity();
   const surface = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState("Connecting to Chromium…");
@@ -41,13 +42,13 @@ function SessionFrame({ session, privateView = false }: { session: Pick<Session,
     async function connect() {
       const { default: RFB } = await import("@novnc/novnc");
       const path = `/${privateView ? "private-browser" : "browser"}/sessions/${session.id}`;
-      const { ticket } = await api<{ ticket: string }>(`${path}/stream-ticket`, {
+      const { ticket } = await api<{ ticket: string }>(`${path}/${challenge ? "challenge-ticket" : "stream-ticket"}`, {
         method: "POST", headers: { "x-csrf-token": identity.csrf },
-        body: JSON.stringify({ mode }), signal: abort.signal,
+        body: JSON.stringify(challenge ? {application: challenge} : { mode }), signal: abort.signal,
       });
       if (abort.signal.aborted || !surface.current) return;
       const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-      client = new RFB(surface.current, `${scheme}//${window.location.host}/api/v1${path}/stream/${mode}`, {
+      client = new RFB(surface.current, `${scheme}//${window.location.host}/api/v1${path}/stream/${mode}${challenge ? "/" + challenge : ""}`, {
         wsProtocols: ["binary", `cp-ticket.${ticket}`],
       });
       client.viewOnly = mode === "observe";
@@ -67,7 +68,7 @@ function SessionFrame({ session, privateView = false }: { session: Pick<Session,
     }
     void attempt();
     return () => { abort.abort(); clearTimeout(retryTimer); client?.disconnect(); };
-  }, [session.id, identity.csrf, mode, retry, starting, privateView]);
+  }, [session.id, identity.csrf, mode, retry, starting, privateView, challenge]);
 
   return <div className="form">
     <p role="status">{status}</p>
@@ -254,6 +255,7 @@ export function BrowserInfrastructure() {
   const data = query.isError ? undefined : query.data;
   return <section className="panel form">
     <h2>Private browser</h2>
+    <LeverSettings />
     <p role="status">{query.isLoading ? "Checking runtime…" : data?.state === "disabled" ? "Disabled in deployment" :
       privateLabels[data?.state ?? "unavailable"]}</p>
     {data && <>
@@ -262,6 +264,6 @@ export function BrowserInfrastructure() {
       {data.active !== undefined && <p>{data.active} of 1 sessions active · Profiles {data.profile_bytes} bytes · Retention {data.retention} days</p>}
       {data.error && <p role="alert">{data.error}</p>}
     </>}
-    <p className="muted">Deployment settings control access and retention. Only approved test sessions are available. Submission is disabled.</p>
+    <p className="muted">Deployment settings control access and retention. The isolated display cannot submit. Provider API permissions are separate.</p>
   </section>;
 }

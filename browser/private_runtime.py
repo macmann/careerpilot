@@ -140,6 +140,7 @@ class Runtime:
         self.claim = None
         self.browser = self.context = self.page = self.viewer = None
         self.form = None
+        self.human = None
         self.error = None
         self.last = {}
         self.used = 0
@@ -181,6 +182,7 @@ class Runtime:
                 os._exit(1)
         self.browser = self.context = self.page = None
         self.form = None
+        self.human = None
         self.last = {identifier: reason}
         (ROOT / ".lease").unlink(missing_ok=True)
 
@@ -272,6 +274,24 @@ class Runtime:
             raise HTTPException(409)
         try:
             async with asyncio.timeout(12):
+                if op == "form-return":
+                    if (
+                        not self.human
+                        or self.viewer != self.human
+                        or not self.challenge()
+                    ):
+                        raise HTTPException(409)
+                    owner = self.human
+                    self.human = None
+                    owner.cancel()
+                    await asyncio.gather(owner, return_exceptions=True)
+                    field = self.page.locator("#challenge")
+                    valid = await field.evaluate("e=>e.value==='123456'")
+                    await field.fill("")
+                    if valid:
+                        self.form.broker.step = 2
+                        return await self.form.load()
+                    return await self.form.inspect()
                 if op == "form-open":
                     self.form = Controller(self.page, d["portal"])
                     result = await self.form.open()
@@ -286,12 +306,23 @@ class Runtime:
                 raise
             raise HTTPException(422) from None
 
+    def challenge(self):
+        return bool(
+            self.form
+            and self.form.broker.name == "login"
+            and self.form.broker.step == 1
+            and not self.form.broker.blocked
+            and self.healthy()
+        )
+
     async def command(self, op, d, payload=None):
         async with self.lock:
             if d["expires"] <= time.time():
                 raise HTTPException(403)
             await self.reconcile()
-            if op in {"form-open", "form-fill"}:
+            if self.human and op in {"form-fill", "start", "form-open"}:
+                raise HTTPException(409)
+            if op in {"form-open", "form-fill", "form-return"}:
                 return await self.prepare(op, d, payload)
             if op == "capacity":
                 return {
@@ -320,6 +351,7 @@ class Runtime:
                     "state": "observing" if self.viewer else "ready",
                     "session": self.claim["session"],
                     "form": bool(self.form),
+                    "challenge": self.challenge(),
                     "saved": saved,
                 }
             return {
@@ -432,7 +464,7 @@ class ReadOnly:
         self.pending = bytearray()
         self.handshake = [b"RFB 003.008\n", b"\x01", b"\x01"]
 
-    def forward(self, data):
+    def forward(self, data, challenge=False):
         self.pending.extend(data)
         while self.pending:
             buf = self.pending
@@ -466,11 +498,15 @@ class ReadOnly:
                 return
             message = bytes(buf[:size])
             del buf[:size]
+            if challenge and message[0] == 4 and message[1] == 1:
+                code = int.from_bytes(message[4:], "big")
+                if 48 <= code <= 57 or code == 0xFF08:
+                    yield message
             if message[0] not in (4, 5, 6):
                 yield message
 
 
-async def observe(ws):
+async def observe(ws, challenge=False):
     # -inetd consumes a connected socket, with no listening VNC port.
     parent, child = socket.socketpair()
     process = None
@@ -515,8 +551,15 @@ async def observe(ws):
             while data := await ws.receive_bytes():
                 if len(data) > 65536:
                     break
-                for packet in protocol.forward(data):
-                    await loop.sock_sendall(parent, packet)
+                for packet in protocol.forward(data, challenge):
+                    if packet[0] == 4:
+                        if not runtime.human or not runtime.challenge():
+                            return
+                        field = runtime.page.locator("#challenge")
+                        code = int.from_bytes(packet[4:], "big")
+                        await field.press("Backspace" if code == 0xFF08 else chr(code))
+                    else:
+                        await loop.sock_sendall(parent, packet)
 
         tasks = [asyncio.create_task(fn()) for fn in (send, receive)]
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -532,18 +575,37 @@ async def observe(ws):
             await process.wait()
 
 
+@app.websocket("/challenge")
 @app.websocket("/observe")
 async def stream(ws: WebSocket):
     try:
-        d = verify(ws.headers, "observe")
+        challenge = ws.url.path == "/challenge"
+        d = verify(ws.headers, "challenge" if challenge else "observe")
         async with runtime.lock:
             await runtime.reconcile()
             if d["expires"] <= time.time() or not runtime.matches(d) or runtime.viewer:
                 return
+            if challenge:
+                if not runtime.challenge() or any(
+                    runtime.claim.get(k) != d.get(k)
+                    for k in ("application", "portal", "manifest", "package")
+                ):
+                    return
+                runtime.human = asyncio.current_task()
             runtime.viewer = asyncio.current_task()
         try:
-            await observe(ws)
+            if challenge:
+                async with asyncio.timeout(90):
+                    await runtime.page.locator("#challenge").fill("")
+                    await observe(ws, True)
+            else:
+                await observe(ws)
         finally:
+            if runtime.human == asyncio.current_task():
+                runtime.human = None
+                if runtime.challenge():
+                    with suppress(Exception):
+                        await runtime.page.locator("#challenge").fill("", timeout=1000)
             runtime.viewer = None
             runtime.idle = time.monotonic() + min(d["idle"], 600)
     except (HTTPException, OSError, WebSocketDisconnect, asyncio.CancelledError):
