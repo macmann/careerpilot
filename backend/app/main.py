@@ -19,6 +19,7 @@ from app.candidate import router as candidate_router
 from app.candidate_jobs import router as candidate_jobs_router
 from app.db import config
 from app.document_api import router as document_router
+from app.form_api import router as form_router
 from app.gmail import router as gmail_router
 from app.integration_api import router as integrations_router
 from app.job_api import router as jobs_router
@@ -164,3 +165,5 @@ app.include_router(application_router, prefix="/api/v1")
 app.include_router(adaptive_model_router, prefix="/api/v1")
 app.include_router(browser_router, prefix="/api/v1")
 app.include_router(private_browser_router, prefix="/api/v1")
+
+app.include_router(form_router, prefix="/api/v1")

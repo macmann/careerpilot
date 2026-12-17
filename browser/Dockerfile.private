@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends chromium xvfb f
     && install -d -m 0700 -o 10001 -g 10001 /channel /profiles
 RUN pip install --no-cache-dir playwright==1.65.3 fastapi==0.165.2 uvicorn==0.55.0 websockets==15.0.1 \
     && python -m playwright --version && chromium --version
-COPY --chmod=0644 backend/app/private_grants.py browser/private_runtime.py browser/private_entry.py ./
+COPY --chmod=0644 backend/app/private_grants.py backend/app/form_contract.py browser/form_controller.py browser/form_portal.py browser/private_runtime.py browser/private_entry.py ./
 COPY --chmod=0755 browser/offline_chromium ./
 ENV HOME=/tmp DISPLAY=:97 PYTHONDONTWRITEBYTECODE=1
 USER 10001:10001

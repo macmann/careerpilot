@@ -1,5 +1,7 @@
 """Private observation. No execution, submission or fixture grants are accepted."""
 
+import hashlib
+import json
 import os
 from secrets import token_urlsafe
 from typing import Literal
@@ -18,6 +20,7 @@ from app.browser_api import relay_stream, ticket_key
 from app.candidate import candidate, configuration
 from app.candidate_schemas import Strict
 from app.db import audit, config, engine, redis
+from app.form_contract import MAX_BODY
 from app.private_destination import approved_ip, document
 from app.private_grants import DESTINATION, OFFLINE, SOCKET, sign
 from app.security import COOKIE, DB, Actor, PlatformAdmin, actor_for, rate_limit
@@ -54,7 +57,7 @@ def policy(actor, db):
     }
 
 
-def call(op, claims=None, identifier=None):
+def call(op, claims=None, identifier=None, *, payload=None):
     if not enabled():
         raise HTTPException(503, UNAVAILABLE)
     try:
@@ -68,11 +71,20 @@ def call(op, claims=None, identifier=None):
             data = dict(claims or {}, session=str(identifier or uuid4()))
             if op == "start":
                 data["document"] = document()
+            raw = None
+            if payload is not None:
+                raw = json.dumps(payload, ensure_ascii=False).encode()
+                if len(raw) > MAX_BODY:
+                    raise HTTPException(413, "Preparation exceeds the private browser limit")
+                data["body"] = hashlib.sha256(raw).hexdigest()
             token = sign(generation, op, **data)
             if op == "observe":
                 return token
             response = client.post(
-                "/v1/" + op, headers={"x-grant": token}, timeout=24 if op == "start" else 7
+                "/v1/" + op,
+                headers={"x-grant": token},
+                content=raw,
+                timeout=24 if op in {"start", "form-open", "form-fill"} else 7,
             )
             if response.status_code == 409:
                 raise HTTPException(409, "The browser is busy or the session has ended")

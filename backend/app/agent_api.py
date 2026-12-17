@@ -193,16 +193,20 @@ def interventions(db: DB, actor: Actor):
     from app.document_store import package_view
 
     owner = candidate(db, actor)
-    rows = db.execute(
-        sa.select(applications, vacancies.c.details)
-        .join(vacancies, vacancies.c.id == applications.c.job_id)
-        .where(
-            scope(applications, owner),
-            applications.c.state.in_(tuple(INTERVENTIONS)),
+    rows = (
+        db.execute(
+            sa.select(applications, vacancies.c.details)
+            .join(vacancies, vacancies.c.id == applications.c.job_id)
+            .where(
+                scope(applications, owner),
+                applications.c.state.in_(tuple(INTERVENTIONS)),
+            )
+            .order_by(applications.c.created_at.desc())
+            .limit(30)
         )
-        .order_by(applications.c.created_at.desc())
-        .limit(30)
-    ).mappings()
+        .mappings()
+        .all()
+    )
     items = [
         {
             "id": item.id,
@@ -216,6 +220,24 @@ def interventions(db: DB, actor: Actor):
         }
         for item in rows
     ]
+    from app.form_api import latest
+
+    for item, entry in zip(items, rows, strict=True):
+        if item["state"] != "prepared":
+            continue
+        if entry.manifest["destination"]["provider"] == "synthetic":
+            state = (latest(db, entry) or {}).get("state", "available")
+            item.update(
+                state="form_" + state,
+                reason={
+                    "waiting": "Resolve required application information",
+                    "auth_required": "Sign-in or human verification required",
+                    "review_ready": "Check the latest form review",
+                    "blocked": "This form needs manual review",
+                    "interrupted": "Restart interrupted preparation",
+                }.get(state, "Review controlled application preparation"),
+                href=f"/applications?application={entry.id}",
+            )
     current = db.execute(
         sa.select(packages, vacancies.c.details)
         .join(vacancies, vacancies.c.id == packages.c.job_id)

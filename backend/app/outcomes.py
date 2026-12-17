@@ -36,7 +36,7 @@ def outcomes(actor: Actor, db: DB, days: int = Query(7, ge=1, le=30)):
     controlled = sa.exists().where(
         scope(fixture, owner),
         fixture.c.job_id == job.id,
-        fixture.c.manifest["destination"]["provider"].as_string() == "fixture",
+        fixture.c.manifest["destination"]["provider"].as_string().in_(("fixture", "synthetic")),
     )
     visible = scope(vacancies, owner), job.merged_into.is_(None), ~controlled
     real = (

@@ -201,3 +201,7 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ## Phase 12.1 — Private browser infrastructure
 
 [Runtime, deployment and acceptance evidence](PHASE_12_1_PRODUCTION_BROWSER_INFRASTRUCTURE.md) covers the optional, disabled-by-default display check. Local regression passed 159 backend tests, 15 separate fixture tests and 15 HTTPS Chromium tests. Full QA recorded 17 passes and 15 blocked checks. Docker startup, Coolify and VPS isolation remain unverified. External browsing and credential persistence remain off. No application execution authority changed.
+
+## Phase 12.2
+
+[Controlled application preparation](PHASE_12_2_INTELLIGENT_APPLICATION_PREPARATION.md) adds opt-in synthetic forms to Applications, document verification, scoped questions and read-only observation. External applications stay manual. The [consolidated production checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) remains open through UX-04.
