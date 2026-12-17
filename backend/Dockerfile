@@ -13,6 +13,7 @@ ARG SOURCE_COMMIT
 ARG DEPLOYED_REVISION
 RUN groupadd -g 10001 careerpilot && useradd --no-log-init -u 10001 -g 10001 careerpilot \
     && install -d -o 10001 -g 10001 /app/storage \
+    && install -d -m 0700 -o 10001 -g 10001 /channel \
     && install -d -m 0700 -o 10001 -g 10001 /app/qa-artifacts \
     && install -m 0600 -o 10001 -g 10001 /dev/null /app/qa-artifacts/.volume \
     && printf '%s\n' "${DEPLOYED_REVISION:-${SOURCE_COMMIT:-unknown}}" > /app/.build-revision

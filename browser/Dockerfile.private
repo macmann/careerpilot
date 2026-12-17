@@ -1,0 +1,13 @@
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends chromium xvfb fonts-liberation libatomic1 libseccomp2 x11vnc \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 10001 browser && useradd --no-log-init -u 10001 -g 10001 browser \
+    && install -d -m 0700 -o 10001 -g 10001 /channel /profiles
+RUN pip install --no-cache-dir playwright==1.65.3 fastapi==0.165.2 uvicorn==0.55.0 websockets==15.0.1 \
+    && python -m playwright --version && chromium --version
+COPY --chmod=0644 backend/app/private_grants.py browser/private_runtime.py browser/private_entry.py ./
+COPY --chmod=0755 browser/offline_chromium ./
+ENV HOME=/tmp DISPLAY=:97 PYTHONDONTWRITEBYTECODE=1
+USER 10001:10001
+CMD ["python", "private_entry.py"]

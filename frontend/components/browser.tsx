@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { EmptyState, StatusBadge } from "./ui";
+import { StatusBadge } from "./ui";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 
@@ -17,7 +17,7 @@ const stateLabels: Record<string, string> = {
 const active = (state: string) => ["observing", "paused", "takeover", "running", "pause_requested"].includes(state);
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : "The browser worker did not respond.";
 
-function SessionFrame({ session }: { session: Session }) {
+function SessionFrame({ session, privateView = false }: { session: Pick<Session, "id" | "state">; privateView?: boolean }) {
   const identity = useIdentity();
   const surface = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState("Connecting to Chromium…");
@@ -40,7 +40,7 @@ function SessionFrame({ session }: { session: Session }) {
     }
     async function connect() {
       const { default: RFB } = await import("@novnc/novnc");
-      const path = `/browser/sessions/${session.id}`;
+      const path = `/${privateView ? "private-browser" : "browser"}/sessions/${session.id}`;
       const { ticket } = await api<{ ticket: string }>(`${path}/stream-ticket`, {
         method: "POST", headers: { "x-csrf-token": identity.csrf },
         body: JSON.stringify({ mode }), signal: abort.signal,
@@ -67,7 +67,7 @@ function SessionFrame({ session }: { session: Session }) {
     }
     void attempt();
     return () => { abort.abort(); clearTimeout(retryTimer); client?.disconnect(); };
-  }, [session.id, identity.csrf, mode, retry, starting]);
+  }, [session.id, identity.csrf, mode, retry, starting, privateView]);
 
   return <div className="form">
     <p role="status">{status}</p>
@@ -131,9 +131,9 @@ export function LiveBrowserPage() {
     sessions.data?.find(session => active(session.state));
   return <div className="phase-content">
     <div className="page-heading"><div><h1>Live Browser</h1>
-      <p>{execution.data?.manifest.title ?? "Review and control a browser session for an application."}{execution.data?.manifest.employer && ` · ${execution.data.manifest.employer}`}</p></div></div>
+      <p>{execution.data?.manifest.title ?? "View a permitted browser session."}{execution.data?.manifest.employer && ` · ${execution.data.manifest.employer}`}</p></div></div>
     {settings.data?.interactive_fixture_enabled === false &&
-      <section className="panel"><EmptyState title="Interactive browser unavailable">Live review is available in the controlled test environment.</EmptyState></section>}
+      <PrivateBrowser />}
     {settings.data?.interactive_fixture_enabled && <>
       <label>Saved browser profile<select value={profile} onChange={event => setProfile(event.target.value)}>
         <option value="">Use the default or start a new profile</option>
@@ -185,4 +185,83 @@ export function LiveBrowserPage() {
     {(settings.error || sessions.error || action.error || saveDefault.error) &&
       <p className="notice error" role="alert">{errorMessage(settings.error ?? sessions.error ?? action.error ?? saveDefault.error)}</p>}
   </div>;
+}
+
+type PrivateState = { state: string; session?: string; host?: string | null; saved?: boolean };
+const privateLabels: Record<string, string> = {
+  available: "Browser available", unavailable: "Browser service unavailable", busy: "Browser busy",
+  ready: "Browser session open", observing: "Browser session open", expired: "Session expired",
+  closed: "Browser closed", failed: "Browser interrupted", restricted: "Browser access unavailable for this account",
+};
+
+function PrivateBrowser() {
+  const identity = useIdentity();
+  const client = useQueryClient();
+  const [watch, setWatch] = useState("");
+  const queryKey = ["private-browser", identity.workspace_id, identity.id];
+  const query = useQuery({
+    queryKey, queryFn: () => api<PrivateState>("/private-browser"), refetchInterval: 5000, retry: false,
+  });
+  const action = useMutation({
+    mutationFn: (id: string) => api<PrivateState>("/private-browser" + (
+      id === "delete" ? "/profile" : id ? "/sessions/" + id : "/sessions"
+    ), {
+      method: id ? "DELETE" : "POST", headers: { "x-csrf-token": identity.csrf },
+      body: id ? undefined : JSON.stringify({ destination: "display-check" }),
+    }),
+    onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, result);
+      setWatch(result.session ?? "");
+    },
+    onError: () => client.invalidateQueries({ queryKey }),
+  });
+  const data = query.isError ? undefined : query.data;
+  const state = data?.state ?? "unavailable";
+  const id = data?.session;
+  const permitted = !["unavailable", "restricted"].includes(state);
+  return <section className="panel form">
+    <h2 role="status">{query.isLoading ? "Checking availability…" : action.isPending ?
+      (action.variables ? "Finishing…" : "Preparing your browser…") : privateLabels[state]}</h2>
+    <p>{permitted ? "Private display check only. This read-only session cannot sign in or submit an application." :
+      "You can still review and apply for jobs manually."}</p>
+    {data?.host && <p>Approved test site · {data.host}</p>}
+    {action.error && <p role="alert">{errorMessage(action.error)}</p>}
+    {permitted && <div className="phase-actions">
+      {id ? <>
+        {watch !== id && <button className="button" onClick={() => setWatch(id)}>Observe</button>}
+        <button className="button" disabled={action.isPending} onClick={() => action.mutate(id)}>Close browser</button>
+      </> : <>
+        <button className="button primary" disabled={action.isPending || state === "busy"}
+          onClick={() => action.mutate("")}>{data?.saved ? "Reopen session" : "Open display check"}</button>
+        {data?.saved && <button className="button" disabled={action.isPending || state === "busy"}
+          onClick={() => { if (window.confirm("Delete your saved display check profile?")) action.mutate("delete"); }}>Delete profile</button>}
+      </>}
+    </div>}
+    {id && watch === id && <SessionFrame privateView session={{ id, state: "observing" }} />}
+    <Link href="/applications" className="text-link">Back to applications</Link>
+  </section>;
+}
+
+export function BrowserInfrastructure() {
+  const query = useQuery({
+    queryKey: ["platform", "private-browser"],
+    queryFn: () => api<PrivateState & {
+      active?: number; profile_bytes?: number; duration: number; idle: number; retention?: number;
+      destination: string; error?: string; allowed: boolean;
+    }>("/platform/private-browser"), refetchInterval: 15000,
+  });
+  const data = query.isError ? undefined : query.data;
+  return <section className="panel form">
+    <h2>Private browser</h2>
+    <p role="status">{query.isLoading ? "Checking runtime…" : data?.state === "disabled" ? "Disabled in deployment" :
+      privateLabels[data?.state ?? "unavailable"]}</p>
+    {data && <>
+      <p>Approved destination · {data.destination} · Access policy {data.allowed ? "enabled" : "disabled"}</p>
+      <p>Maximum {data.duration}s · Idle {data.idle}s</p>
+      {data.active !== undefined && <p>{data.active} of 1 sessions active · Profiles {data.profile_bytes} bytes · Retention {data.retention} days</p>}
+      {data.error && <p role="alert">{data.error}</p>}
+    </>}
+    <p className="muted">Deployment settings control access and retention. Only the approved display check is available. Submission is disabled.</p>
+  </section>;
 }

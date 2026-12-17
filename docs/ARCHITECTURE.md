@@ -72,3 +72,7 @@ A settings revision detects competing saves. A second fingerprint covers the ver
 Home subscribes to the shell's agent and decision queries. A compact setup projection supplies the strategy and continuation step without sending private fact values. The separate reporting endpoint combines dated business events into a single candidate-scoped PostgreSQL statement. Its counts and six recent outcomes share a statement snapshot. The report never triggers work. Live activity requires an owner-scoped running execution triggered by the agent.
 
 Ongoing configuration reuses the guided editor and the same locked domain writes. The preferences endpoint checks the saved revision without advancing onboarding. Interpreting an instruction can only return a suggestion. Candidate-approved changes are submitted separately. See [dashboard definitions and validation](UX_03_AUTONOMOUS_DASHBOARD_AND_CONFIGURATION.md).
+
+## Phase 12.1 private observation
+
+The optional [private runtime](PHASE_12_1_PRODUCTION_BROWSER_INFRASTRUCTURE.md) uses a signed Unix socket, one locked display, an offline Chromium process and candidate-scoped continuity markers. The backend can broker only a deployment-pinned static test page after explicit verification. Existing fixture approvals, application execution and agent outcomes are independent. Streaming reuses the authenticated relay with a separate observation-only ticket namespace.

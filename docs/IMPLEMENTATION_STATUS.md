@@ -197,3 +197,7 @@ Five candidate destinations, two management links, a separate administrator view
 Home now prioritizes setup recovery, agent status, decisions and candidate-scoped outcomes. Settings reuses the setup editor for reviewed changes to strategy and automation. Existing detailed routes remain available. See the [implementation guide and visual evidence](UX_03_AUTONOMOUS_DASHBOARD_AND_CONFIGURATION.md).
 
 Local validation passed frontend checks, 14 Chromium tests and 156 backend tests with 15 fixture skips. HTTPS Full QA recorded 17 passes, zero failures and 15 blocked checks. Release readiness remains false pending additional evidence. UX-02 and UX-03 still require combined production review.
+
+## Phase 12.1 — Private browser infrastructure
+
+[Runtime, deployment and acceptance evidence](PHASE_12_1_PRODUCTION_BROWSER_INFRASTRUCTURE.md) covers the optional, disabled-by-default display check. Local regression passed 159 backend tests, 15 separate fixture tests and 15 HTTPS Chromium tests. Full QA recorded 17 passes and 15 blocked checks. Docker startup, Coolify and VPS isolation remain unverified. External browsing and credential persistence remain off. No application execution authority changed.
