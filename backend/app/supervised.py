@@ -98,25 +98,7 @@ def review(db, actor, row):
     ip = lever.address()
     posting = lever.request(url, ip)
     check(posting.get("text") == row.manifest["title"] and not row.manifest.get("supporting"))
-    fields = {}
-    facts = {}
-    for name, kind in [("name", "full_name"), ("email", "email")]:
-        value, ids = resolve(kind, source, url)
-        check(value and value.isprintable())
-        fields[name] = value
-        facts[name] = ids
-    document = artifact(row.manifest, "cv", {"constraints": {"accept": ".pdf,.docx"}})
-    check(
-        document
-        and not any(x in document["filename"] for x in ("/", chr(92), '"'))
-        and document["filename"].isprintable()
-    )
-    upload = stage(db, actor, row.candidate_id, document)
-    check(
-        base64.b64decode(upload["data"], validate=True).startswith(
-            b"%PDF-" if upload["mime"] == "application/pdf" else b"PK\x03\x04"
-        )
-    )
+    fields, facts, document, upload = material(db, actor, row, source, url)
     data = {
         "contract": lever.CONTRACT,
         "policy": policy.version,
@@ -266,11 +248,15 @@ def claim(db, actor, row, request):
 
 
 def deliver(identifier, request, query, delivery):
+    from app import applicant_transport as applicant
     from app.application_worker import owner_for
 
     data, payload = delivery
+    direct = data["contract"] == applicant.DOMAIN
     try:
-        reference = lever.request(data["url"], data["ip"], payload)
+        reference = (applicant.request if direct else lever.request)(
+            data["url"], data["ip"], payload
+        )
     except HTTPException:
         reference = None
     with engine.begin() as db:
@@ -297,7 +283,7 @@ def deliver(identifier, request, query, delivery):
             actor,
             row,
             {
-                "source": "lever_eu",
+                "source": "direct_employer" if direct else "lever_eu",
                 "reference": reference,
                 "destination": data["url"],
                 "confirmed_at": now().isoformat(),
@@ -305,3 +291,26 @@ def deliver(identifier, request, query, delivery):
                 "transfer": "confirmed",
             },
         )
+
+
+def material(db, actor, row, source, url):
+    fields = {}
+    facts = {}
+    for name, kind in [("name", "full_name"), ("email", "email")]:
+        value, ids = resolve(kind, source, url)
+        check(value and value.isprintable())
+        fields[name] = value
+        facts[name] = ids
+    document = artifact(row.manifest, "cv", {"constraints": {"accept": ".pdf,.docx"}})
+    check(
+        document
+        and not any(x in document["filename"] for x in ("/", chr(92), '"'))
+        and document["filename"].isprintable()
+    )
+    upload = stage(db, actor, row.candidate_id, document)
+    check(
+        base64.b64decode(upload["data"], validate=True).startswith(
+            b"%PDF-" if upload["mime"] == "application/pdf" else b"PK\x03\x04"
+        )
+    )
+    return fields, facts, document, upload

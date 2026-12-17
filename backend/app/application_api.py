@@ -398,7 +398,9 @@ def require_platform_submission_capacity(db, row, *, include_queued=False):
             applications.c.id != row.id,
             sa.or_(
                 applications.c.manifest["method"].as_string() != "manual",
-                applications.c.approval["source"].as_string() == "lever-supervised",
+                applications.c.approval["source"]
+                .as_string()
+                .in_(("lever-supervised", "applicant-autopilot", "applicant-supervised")),
             ),
             counted,
         )

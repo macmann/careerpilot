@@ -14,7 +14,7 @@ type Destination = { url: string; provider: string; source: string; methods: str
 type Artifact = { filename: string; download: string; sha256: string };
 type Application = {
   id: string; state: string; manifest_key: string; authorization_current: boolean; browser_prepared_key?: string;
-  approval?: { source?: string }; job_id: string;
+  approval?: { source?: string; snapshot?:{delegation?:number} }; job_id: string;
   manifest: { title: string; employer: string; destination: Destination; method: string;
     documents: Record<string, { artifacts: Artifact[] }>;
     identity?: { full_name: string; email: string };
@@ -116,10 +116,12 @@ function ApplicationCard({ item }: { item: Application }) {
     action.mutate({ path: `${path}/${command}`, data: { manifest_key: item.manifest_key, authorize: true } });
     setConfirmed(false);
   };
-  const supervised = item.approval?.source === "lever-supervised";
+  const direct = item.approval?.source?.startsWith("applicant-");
+  const supervised = direct || item.approval?.source === "lever-supervised";
   const automated = item.manifest.method !== "manual";
   const browserMethod = ["fixture_playwright", "fixture_adaptive"].includes(item.manifest.method);
   const test = item.manifest.destination.provider === "synthetic";
+  const hasOptions = ["external","lever"].includes(item.manifest.destination.provider) && item.state === "prepared";
   const canApprove = item.state === "prepared" || (item.state === "approved" && !item.authorization_current);
   const canResolve = ["manual_handoff", "submission_uncertain"].includes(item.state);
   const tone = item.state === "submitted" ? "good" : item.state === "blocked" ? "bad" :
@@ -127,7 +129,7 @@ function ApplicationCard({ item }: { item: Application }) {
     ["preparing", "queued", "submitting"].includes(item.state) ? "info" : "neutral";
   return <li className="panel phase-record work-card">
     <h3>{item.manifest.title ?? "Application"}{item.manifest.employer && ` · ${item.manifest.employer}`}</h3>
-    <p role="status"><StatusBadge tone={tone}>{test && item.state === "prepared" ? "Test preparation" : displayState(item.state)}</StatusBadge> <span className="muted">{supervised ? "Supervised · Lever EU" : test ? "Controlled form" : mode[item.manifest.method]}</span></p>
+    <p role="status"><StatusBadge tone={tone}>{test && item.state === "prepared" ? "Test preparation" : displayState(item.state)}</StatusBadge> <span className="muted">{direct ? item.approval?.snapshot?.delegation ? "Autopilot · delegation "+item.approval.snapshot.delegation : "Supervised · employer form" : supervised ? "Supervised · Lever EU" : test ? "Controlled form" : hasOptions ? "Application options" : mode[item.manifest.method]}</span></p>
     <p className="document-master-text">{item.manifest.destination.url}</p>
     {(browserMethod && ["queued", "preparing", "paused", "auth_required"].includes(item.state) ||
       item.manifest.method === "fixture_playwright" && ["needs_input", "prepared", "approved"].includes(item.state)) &&
@@ -160,8 +162,9 @@ function ApplicationCard({ item }: { item: Application }) {
       <button className="button" disabled={action.isPending}
         onClick={() => action.mutate({ path: `${path}/prepare-browser` })}>Run browser preparation</button>}
     {item.manifest.destination.provider === "lever" && item.state === "prepared" && <LeverReview id={item.id} />}
+    {item.manifest.destination.provider === "external" && item.state === "prepared" && <LeverReview id={item.id} direct />}
     {supervised && <p role="status">{({
-      queued:"Approved for one Lever application. You can cancel until sending starts.",
+      queued:direct?"Authorized for one employer application. You can cancel until sending starts.":"Approved for one Lever application. You can cancel until sending starts.",
       submitting:"Sending your approved details and CV. Closing this page will not cancel delivery.",
       submitted:"Application confirmed.",
       submission_uncertain:"Your details may have reached the employer. Check for confirmation before taking further action. JobRovo will not resend.",
@@ -169,7 +172,7 @@ function ApplicationCard({ item }: { item: Application }) {
     } as Record<string,string>)[item.state]}</p>}
     {test && item.state === "prepared" && <FormPreparation id={item.id} job={item.job_id} />}
     {!test && canApprove && <div className="form">
-      {item.manifest.destination.provider === "lever" && <strong>Manual application</strong>}
+      {hasOptions && <strong>Manual application</strong>}
       <label className="document-selection"><input type="checkbox" checked={confirmed}
         onChange={(event) => setConfirmed(event.target.checked)} />I authorize this destination, method, and document package</label>
       <button className="button primary" disabled={!confirmed || action.isPending} onClick={() => authorize("approve")}>Authorize application</button>

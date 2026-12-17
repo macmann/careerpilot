@@ -182,6 +182,29 @@ def execute(identifier):
             return
         if not agent_permits(db, row):
             return
+        if (row.approval or {}).get("source") in {"applicant-supervised", "applicant-autopilot"}:
+            from app.delegation import claim as direct_claim
+            from app.supervised import deliver
+
+            try:
+                delivery = direct_claim(db, actor, row, request)
+            except HTTPException as error:
+                if error.status_code == 423:
+                    return
+                transition(
+                    db,
+                    request,
+                    actor,
+                    row,
+                    "blocked",
+                    approval=None,
+                    detail={
+                        "reason": "Review the current form, eligibility and delegation before proceeding."
+                    },
+                )
+                return
+            db.commit()
+            return deliver(identifier, request, query, delivery)
         if (row.approval or {}).get("source") == "lever-supervised":
             from app.supervised import claim, deliver
 

@@ -54,7 +54,18 @@ for name, s in services.items():
     assert not s.get("ports") and not s.get("privileged")
     assert not s.get("expose") or (name == "frontend" and s["expose"] == ["3000"])
     assert "private-browser" not in s.get("depends_on", {})
-    if name not in ("private-browser", "backend"):
+    if name in ("backend", "worker"):
+        clean = {
+            **s,
+            "environment": {
+                k: v
+                for k, v in s["environment"].items()
+                if not k.startswith(("APPLICANT_", "PRIVATE_BROWSER_"))
+            },
+            "volumes": [v for v in s["volumes"] if v["source"] != "browser-channel"],
+        }
+        assert clean == base["services"][name]
+    elif name != "private-browser":
         assert s == base["services"][name]
     assert (
         s.get("environment", {}).get("APPLICATION_FIXTURE_ENABLED", "false") == "false"
@@ -95,4 +106,11 @@ for config in (base, optional):
         for pin in ("USER", "JOB", "IPV4"):
             assert not gates["LEVER_" + pin]
 assert backend["environment"]["PRIVATE_BROWSER_CHALLENGE"] == "false"
+for name in ("backend", "worker"):
+    service = optional["services"][name]
+    assert any(
+        v["source"] == "browser-channel" and v["read_only"] for v in service["volumes"]
+    )
+    for gate in ("CONNECT", "VERIFIED", "TRANSFER", "SUBMIT", "AUTOPILOT"):
+        assert service["environment"]["APPLICANT_" + gate] == "false"
 print("Base and optional Coolify topology passed")

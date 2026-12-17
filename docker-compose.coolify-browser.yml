@@ -85,6 +85,13 @@ services:
     <<: *backend
     environment:
       <<: *backend-env
+      APPLICANT_HOST: ${APPLICANT_HOST:-}
+      APPLICANT_IPV4: ${APPLICANT_IPV4:-}
+      APPLICANT_CONNECT: ${APPLICANT_CONNECT:-false}
+      APPLICANT_VERIFIED: ${APPLICANT_VERIFIED:-false}
+      APPLICANT_TRANSFER: ${APPLICANT_TRANSFER:-false}
+      APPLICANT_SUBMIT: ${APPLICANT_SUBMIT:-false}
+      APPLICANT_AUTOPILOT: ${APPLICANT_AUTOPILOT:-false}
       PRIVATE_BROWSER_CHALLENGE: ${PRIVATE_BROWSER_CHALLENGE:-false}
       PRIVATE_BROWSER_FORMS: ${PRIVATE_BROWSER_FORMS:-false}
       PRIVATE_BROWSER_ENABLED: ${PRIVATE_BROWSER_ENABLED:-false}
@@ -114,6 +121,25 @@ services:
 
   worker:
     <<: *backend
+    environment:
+      <<: *backend-env
+      APPLICANT_HOST: ${APPLICANT_HOST:-}
+      APPLICANT_IPV4: ${APPLICANT_IPV4:-}
+      APPLICANT_CONNECT: ${APPLICANT_CONNECT:-false}
+      APPLICANT_VERIFIED: ${APPLICANT_VERIFIED:-false}
+      APPLICANT_TRANSFER: ${APPLICANT_TRANSFER:-false}
+      APPLICANT_SUBMIT: ${APPLICANT_SUBMIT:-false}
+      APPLICANT_AUTOPILOT: ${APPLICANT_AUTOPILOT:-false}
+      PRIVATE_BROWSER_CHALLENGE: ${PRIVATE_BROWSER_CHALLENGE:-false}
+      PRIVATE_BROWSER_FORMS: ${PRIVATE_BROWSER_FORMS:-false}
+      PRIVATE_BROWSER_ENABLED: ${PRIVATE_BROWSER_ENABLED:-false}
+      PRIVATE_BROWSER_KEY: ${PRIVATE_BROWSER_KEY:?Generate a separate browser signing key}
+      PRIVATE_BROWSER_USERS: ${PRIVATE_BROWSER_USERS:-}
+      PRIVATE_BROWSER_DESTINATION: ${PRIVATE_BROWSER_DESTINATION:-}
+      PRIVATE_BROWSER_HOST: ${PRIVATE_BROWSER_HOST:-}
+      PRIVATE_BROWSER_IPV4: ${PRIVATE_BROWSER_IPV4:-}
+      PRIVATE_BROWSER_SHA256: ${PRIVATE_BROWSER_SHA256:-}
+      PRIVATE_BROWSER_EGRESS_VERIFIED: ${PRIVATE_BROWSER_EGRESS_VERIFIED:-false}
     networks: [default, data]
     mem_limit: 2g
     restart: unless-stopped
@@ -122,6 +148,7 @@ services:
       backend:
         condition: service_healthy
     volumes:
+      - browser-channel:/channel:ro
       - files:/app/storage
     healthcheck:
       test: ["CMD", "python", "-m", "app.service_health", "worker"]

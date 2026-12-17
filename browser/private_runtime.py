@@ -320,6 +320,21 @@ class Runtime:
             if d["expires"] <= time.time():
                 raise HTTPException(403)
             await self.reconcile()
+            if op == "applicant":
+                from applicant import prepare
+
+                if self.claim or DESTINATION != OFFLINE:
+                    raise HTTPException(409)
+                browser = await launch(self.pw)
+                try:
+                    return await prepare(browser, payload)
+                except Exception:  # noqa: BLE001 - never disclose browser errors to the client
+                    raise HTTPException(422) from None
+                finally:
+                    try:
+                        await asyncio.wait_for(browser.close(), 5)
+                    except Exception:  # noqa: BLE001 - discard an unconfirmed display
+                        os._exit(1)
             if self.human and op in {"form-fill", "start", "form-open"}:
                 raise HTTPException(409)
             if op in {"form-open", "form-fill", "form-return"}:
@@ -445,7 +460,7 @@ def verify(headers, op):
 async def command(op: str, request: Request):
     claims = verify(request.headers, op)
     payload = None
-    if op == "form-fill":
+    if op in {"form-fill", "applicant"}:
         raw = bytearray()
         async for part in request.stream():
             if len(raw) + len(part) > MAX_BODY:

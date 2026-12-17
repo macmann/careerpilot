@@ -13,13 +13,13 @@ type Review = {
   enabled: boolean;
 };
 
-export function LeverReview({ id }: { id: string }) {
+export function LeverReview({ id, direct=false }: { id: string; direct?:boolean }) {
   const identity = useIdentity();
   const client = useQueryClient();
-  const path = "/application-executions/" + id + "/lever";
+  const path = "/application-executions/" + id + (direct?"/applicant":"/lever");
   const availability = useQuery({
-    queryKey: ["applications", "lever", id],
-    queryFn: () => api<{ available: boolean }>(path),
+    queryKey: ["applications", "lever", path],
+    queryFn: () => api<{ available: boolean;reason?:string;method?:string }>(path),
   });
   const [transfer, setTransfer] = useState(false);
   const [submit, setSubmit] = useState(false);
@@ -35,12 +35,12 @@ export function LeverReview({ id }: { id: string }) {
     onSuccess: () => client.invalidateQueries({queryKey:["applications"]}),
     onError: () => { inspect.reset(); setTransfer(false); setSubmit(false); },
   });
-  if (!availability.data?.available) return null;
+  if (!availability.data?.available) return direct && availability.data?.reason ? <p role="status">{availability.data.method==="applicant-autopilot"?"Autopilot · ":""}{availability.data.reason}</p>:null;
   return <section className="form preparation">
-    <h4>Supervised application · Lever EU</h4>
+    <h4>Supervised application · {direct?"Employer form":"Lever EU"}</h4>
     <p>Check this posting without sharing your details. You can also use the manual option below.</p>
     <button className="button" disabled={inspect.isPending || approve.isPending} onClick={() => { approve.reset(); inspect.mutate(); }}>
-      {inspect.isPending ? "Checking posting…" : "Review Lever application"}</button>
+      {inspect.isPending ? "Checking posting…" : direct?"Review employer form":"Review Lever application"}</button>
     <ErrorMessage error={inspect.error ?? approve.error} />
     {review && <div className="form">
       <strong>Final review</strong>
@@ -50,9 +50,9 @@ export function LeverReview({ id }: { id: string }) {
         <small>Version {review.document.version} · SHA-256 {review.document.sha256}</small></details>
       {review.enabled ? <>
         <label className="document-selection"><input type="checkbox" checked={transfer} onChange={e => setTransfer(e.target.checked)} />
-          I allow my displayed details and this CV to be transferred to this employer through Lever.</label>
+          I allow my displayed details and this CV to be transferred to this employer{direct?"":" through Lever"}.</label>
         <label className="document-selection"><input type="checkbox" checked={submit} onChange={e => setSubmit(e.target.checked)} />
-          I authorize one final application to this vacancy. Lever may email me a confirmation.</label>
+          I authorize one final application to this vacancy.{!direct&&" Lever may email me a confirmation."}</label>
         <button className="button primary" disabled={!transfer || !submit || approve.isPending || approve.isSuccess}
           onClick={() => approve.mutate()}>{approve.isPending ? "Rechecking approval…" : "Approve and submit"}</button>
       </> : <p>Submission is disabled. You can still apply manually.</p>}
