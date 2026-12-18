@@ -217,3 +217,7 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ## UX-04 · Intelligent Decision Centre
 
 [Implementation and coverage](UX_04_INTELLIGENT_DECISION_CENTRE.md) describes the candidate inbox, waiting lane, paged history, contextual actions, reusable fixture availability, notification links and uncertainty handling. Existing approval and provider boundaries remain in force. No schema, volume or deployment setting change is required. This is a local implementation milestone. The [combined acceptance checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) remains open, including all blocked Full QA scenarios, private browser deployment and separately authorized pilots.
+
+## UX-04.1 · Pre-deployment regression fixes
+
+[Regression report](UX_04_1_REGRESSION.md) covers the multiple-report failure and the restored agent capacity and event routes. The fix changes read queries only. No schema, volume, deployment configuration or external execution gate changed. The [production acceptance checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) remains open.

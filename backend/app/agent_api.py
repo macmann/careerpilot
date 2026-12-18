@@ -435,7 +435,8 @@ def interventions(db: DB, actor: Actor):
                 .where(
                     scope(table, owner),
                 )
-                .order_by(table.c.created_at.desc())
+                .order_by(table.c.created_at.desc(), table.c.id.desc())
+                .limit(1)
             )
             .mappings()
             .one_or_none()
@@ -453,3 +454,42 @@ def interventions(db: DB, actor: Actor):
     from app.decision_centre import project
 
     return project(db, actor, owner, items)
+
+
+@router.get("/browser-capacity")
+def browser_capacity(actor: Actor, db: DB):
+    from app.browser_api import live_capacity
+
+    owner = candidate(db, actor)
+    queued = db.scalar(
+        sa.select(sa.func.count())
+        .select_from(applications)
+        .where(
+            scope(applications, owner),
+            applications.c.state == "queued",
+            applications.c.manifest["method"]
+            .as_string()
+            .in_(("fixture_playwright", "fixture_adaptive")),
+        )
+    )
+    return {**live_capacity(), "queued": queued}
+
+
+@router.get("/events")
+def events(db: DB, actor: Actor):
+    owner = candidate(db, actor)
+    rows = db.execute(
+        sa.select(
+            application_events.c.id,
+            application_events.c.application_id,
+            applications.c.job_id,
+            application_events.c.event,
+            application_events.c.details,
+            application_events.c.created_at,
+        )
+        .join(applications, applications.c.id == application_events.c.application_id)
+        .where(scope(application_events, owner), scope(applications, owner))
+        .order_by(application_events.c.created_at.desc(), application_events.c.id)
+        .limit(100)
+    ).mappings()
+    return [dict(row) for row in rows]

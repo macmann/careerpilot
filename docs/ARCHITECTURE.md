@@ -98,3 +98,9 @@ A decision write is a CSRF-protected request. It locks the candidate, repeats th
 The existing version store retains a candidate's optional availability rule and a tombstone on revocation. Resolution checks the fixture question, employer, active CV revision and verified fact revisions. A saved answer contributes its revision to the application manifest. Execution re-evaluates that manifest. Private form values and sensitive questions have no general-purpose reuse path.
 
 The Telegram collector uses active paired accounts, a unique connection/identity constraint, existing category preferences and quiet-hour scheduling. It sends fixed copy and an authenticated deep link. Opening a link performs no write. See [UX-04](UX_04_INTELLIGENT_DECISION_CENTRE.md) for limitations.
+
+### UX-04.1 historical reads
+
+The agent inbox reads the newest candidate-scoped assessment and document report independently. Each query orders by descending creation time and descending row ID and returns at most one row. The UUID breaks timestamp ties deterministically. Older budget failures disappear when a newer report has no blocker. Current actionable records, particularly uncertain submissions, remain outside this history limit.
+
+The authenticated agent capacity endpoint delegates to the existing fixture capacity check and adds only the candidate's queued Playwright and adaptive fixture count. Disabled execution never probes the runtime. The events endpoint scopes both the event and its joined application to the candidate and returns up to 100 newest events. These read paths confer no browser or submission authority.
