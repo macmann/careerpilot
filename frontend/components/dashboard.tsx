@@ -260,7 +260,7 @@ function Decisions() {
             .sort((a, b) => Number(b.state === "submission_uncertain") - Number(a.state === "submission_uncertain"))
             .slice(0, 3)
             .map((item) => (
-              <li key={item.id}>
+              <li key={item.key ?? item.id}>
                 <div>
                   <strong>
                     {item.title ?? "Application"}
@@ -268,7 +268,7 @@ function Decisions() {
                   </strong>
                   <p>{item.reason}</p>
                 </div>
-                <Link href={item.href} className="button" aria-label={"Review " + (item.title ?? "application")}>
+                <Link href={item.key ? "/actions?decision="+item.key : item.href} className="button" aria-label={"Review " + (item.title ?? "application")}>
                   Review <ArrowRight size={15} />
                 </Link>
               </li>

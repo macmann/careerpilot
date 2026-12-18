@@ -54,3 +54,39 @@ Stop at any unmet gate. Retain revision, operator, date, responsible employer, p
 7. Only after supervised acceptance, authorize one candidate and one agreed test vacancy for Autopilot. Set the platform and candidate daily limits to one, confirm the delegation and inspect the schedule and budget. Observe one scheduler reservation, one request, a matching receipt, no redelivery and correct workload accounting. Require separate owner approval before raising limits.
 8. Exercise pause, registry revocation, expired review, emergency stop and loss of response on a sanctioned simulator. Verify no retransmission after worker or Redis restart and no API fallback. Reconcile independently and record provenance. Disable candidate delegation, registry and infrastructure gates, drain workers and inspect attempts before rollback. Never roll back a database over a possible delivery.
 9. Complete UX-04 acceptance with scoped, deduplicated Decisions, exact application links, manual resolution, quiet periods, accessible mobile and dark views, supported notification delivery and cross-candidate isolation. Require release sign-off including all blocked checks before general availability.
+
+## Combined release evidence after UX-04
+
+Use one evidence sheet per release candidate. Keep the synthetic results in [the UX-04 report](UX_04_INTELLIGENT_DECISION_CENTRE.md) separate from live sign-off. Leave each box open until the target deployment has independent evidence.
+
+- [ ] **Fresh installation.** Build all production images from the recorded SHA. Render both Coolify variants. Use an empty disposable environment, generate independent secrets, confirm PostgreSQL 17 and Redis 7 health before migrations, then check every service and verify only the frontend is routed. Test QA driver readiness and browser launch as the actual restricted users.
+- [ ] **Upgrade.** Restore a protected pre-release copy on an isolated host, upgrade without deleting volumes and compare accounts, permissions, private documents, queue state, applications, prior approvals, profile locks and recovery markers. Restart containers twice. Check the decision counts after each restart. No previous policy may acquire new authority.
+- [ ] **Rollback.** Pause scheduling and permissioned execution, preserve evidence and identify any in-flight sends. Reconcile those independently before enabling work. Rehearse restoring matching images, database, Redis, file and browser snapshots and encryption keys. Preserve new submission evidence across rollback. Never replay a possibly sent request.
+- [ ] **UX-01 through UX-04.** Verify navigation and contrast on a phone and desktop in both themes, keyboard focus, screen-reader announcements, zoom, sign-out and stale tabs. Complete onboarding, change strategy and check Home, sidebar, header and Decisions agree. Compare queued work with real candidate decisions. Verify fact review, one-time answers, scope changes, expiry, revocation, exact contextual return links, paged history and pinned uncertainty with two isolated users. Test candidate and platform roles.
+- [ ] **Connections.** With approved test credentials verify AI connectivity, pricing, spend accounting and hard stops. Confirm permitted discovery sources, duplicates and rate limits. Verify Gmail OAuth, refresh, scoped mailbox association, invitation review and revocation. Pair a controlled Telegram recipient, verify quiet hours, summaries, muted categories, redaction, link authentication, deduplication and unpairing.
+- [ ] **Phase 12.1–12.4.** Complete all browser, HTTPS/WSS, kernel isolation, employer permission and pilot checks above. First test approved preparation and manual handoff without sending. Run supervised and delegated pilots separately, only for written scope with verifiable receipts, one-attempt protection and an emergency stop. Unsupported destinations stay manual. Measure p95 latency, CPU, peak RSS, swap, disk and queue backlog on the 4-vCPU, 8-GB host with and without the private browser.
+- [ ] **Release decision.** Record evidence or an explicit block for every Full QA module below, actual owner sign-off and rollback readiness. A synthetic suite passing does not clear an integrated block or permit external automation.
+
+### Integrated Full QA blockers on the local UX-04 run
+
+The local HTTPS run planned 32 checks. It passed 17, failed zero, skipped zero and blocked 15. All 15 below are still open, even where an independent test ran. Repeat against the selected deployment revision and retain the original report with the owner’s decision.
+
+| Open item | Additional evidence needed |
+| --- | --- |
+| Migration | Empty and populated disposable database runs, schema comparison and rollback rehearsal |
+| Platform administration | Role separation and restricted operations with two accounts |
+| Account security | Password change, CSRF, session revocation and isolation tests |
+| Shared AI | Scoped usage, credentials, quotas and provider failure tests |
+| OCR | Isolated extraction, malformed input, resource limits and evidence |
+| Fact verification | Reject, correct, confirm, supersede and reconfirm evidence |
+| Assessment | Controlled qualification and stale job or candidate inputs |
+| Language gate | Mandatory, ambiguous and changed requirements |
+| Applications | Manifest integrity, independent approvals, no duplicate attempt and receipt handling |
+| OAuth | Account binding, invalid callback and revoked authorization |
+| Notifications | Pairing, summaries, muted categories, quiet hours and delivery ambiguity |
+| Operations | Queue recovery, concurrency, scheduler and service restarts |
+| Browser execution | Private fixture overlay on a separate Docker deployment |
+| Reporting | Tenant isolation, history, exports and consistency with application evidence |
+| Integrations | Approved accounts, recipients and spend limits in a separate run |
+
+Use the matching disposable PostgreSQL and Redis suites for the first twelve rows and reporting. Record live evidence separately. The production scope excludes unsupported dynamic sites, challenge bypass and unrestricted form execution. No current evidence authorizes unattended employer applications.

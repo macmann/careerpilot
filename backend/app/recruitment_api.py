@@ -73,6 +73,7 @@ def inbox(
     db: DB,
     actor: Actor,
     kind: Literal["all", "unmatched", "interviews"] = "all",
+    event: UUID | None = None,
     offset: int = Query(0, ge=0),
 ):
     owner = candidate(db, actor)
@@ -90,6 +91,8 @@ def inbox(
         )
         .where(scope(events, owner), events.c.category != "unrelated")
     )
+    if event:
+        query = query.where(events.c.id == event)
     if kind == "unmatched":
         query = query.where(events.c.association.in_(("unmatched", "ambiguous", "probable")))
     if kind == "interviews":
@@ -136,7 +139,13 @@ def link(identifier: UUID, data: Association, request: Request, db: DB, actor: A
         )
     )
     if application and row.category != "review":
-        enqueue(db, owner, f"mail:{identifier}", row.category, mail_notice(row.category))
+        enqueue(
+            db,
+            owner,
+            f"mail:{identifier}",
+            row.category,
+            mail_notice(row.category, owner, identifier, status),
+        )
     audit(
         db,
         request.state.correlation,

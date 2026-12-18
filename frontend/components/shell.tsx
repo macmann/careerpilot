@@ -3,7 +3,7 @@
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ArrowLeft, Bell, Bot, ChevronDown, ChevronRight, KeyRound, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Shield, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, ApiError, type Identity } from "@/lib/api";
 import { primary, secondary, workspaceArea } from "@/lib/navigation";
@@ -33,6 +33,7 @@ function WorkspaceFrame({ initialIdentity, children }: { initialIdentity: Identi
   const drawer = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const path = usePathname();
+  const decision = useSearchParams().get("decision");
   const router = useRouter();
   const focused = path === "/setup";
   const admin = path === "/administration" && identity.platform_admin;
@@ -152,6 +153,7 @@ function WorkspaceFrame({ initialIdentity, children }: { initialIdentity: Identi
             <Link href="/browser" aria-current={path === "/browser" ? "page" : undefined}>Live Browser</Link>
           </nav>}
           {!online && <p role="status" className="notice error">You’re offline. Reconnect to check for updates.</p>}
+          {path !== "/actions" && decision && /^[a-f0-9]{64}$/.test(decision) && <Link className="text-link" href={"/actions?decision="+decision}><ArrowLeft size={16}/> Return to decision</Link>}
           {children}
         </main>
       </div>

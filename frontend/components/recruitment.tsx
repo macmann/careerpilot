@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TabSections } from "./tab-sections";
 import { BriefcaseBusiness, CalendarCheck, MailCheck, Trophy } from "lucide-react";
@@ -23,17 +24,18 @@ function useWrite(group: string) {
     mutationFn: ({ path, method = "POST", data }: { path: string; method?: string; data?: object }) => api<Record<string, unknown>>(path, {
       method, headers: { "x-csrf-token": identity.csrf }, body: JSON.stringify(data ?? {}),
     }),
-    onSuccess: () => client.invalidateQueries({ queryKey: [group] }),
+    onSuccess: () => client.invalidateQueries({ predicate: q => [group, "agent-inbox"].includes(String(q.queryKey[0])) }),
   });
 }
 
 export function RecruitmentPage({ interviews = false }: { interviews?: boolean }) {
+  const eventId = useSearchParams().get("event");
   const [unmatched, setUnmatched] = useState(false);
   const [offset, setOffset] = useState(0);
   const category = interviews ? "interviews" : unmatched ? "unmatched" : "all";
   const messages = useQuery({
-    queryKey: ["recruitment", category, offset],
-    queryFn: () => api<RecruitmentEvent[]>(`/recruitment/events?kind=${category}&offset=${offset}`),
+    queryKey: ["recruitment", category, offset, eventId],
+    queryFn: () => api<RecruitmentEvent[]>(`/recruitment/events?kind=${category}&offset=${offset}${eventId ? "&event="+encodeURIComponent(eventId) : ""}`),
   });
   const applications = useQuery({
     queryKey: ["recruitment", "applications"],
@@ -226,7 +228,7 @@ export function TelegramSettings() {
         </div>
         <label>Muted categories<select name="muted" multiple defaultValue={data.preferences.muted}>
           {["interview_invited", "interview_confirmed", "interview_rescheduled", "interview_cancelled", "offer", "rejected",
-            "auth_required", "paused", "needs_input", "prepared", "submitted", "submission_uncertain", "acknowledged",
+            "action_required", "auth_required", "paused", "needs_input", "prepared", "submitted", "submission_uncertain", "acknowledged",
           ].map(value => <option key={value} value={value}>{label(value)}</option>)}</select></label>
         <button className="button primary" disabled={write.isPending}>Save notification preferences</button>
       </form>

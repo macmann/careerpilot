@@ -24,7 +24,7 @@ export function Delegation({compact=false}:{compact?:boolean}) {
   const plan=review.data;
   const write=useMutation({mutationFn:(revoke:boolean)=>api(path,{method:revoke?"DELETE":"PUT",headers,
     body:revoke?undefined:JSON.stringify({...plan?.scope,review:plan?.review,transfer,submit})}),
-    onSuccess:()=>{review.reset();void client.invalidateQueries({queryKey:["agent"]});void client.invalidateQueries({queryKey:["applications"]})}});
+    onSuccess:()=>{review.reset();void client.invalidateQueries({queryKey:["agent-inbox"]});void client.invalidateQueries({queryKey:["agent"]});void client.invalidateQueries({queryKey:["applications"]})}});
   if (!data) return compact?null:<ErrorMessage error={error}/>;
   const label=data.confirmed?"Autopilot · delegation "+data.version:data.available?"Autopilot requires confirmation":"Autopilot unavailable";
   const limit=data.confirmed&&data.scope&&data.used>=data.scope.daily;

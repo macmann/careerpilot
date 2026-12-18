@@ -88,3 +88,13 @@ The [supervised pilot](PHASE_12_3_SUPERVISED_APPLICATION_EXECUTION.md) reads one
 ## Phase 12.4
 
 [Applicant execution](PHASE_12_4_AUTONOMOUS_APPLICATION_EXECUTION.md) keeps Chromium offline. An in-process broker reads a pinned HTML form and the isolated runtime validates and fills the DOM under an exclusive lock. Only the application outbox worker can commit a direct employer attempt and transmit its allowlisted fields. Candidate delegation uses a separate version history, registry revision and two affirmative permissions. The optional worker now shares the private runtime trust boundary with the backend. No live employer authorization has been established.
+
+## UX-04 decision projection
+
+The authenticated candidate's workspace and user select the profile. The agent inbox projects current records into attention and waiting lanes. No scheduler materializes pending cards. The client shares one React Query cache across navigation, Home, Agent and Decisions. The projection preserves the original list shape and adds a stable opaque identity, a state revision, guidance and a priority. The key is a locator, never a credential. Terminal applications, reviews, authorizations and explicit decision outcomes are read separately with candidate predicates, stable ordering and a 25-row page size.
+
+A decision write is a CSRF-protected request. It locks the candidate, repeats the projection, compares the revision and dispatches a narrow command to the owning domain. The transaction records the outcome without duplicating answers or message content. Document approval, application authorization, supervised transfer and delegation remain separate workflows. Uncertainty survives navigation, refresh and Telegram delivery.
+
+The existing version store retains a candidate's optional availability rule and a tombstone on revocation. Resolution checks the fixture question, employer, active CV revision and verified fact revisions. A saved answer contributes its revision to the application manifest. Execution re-evaluates that manifest. Private form values and sensitive questions have no general-purpose reuse path.
+
+The Telegram collector uses active paired accounts, a unique connection/identity constraint, existing category preferences and quiet-hour scheduling. It sends fixed copy and an authenticated deep link. Opening a link performs no write. See [UX-04](UX_04_INTELLIGENT_DECISION_CENTRE.md) for limitations.

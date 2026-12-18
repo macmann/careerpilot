@@ -213,3 +213,7 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ## Phase 12.4
 
 [Applicant-side preparation and delegation](PHASE_12_4_AUTONOMOUS_APPLICATION_EXECUTION.md) adds a constrained direct employer contract, scheduler integration, scoped approval and manual fallback. Controlled tests use disposable accounts and intercepted HTTPS transport. No ordinary applicant portal has granted permission or verified this contract. Real Autopilot remains disabled and the personal-use MVP remains blocked. [Staged acceptance](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) follows UX-04.
+
+## UX-04 · Intelligent Decision Centre
+
+[Implementation and coverage](UX_04_INTELLIGENT_DECISION_CENTRE.md) describes the candidate inbox, waiting lane, paged history, contextual actions, reusable fixture availability, notification links and uncertainty handling. Existing approval and provider boundaries remain in force. No schema, volume or deployment setting change is required. This is a local implementation milestone. The [combined acceptance checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) remains open, including all blocked Full QA scenarios, private browser deployment and separately authorized pilots.

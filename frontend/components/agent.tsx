@@ -6,7 +6,7 @@ import Link from "next/link";
 import { CheckCircle2, Clock3, Settings2, Workflow } from "lucide-react";
 import type { FormEvent } from "react";
 import { api } from "@/lib/api";
-import { ErrorMessage, Heading, EmptyState, MetricCard, StatusBadge } from "./ui";
+import { ErrorMessage, EmptyState, MetricCard, StatusBadge } from "./ui";
 import { RegionalSelect } from "./regional-select";
 import { useIdentity } from "./shell";
 
@@ -46,16 +46,42 @@ export type Agent = {
   counts: Record<string, number>;
   activity: { id: string; job_id: string; stage: string; title: string; created_at?: string; run_status?: string; application_state?: string }[];
 };
-type Intervention = { id: string; state: string; title?: string; employer?: string; reason: string; href: string };
+export type Intervention = {
+  id: string;
+  state: string;
+  title?: string;
+  employer?: string;
+  reason: string;
+  href: string;
+  message_href?: string;
+  status_label: string;
+  key: string;
+  revision: string;
+  code: string;
+  label: string;
+  priority: string;
+  consequence: string;
+  lane: "attention" | "waiting";
+  application_id?: string;
+  job_id?: string;
+  method?: string;
+  question?: string;
+  reuse_revision?: number;
+  proposal?: Record<string, unknown>;
+  excerpt?: string;
+  attempted_at?: string;
+  reference?: string;
+};
 const text = (value: string) => value.replaceAll("_", " ");
 const stageName: Record<string, string> = {
   assessment: "Assessment", documents: "Documents", application: "Application", browser: "Browser preparation", submission: "Submission",
 };
 
-export function useActionRequired(enabled = true, poll = false) {
+export function useActionRequired(enabled = true, poll = false, all = false) {
   return useQuery({
     queryKey: ["agent-inbox"], queryFn: () => api<Intervention[]>("/agent/action-required"),
-    enabled, staleTime: 45000, refetchInterval: poll ? 20000 : false,
+    select: rows => all ? rows : rows.filter(row => row.lane !== "waiting"),
+    refetchOnMount: "always", enabled, staleTime: 45000, refetchInterval: poll ? 20000 : false,
   });
 }
 
@@ -65,16 +91,10 @@ function ActionItems({ inbox }: { inbox: ReturnType<typeof useActionRequired> })
   if (inbox.error) return <ErrorMessage error={inbox.error} />;
   if (inbox.isStale) return <p>Refreshing decisions…</p>;
   if (!inbox.data?.length) return <div className="compact-empty"><CheckCircle2 size={18} aria-hidden="true" /><p>You’re all caught up.</p></div>;
-  return <ul className="record-list action-list">{inbox.data.map(item => <li key={item.id}>
+  return <ul className="record-list action-list">{inbox.data.map(item => <li key={item.key ?? item.id}>
     <Link className="text-link" href={item.href}>{item.title ?? "Application"}{item.employer && ` · ${item.employer}`}</Link>
     <p>{item.reason}</p>
   </li>)}</ul>;
-}
-
-export function ActionRequiredPage() {
-  const inbox = useActionRequired();
-  return <><Heading title="Decisions" description="Review applications and documents waiting for your input." />
-    <section className="panel" aria-label="Pending decisions"><ActionItems inbox={inbox} /></section></>;
 }
 
 export function useAgent(enabled = true, poll = false) {
@@ -100,7 +120,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
         body: JSON.stringify(policy ?? {}),
       },
     ),
-    onSuccess: (value) => { client.setQueryData(["agent"], value); void client.invalidateQueries({queryKey:["/profile/setup"]}); },
+    onSuccess: (value) => { client.setQueryData(["agent"], value); void client.invalidateQueries({queryKey:["agent-inbox"]}); void client.invalidateQueries({queryKey:["/profile/setup"]}); },
   });
   const value = agent.isSuccess && !agent.isStale && !agent.isPaused ? agent.data : undefined;
   const error = write.error ?? agent.error;

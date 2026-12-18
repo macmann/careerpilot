@@ -176,7 +176,15 @@ def test_direct(client, account, monkeypatch, case):
         owner = actor.candidate_id
         db.execute(agents.update().where(agents.c.candidate_id == owner).values(state="active"))
         reserve(db, owner, UUID(job), "application", row["manifest_key"], application_id=identifier)
+
+    def decision():
+        rows = client.get(ROOT + "/agent/action-required").json()
+        matches = [i for i in rows if i["id"] == row["id"]]
+        assert len(matches) == 1
+        return matches[0]
+
     path = ROOT + "/agent/delegation"
+    assert decision()["code"] == "individual_approval"
     assert client.get(base + "/method").json()["method"] == "applicant-supervised"
     settings = {**POLICY, "minimum": 100 if case == "threshold" else 90}
     digest = client.post(path + "/review", headers=headers, json=settings).json()["review"]
@@ -212,14 +220,20 @@ def test_direct(client, account, monkeypatch, case):
         assert method == (
             "applicant-supervised" if case in {"threshold", "budget"} else "applicant-autopilot"
         )
+        item = decision()
+        assert item["method"] == method
+        if case in {"busy", "success", "uncertain", "revoke"}:
+            assert item["lane"] == "waiting" and item["code"] == "pending_check"
         with engine.begin() as db:
             advance_applications(db, actor, owner, policy, uuid4())
         if case in {"busy", "threshold", "legal", "budget"}:
             assert client.get(base).json()["state"] == "prepared" and not posts
             return
     assert client.get(base).json()["state"] == "queued"
+    assert decision()["lane"] == "waiting"
     if case == "revoke":
         assert client.delete(path, headers=headers).is_success
+        assert decision()["code"] == "individual_approval"
     if case == "stop":
         assert client.post(ROOT + "/agent/control/emergency-stop", headers=headers).is_success
     if case == "registry":
@@ -249,6 +263,8 @@ def test_direct(client, account, monkeypatch, case):
         assert not posts and final["state"] in {"blocked", "prepared"}
     else:
         assert posts == [1]
+        if case == "uncertain":
+            assert decision()["priority"] == "Urgent"
         assert final["state"] == ("submission_uncertain" if case == "uncertain" else "submitted")
         assert client.get(base + "/method").json()["method"] == "blocked"
 
