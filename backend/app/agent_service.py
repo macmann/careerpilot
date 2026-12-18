@@ -255,7 +255,19 @@ def advance(db, actor, owner, agent):
             applications.c.state.not_in(FINAL),
         )
     )
-    application_limit = min(application_limit, max(0, policy.pending_limit - pending))
+    pending_limit = policy.pending_limit
+    if policy.mode == "supervised":
+        from app.delegation import DOMAIN, basis
+
+        delegation = snapshot(db, owner, DOMAIN)
+        if delegation and delegation.value:
+            fields = delegation.value["scope"]
+            try:
+                if basis(db, actor, owner, fields) == delegation.value:
+                    pending_limit = min(pending_limit, fields["pending"])
+            except HTTPException:
+                pass
+    application_limit = min(application_limit, max(0, pending_limit - pending))
     assess, documents = [], []
     rows = db.execute(
         sa.select(vacancies)
@@ -373,7 +385,9 @@ def draft(db, actor, owner, policy, job, package, correlation):
         method = "fixture_api" if "fixture_api" in destination["methods"] else "fixture_playwright"
         answer = policy.fixture_interview_available
     elif choices and policy.mode == "supervised":
-        destination, method, answer = choices[0], "manual", None
+        from app.delegation import choose
+
+        destination, method, answer = choose(db, actor, owner, job, choices), "manual", None
     else:
         return False
     entry = application_api.prepare(
@@ -412,6 +426,18 @@ def advance_applications(db, actor, owner, policy, correlation):
     browser_available = None
     for row in candidates:
         method = row.manifest["method"]
+        if method == "manual" and row.manifest["destination"]["provider"] == "external":
+            from app.delegation import advance_direct
+
+            if (
+                browser_available is None
+                and remaining(db, owner, policy, "submission")
+                and save_queue(
+                    db, lambda row=row: advance_direct(db, actor, row, context(correlation))
+                )
+            ):
+                browser_available = 0
+            continue
         if method == "fixture_playwright":
             if browser_available is None:
                 from app.browser_api import live_capacity

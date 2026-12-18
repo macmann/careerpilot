@@ -1,4 +1,5 @@
 "use client";
+import {Delegation} from "./delegation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -152,6 +153,7 @@ export function AgentStatus({ agent, data, asOf }: { agent: Agent; data?: Data; 
       </div>
       <div role="status">
         <h3>{headline}</h3>
+        <Delegation compact/>
         {mode && (
           <p>
             <strong>{name}</strong> · {scope}

@@ -101,6 +101,9 @@ def save(policy: AgentPolicy, request: Request, db: DB, actor: Actor):
     owner = candidate(db, actor, lock=True)
     if not owner:
         raise HTTPException(409, "Set up your candidate profile first")
+    from app.delegation import revoke
+
+    revoke(db, owner, actor, request)
     value = policy.model_dump(mode="json")
     db.execute(
         insert(agents)
@@ -179,13 +182,19 @@ def control(
         values = {"state": "paused" if action == "pause" else "stopped"}
         from app.application_api import transition
 
+        if action != "pause":
+            from app.delegation import revoke
+
+            revoke(db, owner, actor, request)
         queued = (
             db.execute(
                 sa.select(applications)
                 .where(
                     scope(applications, owner),
                     applications.c.state == "queued",
-                    applications.c.approval["source"].as_string() == "lever-supervised",
+                    applications.c.approval["source"]
+                    .as_string()
+                    .in_(("lever-supervised", "applicant-autopilot", "applicant-supervised")),
                 )
                 .with_for_update()
             )
@@ -248,7 +257,19 @@ def interventions(db: DB, actor: Actor):
     from app.form_api import latest
 
     for item, entry in zip(items, rows, strict=True):
-        if entry.manifest["destination"]["provider"] == "lever":
+        item.update(
+            application_id=entry.id,
+            job_id=entry.job_id,
+            destination=entry.manifest["destination"]["url"],
+            code=item["state"],
+            continue_elsewhere=True,
+            deduplication_key=f"application:{entry.id}:{entry.state}",
+        )
+        if entry.manifest["destination"]["provider"] == "external" and entry.state == "prepared":
+            from app.delegation import intervention
+
+            item.update(intervention(db, actor, entry))
+        if entry.manifest["destination"]["provider"] in {"lever", "external"}:
             item["href"] = f"/applications?application={entry.id}"
             if item["state"] == "submission_uncertain":
                 item["reason"] = "Check for independent confirmation. Do not send again."
@@ -397,6 +418,11 @@ def interventions(db: DB, actor: Actor):
                 "href": "/mailbox",
             }
         )
+    for item in items:
+        item.setdefault("code", item["state"])
+        item.setdefault("continue_elsewhere", True)
+        item.setdefault("deduplication_key", f"{item['state']}:{item.get('id', item['href'])}")
+        item["required_action"] = item["reason"]
     return items
 
 

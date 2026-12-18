@@ -84,3 +84,7 @@ Applications can request a [controlled preparation checkpoint](PHASE_12_2_INTELL
 ## Phase 12.3 supervised execution
 
 The [supervised pilot](PHASE_12_3_SUPERVISED_APPLICATION_EXECUTION.md) reads one Lever EU posting through a numeric TLS pin and hardcoded API host. The approved multipart write runs only from a claimed application outbox row. A separate restricted verification stream can relay digits and backspace into an isolated synthetic field. It cannot grant provider privileges. Private Chromium remains offline. Both routes default off.
+
+## Phase 12.4
+
+[Applicant execution](PHASE_12_4_AUTONOMOUS_APPLICATION_EXECUTION.md) keeps Chromium offline. An in-process broker reads a pinned HTML form and the isolated runtime validates and fills the DOM under an exclusive lock. Only the application outbox worker can commit a direct employer attempt and transmit its allowlisted fields. Candidate delegation uses a separate version history, registry revision and two affirmative permissions. The optional worker now shares the private runtime trust boundary with the backend. No live employer authorization has been established.

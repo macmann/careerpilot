@@ -209,3 +209,7 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ## Phase 12.3
 
 [Supervised execution](PHASE_12_3_SUPERVISED_APPLICATION_EXECUTION.md) adds a gated Lever EU Postings adapter, one-vacancy review and approval, durable attempt tracking and offline verification takeover. Employer authorization, provider sandbox validation and live acceptance remain outstanding. No stored candidate credentials, generic external browser or production Autopilot. Follow the [combined checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) after UX-04.
+
+## Phase 12.4
+
+[Applicant-side preparation and delegation](PHASE_12_4_AUTONOMOUS_APPLICATION_EXECUTION.md) adds a constrained direct employer contract, scheduler integration, scoped approval and manual fallback. Controlled tests use disposable accounts and intercepted HTTPS transport. No ordinary applicant portal has granted permission or verified this contract. Real Autopilot remains disabled and the personal-use MVP remains blocked. [Staged acceptance](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) follows UX-04.

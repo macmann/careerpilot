@@ -1,4 +1,5 @@
 "use client";
+import {Delegation} from "./delegation";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -197,6 +198,7 @@ export function AgentPanel({ settings = false }: { settings?: boolean }) {
         </li>)}</ul> : <EmptyState title="No activity yet">You’ll see jobs here when your agent starts working on them.</EmptyState>}
       </section>
     </>)}
+    {settings && value && <Delegation/>}
   </section>;
 }
 

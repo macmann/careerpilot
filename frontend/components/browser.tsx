@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import {ApplicantSettings} from "./delegation";
 import { LeverSettings } from "./supervised";
 import { StatusBadge } from "./ui";
 import { api } from "@/lib/api";
@@ -256,6 +257,7 @@ export function BrowserInfrastructure() {
   return <section className="panel form">
     <h2>Private browser</h2>
     <LeverSettings />
+    <ApplicantSettings />
     <p role="status">{query.isLoading ? "Checking runtime…" : data?.state === "disabled" ? "Disabled in deployment" :
       privateLabels[data?.state ?? "unavailable"]}</p>
     {data && <>

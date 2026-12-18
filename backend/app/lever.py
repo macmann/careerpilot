@@ -30,9 +30,9 @@ def gates():
     }
 
 
-def address():
+def address(variable="LEVER_IPV4"):
     try:
-        ip = ipaddress.IPv4Address(os.getenv("LEVER_IPV4", ""))
+        ip = ipaddress.IPv4Address(os.getenv(variable, ""))
     except ValueError:
         check(False)
     check(

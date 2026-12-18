@@ -84,11 +84,13 @@ def call(op, claims=None, identifier=None, *, payload=None):
                 "/v1/" + op,
                 headers={"x-grant": token},
                 content=raw,
-                timeout=24 if op in {"start", "form-open", "form-fill"} else 7,
+                timeout=30 if op in {"applicant", "start", "form-open", "form-fill"} else 7,
             )
             if response.status_code == 409:
                 raise HTTPException(409, "The browser is busy or the session has ended")
             if response.status_code == 422:
+                if op == "applicant":
+                    raise HTTPException(422, "The employer form requires manual review")
                 raise HTTPException(422, "Saved profile unavailable. Delete it and try again.")
             return response.raise_for_status().json()
     except (ValueError, KeyError, httpx.HTTPError):
