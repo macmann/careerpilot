@@ -214,7 +214,52 @@ def deliver(identifier):
         db.execute(notifications.update().where(notifications.c.id == identifier).values(**values))
 
 
+def decision_link(key):
+    from app.db import config
+
+    return f"{config.app_base_url.rstrip('/')}/actions?decision={key}"
+
+
+def collect_decisions(db):
+    from fastapi import HTTPException
+
+    from app.agent_api import interventions
+
+    connections = db.execute(
+        sa.select(telegram.c.id, profiles.c.owner_user_id.label("user_id"), profiles.c.workspace_id)
+        .join(profiles, profiles.c.id == telegram.c.candidate_id)
+        .where(telegram.c.chat_id.is_not(None), telegram.c.preferences["enabled"].as_boolean())
+    )
+    for actor in connections:
+        try:
+            with db.begin_nested():
+                connection = active_connection(db, actor.id)
+                if not connection:
+                    continue
+                for item in interventions(db, actor):
+                    if item["lane"] != "attention":
+                        continue
+                    mail = item["code"] in {"association", "invitation"}
+                    category = (
+                        item["state"]
+                        if mail or item["state"] in APPLICATION_NOTICES
+                        else "action_required"
+                    )
+                    identifier = f"mail:{item['id']}" if mail else "decision:" + item["key"]
+                    message = APPLICATION_NOTICES.get(category, "A decision needs your attention.")
+                    enqueue(
+                        db,
+                        connection.candidate_id,
+                        identifier,
+                        category,
+                        f"JobRovo: {message} {decision_link(item['key'])}",
+                    )
+        except HTTPException:
+            continue
+
+
 def collect_application_events(db):
+    collect_decisions(db)
     lower = now() - timedelta(days=2)
     sent = sa.exists().where(
         notifications.c.connection_id == telegram.c.id,
@@ -228,7 +273,7 @@ def collect_application_events(db):
             telegram.c.candidate_id == application_events.c.candidate_id,
         )
         .where(
-            application_events.c.event.in_(tuple(APPLICATION_NOTICES)),
+            application_events.c.event == "submitted",
             application_events.c.created_at >= lower,
             application_events.c.created_at >= telegram.c.created_at,
             telegram.c.chat_id.is_not(None),

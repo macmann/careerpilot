@@ -1,6 +1,7 @@
 "use client";
 
 import { Feedback, SectionPanel } from "./ui";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
@@ -52,6 +53,7 @@ function useWrite<T>() {
         body: data === undefined ? undefined : JSON.stringify(data) }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["integrations"] });
+      void client.invalidateQueries({queryKey:["agent-inbox"]});
       void client.invalidateQueries({ queryKey: ["/profile/setup"] });
       void client.invalidateQueries({ queryKey: ["jobs"] });
     },
@@ -218,6 +220,7 @@ const providerGroups = {
 const groupTitles = { sources: "Job source integrations", mcp: "Remote MCP integrations", email: "Email integrations" };
 
 export function IntegrationHub({ group }: { group: keyof typeof providerGroups }) {
+  const focus = useSearchParams().get("connection");
   const registry = useRead<Registry>("/integrations", 12000);
   const schema = useRead<{ provider: Schema }>("/integrations/field-schemas");
   const mail = useQuery({ queryKey: ["integrations", "/integrations/gmail"],
@@ -254,7 +257,7 @@ export function IntegrationHub({ group }: { group: keyof typeof providerGroups }
     {group === "email" && <SectionPanel title="Gmail permissions">
       <p>JobRovo uses read-only Gmail access. You can limit job alerts and recruitment monitoring with separate filters. The platform manages the Google OAuth application.</p>
     </SectionPanel>}
-    {registry.data?.items.filter(record => providerGroups[group](record.provider)).map(record => {
+    {registry.data?.items.filter(record => providerGroups[group](record.provider)).sort((a,b) => Number(b.id === focus) - Number(a.id === focus)).map(record => {
       const meter = stats.data?.find(item => item.integration_id === record.id);
       return <SectionPanel key={record.id} title={record.name}>
         <p>{names[record.provider]} · {title(record.health.status ?? "configured")} · {record.enabled ? "Enabled" : "Disabled"}</p>

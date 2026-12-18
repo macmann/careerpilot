@@ -232,11 +232,24 @@ def record_event(
     ):
         from app.telegram_delivery import enqueue
 
-        enqueue(db, owner, f"mail:{identifier}", category, mail_notice(category))
+        enqueue(
+            db,
+            owner,
+            f"mail:{identifier}",
+            category,
+            mail_notice(category, owner, identifier, association),
+        )
     return identifier
 
 
-def mail_notice(category):
+def mail_notice(category, owner, identifier, association):
+    from app.decision_centre import identity
+    from app.telegram_delivery import decision_link
+
+    matched = association in {"matched", "manual"}
+    if not matched or category in {"interview_invited", "interview_rescheduled"}:
+        key = identity(owner, "invitation" if matched else "association", identifier)
+        return f"JobRovo: Recruitment update. {decision_link(key)}"
     return f"JobRovo recruitment update: {category.replace('_', ' ')}. Sign in to view the details."
 
 

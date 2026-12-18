@@ -33,7 +33,7 @@ function useDocumentAction() {
     mutationFn: ({ path, body, method = "POST" }: { path: string; body?: object; method?: string }) =>
       api(path, { method, headers: { "x-csrf-token": identity.csrf }, body: JSON.stringify(body ?? {}) }),
     onSuccess: () => client.invalidateQueries({
-      predicate: (query) => ["documents", "packages"].includes(String(query.queryKey[0])),
+      predicate: (query) => ["documents", "packages","agent-inbox"].includes(String(query.queryKey[0])),
     }),
   });
 }

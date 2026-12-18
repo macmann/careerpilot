@@ -145,7 +145,11 @@ def application_manifest(
                 for item in document["artifacts"]
             ],
         }
-    fields = fixture_screening(db, data["candidate_id"], answer) if method != "manual" else {}
+    fields = (
+        fixture_screening(db, data["candidate_id"], answer, data["vacancy"].get("employer"))
+        if method != "manual"
+        else {}
+    )
     if fields:
         for document in docs.values():
             artifacts = document["artifacts"]

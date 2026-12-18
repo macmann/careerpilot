@@ -19,6 +19,11 @@ from app.security import DB, Actor
 router = APIRouter(prefix="/agent")
 
 INTERVENTIONS = {
+    "queued": "Waiting for the agent to start",
+    "preparing": "The agent is preparing your application",
+    "submitting": "Submission in progress. Do not send again.",
+    "manual_handoff": "Check whether you submitted the application yourself",
+    "approved": "Review authorization and continue the application",
     "prepared": "Review and authorize the application",
     "needs_input": "Supply a required screening answer",
     "auth_required": "Sign in through Live Browser",
@@ -227,6 +232,8 @@ def interventions(db: DB, actor: Actor):
     from app.document_store import package_view
 
     owner = candidate(db, actor)
+    from app.application_api import effective_state
+
     rows = (
         db.execute(
             sa.select(applications, vacancies.c.details)
@@ -236,7 +243,6 @@ def interventions(db: DB, actor: Actor):
                 applications.c.state.in_(tuple(INTERVENTIONS)),
             )
             .order_by(applications.c.created_at.desc())
-            .limit(30)
         )
         .mappings()
         .all()
@@ -244,21 +250,32 @@ def interventions(db: DB, actor: Actor):
     items = [
         {
             "id": item.id,
-            "state": item.state,
+            "state": effective_state(item),
             "title": item.details.get("title"),
             "employer": item.details.get("employer"),
-            "reason": INTERVENTIONS[item.state],
+            "reason": INTERVENTIONS[effective_state(item)],
             "href": f"/browser?application={item.id}"
             if item.state in {"paused", "auth_required"}
-            else "/applications",
+            else f"/applications?application={item.id}",
         }
         for item in rows
     ]
-    from app.form_api import latest
+    from app.agent_policy import effective_agent_policy, managed_application
+    from app.form_api import summary as form_summary
+
+    agent = get_agent(db, owner)
+    policy = effective_agent_policy(db, agent.policy) if agent and agent.state == "active" else None
 
     for item, entry in zip(items, rows, strict=True):
         item.update(
             application_id=entry.id,
+            method=(entry.approval or {}).get("source") or entry.manifest["method"],
+            attempted_at=entry.attempted_at,
+            _expired=entry.state == "approved"
+            and (entry.approval or {}).get("expires_at", "") <= now().isoformat(),
+            reference=(entry.receipt or {}).get("reference"),
+            question=entry.manifest.get("screening", {}).get("question"),
+            _basis=[entry.manifest_key, entry.approval, entry.browser_prepared_key],
             job_id=entry.job_id,
             destination=entry.manifest["destination"]["url"],
             code=item["state"],
@@ -275,11 +292,56 @@ def interventions(db: DB, actor: Actor):
                 item["reason"] = "Check for independent confirmation. Do not send again."
         if item["state"] != "prepared":
             continue
+        if entry.manifest["destination"]["provider"] == "lever":
+            from app.supervised import availability
+
+            if availability(entry.id, actor, db)["available"]:
+                item.update(
+                    code="individual_approval",
+                    method="provider-api",
+                    reason="Review the information to transfer and decide whether to authorize submission.",
+                )
+            else:
+                item.update(code="manual_handoff")
+        if (
+            entry.manifest["method"] in {"fixture_api", "fixture_playwright"}
+            and policy
+            and managed_application(db, entry.id)
+        ):
+            automatic = (
+                policy.mode == "authorized"
+                and policy.fixture_authorized
+                and policy.fixture_interview_available is not None
+                and policy.fixture_interview_available
+                == entry.manifest["screening"]["answer"]["value"]
+            )
+            preparing = (
+                entry.manifest["method"] == "fixture_playwright"
+                and entry.browser_prepared_key != entry.manifest_key
+            )
+            prior = db.scalar(
+                sa.select(
+                    sa.exists().where(
+                        application_events.c.application_id == entry.id,
+                        application_events.c.event.in_(("paused", "auth_required")),
+                    )
+                )
+            )
+            if (automatic or preparing) and not prior:
+                item.update(
+                    code="pending_check",
+                    reason="Waiting for the agent to complete preparation and safety checks.",
+                )
         if entry.manifest["destination"]["provider"] == "synthetic":
-            state = (latest(db, entry) or {}).get("state", "available")
+            form = form_summary(db, actor, entry)
+            item["_basis"].append(form.get("revision"))
+            state = form.get("state", "available")
             item.update(
                 state="form_" + state,
                 reason={
+                    "busy": "Waiting for a private browser to become available.",
+                    "disabled": "Browser preparation is unavailable. Use the manual route if appropriate.",
+                    "stale": "Review changed information before starting again.",
                     "waiting": "Resolve required application information",
                     "auth_required": "Sign-in or human verification required",
                     "review_ready": "Check the latest form review",
@@ -293,7 +355,6 @@ def interventions(db: DB, actor: Actor):
         .join(vacancies, vacancies.c.id == packages.c.job_id)
         .where(scope(packages, owner), packages.c.superseded_at.is_(None))
         .order_by(packages.c.created_at.desc())
-        .limit(30)
     ).mappings()
     for package in current:
         status = package_view(db, actor, owner, package, check_files=False)["status"]
@@ -301,6 +362,8 @@ def interventions(db: DB, actor: Actor):
             items.append(
                 {
                     "id": package.id,
+                    "job_id": package.job_id,
+                    "code": "document_" + status,
                     "state": status,
                     "title": package.details.get("title"),
                     "employer": package.details.get("employer"),
@@ -311,14 +374,16 @@ def interventions(db: DB, actor: Actor):
     from app.assessment_api import pending_reviews
     from app.assessment_models import assessment_runs
     from app.document_models import document_runs
-    from app.integration_store import active_integrations
-    from app.models import facts
+    from app.integration_models import integrations
 
-    for review in pending_reviews(actor, db, limit=20, offset=0):
+    for review in pending_reviews(actor, db, limit=None, offset=0):
         items.append(
             {
                 "id": review["id"],
                 "state": "assessment_review",
+                "code": "language_review"
+                if (review["assessment"].get("language") or {}).get("status") == "review"
+                else "assessment_review",
                 "title": review["vacancy"].get("title"),
                 "employer": review["vacancy"].get("employer"),
                 "reason": "Review the assessment and its supporting evidence",
@@ -333,7 +398,6 @@ def interventions(db: DB, actor: Actor):
             vacancies.c.merged_into.is_(None),
         )
         .order_by(vacancies.c.last_seen_at.desc())
-        .limit(10)
     ).mappings():
         items.append(
             {
@@ -345,33 +409,23 @@ def interventions(db: DB, actor: Actor):
                 "href": f"/jobs/{job.id}",
             }
         )
-    pending_fact = db.scalar(
-        sa.select(facts.c.id)
-        .where(
-            scope(facts, owner),
-            facts.c.status == "pending",
+    for source in db.execute(
+        sa.select(integrations).where(
+            scope(integrations, owner), integrations.c.enabled, integrations.c.deleted_at.is_(None)
         )
-        .limit(1)
-    )
-    if pending_fact:
-        items.append(
-            {
-                "id": pending_fact,
-                "state": "fact_review",
-                "title": "Candidate profile",
-                "reason": "Verify suggested facts before JobRovo uses them",
-                "href": "/profile",
-            }
-        )
-    for source in active_integrations(db, owner, include_gmail=True):
+    ).mappings():
         if source.health.get("status") in {"authentication_required", "authentication_expired"}:
+            tab = {"gmail": "email", "mcp": "mcp"}.get(source.provider, "job-sources")
             items.append(
                 {
                     "id": source.id,
+                    "code": "platform" if source.platform_version else source.health["status"],
                     "state": source.health["status"],
-                    "title": source.provider,
-                    "reason": "Reconnect the integration to continue monitoring",
-                    "href": "/settings",
+                    "title": source.name,
+                    "reason": "The platform administrator must reconnect this shared provider."
+                    if source.platform_version
+                    else "Reconnect the integration to continue monitoring",
+                    "href": f"/integrations?tab={tab}&connection={source.id}",
                 }
             )
     for table in (assessment_runs, document_runs):
@@ -382,7 +436,6 @@ def interventions(db: DB, actor: Actor):
                     scope(table, owner),
                 )
                 .order_by(table.c.created_at.desc())
-                .limit(1)
             )
             .mappings()
             .one_or_none()
@@ -397,69 +450,6 @@ def interventions(db: DB, actor: Actor):
                     "href": "/settings",
                 }
             )
-    from app.recruitment_models import events
+    from app.decision_centre import project
 
-    for event in db.execute(
-        sa.select(events.c.id, events.c.category, events.c.evidence)
-        .where(
-            scope(events, owner),
-            events.c.association.in_(("unmatched", "ambiguous", "probable")),
-            events.c.category.not_in(("unrelated",)),
-        )
-        .order_by(events.c.created_at.desc())
-        .limit(15)
-    ).mappings():
-        items.append(
-            {
-                "id": event.id,
-                "state": event.category,
-                "title": event.evidence.get("subject") or "Recruitment message",
-                "reason": "Review this recruitment message and select the related application",
-                "href": "/mailbox",
-            }
-        )
-    for item in items:
-        item.setdefault("code", item["state"])
-        item.setdefault("continue_elsewhere", True)
-        item.setdefault("deduplication_key", f"{item['state']}:{item.get('id', item['href'])}")
-        item["required_action"] = item["reason"]
-    return items
-
-
-@router.get("/browser-capacity")
-def browser_capacity(actor: Actor, db: DB):
-    from app.browser_api import live_capacity
-
-    owner = candidate(db, actor)
-    queued = db.scalar(
-        sa.select(sa.func.count())
-        .select_from(applications)
-        .where(
-            scope(applications, owner),
-            applications.c.state == "queued",
-            applications.c.manifest["method"]
-            .as_string()
-            .in_(("fixture_playwright", "fixture_adaptive")),
-        )
-    )
-    return {**live_capacity(), "queued": queued}
-
-
-@router.get("/events")
-def events(db: DB, actor: Actor):
-    owner = candidate(db, actor)
-    rows = db.execute(
-        sa.select(
-            application_events.c.id,
-            application_events.c.application_id,
-            applications.c.job_id,
-            application_events.c.event,
-            application_events.c.details,
-            application_events.c.created_at,
-        )
-        .join(applications, applications.c.id == application_events.c.application_id)
-        .where(scope(application_events, owner))
-        .order_by(application_events.c.created_at.desc(), application_events.c.id)
-        .limit(100)
-    ).mappings()
-    return [dict(row) for row in rows]
+    return project(db, actor, owner, items)

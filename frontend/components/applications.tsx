@@ -52,7 +52,7 @@ function useWrite() {
       method: "POST", headers: { "x-csrf-token": identity.csrf }, body: JSON.stringify(data ?? {}),
     }),
     onSuccess: () => client.invalidateQueries({
-      predicate: (query) => ["applications", "packages"].includes(String(query.queryKey[0])),
+      predicate: (query) => ["applications", "packages","agent-inbox"].includes(String(query.queryKey[0])),
     }),
   });
 }

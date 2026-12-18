@@ -18,6 +18,7 @@ from app.browser_api import router as browser_router
 from app.candidate import router as candidate_router
 from app.candidate_jobs import router as candidate_jobs_router
 from app.db import config
+from app.decision_centre import router as decision_router
 from app.delegation import router as delegation_router
 from app.document_api import router as document_router
 from app.form_api import router as form_router
@@ -149,6 +150,7 @@ app.include_router(auth, prefix="/api/v1")
 app.include_router(qa_router, prefix="/api/v1")
 app.include_router(recruitment_router, prefix="/api/v1")
 app.include_router(agent_router, prefix="/api/v1")
+app.include_router(decision_router, prefix="/api/v1")
 app.include_router(resources, prefix="/api/v1")
 app.include_router(assessment_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
