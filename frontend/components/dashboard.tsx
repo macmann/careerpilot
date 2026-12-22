@@ -1,4 +1,5 @@
 "use client";
+import {HomeMail} from "./easy";
 import {Delegation} from "./delegation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -53,7 +54,7 @@ function time(value: string, zone: string) {
 }
 function Resolution({ message }: { message: string }) {
   const admin = /platform|workspace|scheduled|isolated/i.test(message);
-  const href = message.includes("source")
+  const href = message.includes("OpenAI") ? "/settings?mode=easy" : message.includes("source")
     ? "/integrations?tab=job-sources"
     : message.includes("consent")
       ? plan
@@ -469,7 +470,7 @@ export function Dashboard() {
   const agent = useAgent();
   const data = setup.isSuccess && !setup.isPaused ? setup.data : undefined;
   const live = agent.isSuccess && !agent.isStale && !agent.isPaused ? agent.data : undefined;
-  const incomplete = data && !data.confirmed;
+  const incomplete = data && !data.confirmed && live?.state !== "active";
   return (
     <div className="home-view">
       <Heading
@@ -485,6 +486,7 @@ export function Dashboard() {
               : "Here’s your job search at a glance.")
         }
       />
+      <HomeMail />
       <ErrorMessage error={setup.error} />
       {setup.isLoading && <Loading />}
       {incomplete && (

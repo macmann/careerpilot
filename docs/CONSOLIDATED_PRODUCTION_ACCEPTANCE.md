@@ -1,6 +1,6 @@
 # Consolidated production acceptance
 
-The product owner plans staged deployment after UX-04. All boxes below require production evidence. For each stage record the deployed commit, operator, date, synthetic account, environment, measured results, open defects, rollback decision and owner approval. Do not copy secrets or applicant information into the evidence.
+The product owner plans staged deployment after acceptance. All boxes below require production evidence. For each stage record the deployed commit, operator, date, synthetic account, environment, measured results, open defects, rollback decision and owner approval. Do not copy secrets or applicant information into the evidence.
 
 ## Before rollout
 
@@ -90,3 +90,11 @@ The local HTTPS run planned 32 checks. It passed 17, failed zero, skipped zero a
 | Integrations | Approved accounts, recipients and spend limits in a separate run |
 
 Use the matching disposable PostgreSQL and Redis suites for the first twelve rows and reporting. Record live evidence separately. The production scope excludes unsupported dynamic sites, challenge bypass and unrestricted form execution. No current evidence authorizes unattended employer applications.
+
+## UX-05 Easy Configuration
+
+- [ ] With disposable users, verify new-account defaults, existing plans, Easy and Advanced navigation, direct prerequisite links and accurate Home counts on mobile and desktop. Confirm no change to approvals or delegation on navigation.
+- [ ] With owner-approved spending, verify the live project model list, a metered JSON check, reasoning-token usage, pricing, quota exhaustion, rotation, revocation and explicit return to platform AI. Check tenant boundaries and inspect sanitized logs.
+- [ ] Configure the Google client once with the exact HTTPS callback. Confirm read-only consent, expected mailbox, rejected mismatches, consent-specific recruitment filters, revocation and incremental reconnect. Measure alert and interview coverage with permitted accounts.
+- [ ] Sign out after activation. Check scheduler and worker progress, alert deduplication, an authorized description source, incomplete-description intervention, eligibility failure, reviewed documents and manual handoff. Confirm a pause and an uncertain result cannot trigger a new attempt.
+- [ ] Resolve outstanding integrated QA blockers separately. Retain the existing external execution gates pending owner acceptance of each destination, delegated scope, infrastructure and recovery procedure.

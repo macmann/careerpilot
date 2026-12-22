@@ -66,6 +66,8 @@ LABELS = {
     "language_review": "Check language requirements",
     "details_pending": "Complete job description",
     "authentication_required": "Reconnect account",
+    "authorization_restricted": "Reconnect account",
+    "ai_access": "Check OpenAI access",
     "authentication_expired": "Reconnect account",
     "work_authorization": "Check work eligibility",
     "needs_input": "Answer a screening question",
@@ -203,7 +205,22 @@ def additional(db, actor, owner):
                 "reason": "Review " + ", ".join(missing) + " before the agent continues.",
                 "href": "/profile",
             }
-        if profile["provider_status"] != "connected":
+        personal = candidate_snapshot(db, owner, "personal-openai")
+        if (
+            personal
+            and personal.value["source"] != "platform"
+            and profile["provider_status"] != "connected"
+        ):
+            yield {
+                "id": owner,
+                "state": "ai_access",
+                "title": "OpenAI",
+                "reason": personal.value.get(
+                    "message", "Reconnect your key or explicitly choose platform AI."
+                ),
+                "href": "/settings?mode=easy",
+            }
+        elif profile["provider_status"] != "connected":
             yield {
                 "id": owner,
                 "state": "platform",
@@ -281,6 +298,8 @@ def project(db, actor, owner, items):
                 "auth_required": "Sign-in required",
                 "form_auth_required": "Sign-in required",
                 "form_interrupted": "Interrupted",
+                "authorization_restricted": "Reconnect account",
+                "ai_access": "Check OpenAI access",
                 "authentication_expired": "Connection expired",
                 "deferred": "Deferred",
                 "reconfirm": "Needs confirmation",

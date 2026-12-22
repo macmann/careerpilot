@@ -153,7 +153,7 @@ def model(data: ModelInput, request: Request):
             settings = plan(db, actor.candidate_id, "browser")
             settings["timeout_seconds"] = min(12, settings["timeout_seconds"])
             settings["max_output_tokens"] = min(1500, settings["max_output_tokens"])
-            key = stored_key(db, actor)
+            key = stored_key(db, actor, actor.candidate_id)
             if not key:
                 raise ProviderError("Save the AI provider credential")
             messages = [

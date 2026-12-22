@@ -19,6 +19,7 @@ import { AgentPanel } from "./agent";
 import { RecruitmentAnalytics, RecruitmentPage, TelegramSettings } from "./recruitment";
 import { BrowserInfrastructure, LiveBrowserPage } from "./browser";
 import { QACenter } from "./qa";
+import { Configuration } from "./easy";
 import { TabSections } from "./tab-sections";
 import { useSearchParams } from "next/navigation";
 import { PreferencesEditor } from "./preferences-editor";
@@ -450,7 +451,7 @@ export function Section({ section }: { section: string }) {
     case "jobs": return <DiscoveredJobs />;
     case "assessments": return <AssessmentsPage />;
     case "settings": return <><Heading title="Settings" description="Choose how your agent works and manage your preferences." />
-      <TabSections vertical label="Settings sections" advancedFrom="agent-policy" legacy={{ agent: "agent-policy", general: "general", locations: "locations", preferences: "job-preferences" }} tabs={[
+      <Configuration><TabSections vertical label="Settings sections" advancedFrom="agent-policy" legacy={{ agent: "agent-policy", general: "general", locations: "locations", preferences: "job-preferences" }} tabs={[
         { id: "general", label: "General", description: "Set the workspace locale and timezone used to display dates and times.",
           content: <SettingsPage /> },
         { id: "strategy", label: "Search strategy", content: <PreferencesEditor /> },
@@ -470,7 +471,7 @@ export function Section({ section }: { section: string }) {
           content: <DocumentSettings /> },
         { id: "automation", label: "Automation", description: "Choose when the agent should pause for review or request approval.",
           content: <DomainSettings domain="automation" title="Automation Settings" /> },
-      ]} /></>;
+      ]} /></Configuration></>;
     case "documents": return <DocumentsPage />;
     case "applications": return <ApplicationsPage />;
     case "agent": return <><Heading title="Agent activity" description="Manage discovery, preparation and application workflows." /><AgentPanel /></>;

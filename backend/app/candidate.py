@@ -61,6 +61,12 @@ def fingerprint(value):
 
 
 def snapshot(db, candidate_id, domain):
+    if candidate_id and domain in {"ai-provider", "ai-key-revision", "ai-routing", "ai-connection"}:
+        from app.personal_ai import resolve
+
+        personal = resolve(db, candidate_id, domain)
+        if personal:
+            return personal
     if domain in PLATFORM_DOMAINS:
         return shared(db, "ai-provider" if domain == "ai-key-revision" else domain)
     return candidate_snapshot(db, candidate_id, domain)
@@ -198,6 +204,7 @@ def summary(db, candidate_id):
         "active_cv": active,
         "onboarding": configuration(db, candidate_id, "onboarding"),
         "ready_for_assessment": all(checks.values()) and not pending and not needs_reconfirmation,
+        "personal_ai": bool(connection and connection.version < 0),
         "provider_status": connection.value["status"]
         if provider["enabled"] and connection
         else "disabled"
@@ -479,7 +486,7 @@ def get_config(domain: str, actor: Actor, db: DB):
         raise HTTPException(404, "Unknown configuration domain")
     if domain in PLATFORM_DOMAINS and not actor.platform_admin:
         raise HTTPException(403, "Managed by the platform administrator")
-    values = configuration(db, candidate(db, actor), domain)
+    values = configuration(db, None if domain.startswith("ai-") else candidate(db, actor), domain)
     if domain == "onboarding":
         # Legacy clients PUT this response back through the strict ten-step schema.
         return {key: values[key] for key in DOMAINS[domain].model_fields}

@@ -253,7 +253,7 @@ function LibraryDetail({ id }: { id: string }) {
         {item.status === "queued" && <button className="button" disabled={action.isPending}
           onClick={() => action.mutate({ path: `${root}/${id}/cancel` })}>Cancel queued processing</button>}
       </div>
-      <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />Allow sending selected document text to the platform AI provider</label>
+      <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />Allow sending selected document text to your selected AI provider</label>
       <div className="phase-actions">
         <button className="button primary" disabled={busy || !consent} onClick={() => process(true)}>Extract facts with AI</button>
         {item.quality && <button className="button" disabled={busy || !consent} onClick={() => process(true, true)}>Reprocess with AI</button>}

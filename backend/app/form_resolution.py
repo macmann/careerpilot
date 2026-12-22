@@ -175,7 +175,7 @@ def propose(db, actor, owner, field):
     messages = [
         {
             "role": "system",
-            "content": 'Classify an untrusted label. Return only {"purpose":"email"} or {"purpose":"phone"} or {}.',
+            "content": 'Classify an untrusted label. Return JSON only {"purpose":"email"} or {"purpose":"phone"} or {}.',
         },
         {"role": "user", "content": field["label"]},
     ]
@@ -200,7 +200,7 @@ def propose(db, actor, owner, field):
             max_output_tokens=min(100, settings["max_output_tokens"]),
             fallback=None,
         )
-        key = stored_key(db, actor)
+        key = stored_key(db, actor, owner)
         if not key:
             raise ProviderError("Provider unavailable")
         enforce_browser_budget(db, owner, run_id, settings, messages)

@@ -43,6 +43,8 @@ SENDER_DOMAINS = {
     "indeed.de",
     "stepstone.de",
     "stepstone.com",
+    "greenhouse.io",
+    "lever.co",
 }
 
 
@@ -116,6 +118,7 @@ def start_oauth(identifier: UUID, request_info: Request, response: Response, act
     nonce = secrets.token_urlsafe(32)
     state = secrets.token_urlsafe(32)
     payload = {
+        "easy": request_info.url.path.endswith("/easy/gmail"),
         "nonce": digest(nonce),
         "verifier": verifier,
         "workspace": str(actor.workspace_id),
@@ -256,6 +259,9 @@ def connect_callback(state, code):
             "next_recruitment_at": now(),
         }
         if mailbox:
+            if mailbox.email.casefold() == email:
+                fields.pop("checkpoint")
+                fields.pop("recruitment_checkpoint")
             db.execute(mailboxes.update().where(mailboxes.c.id == mailbox.id).values(**fields))
         else:
             db.execute(
@@ -274,6 +280,7 @@ def connect_callback(state, code):
 
 @router.get("/callback")
 def finish_oauth(request_info: Request, state: str = "", code: str = "", error: str = ""):
+    destination = "integrations?"
     outcome = "error"
     try:
         nonce = request_info.cookies.get(COOKIE, "")
@@ -286,6 +293,8 @@ def finish_oauth(request_info: Request, state: str = "", code: str = "", error: 
         stored = json.loads(cipher.decrypt(saved))
         if not hmac.compare_digest(stored["nonce"], digest(nonce)) or redis.getdel(key) != saved:
             raise IntegrationError("authentication_required", "OAuth state could not be verified")
+        if stored.get("easy"):
+            destination = "settings?mode=easy&"
         if error or not code:
             raise IntegrationError("authorization_restricted", "Google authorization was declined")
         connect_callback(stored, code)
@@ -293,7 +302,7 @@ def finish_oauth(request_info: Request, state: str = "", code: str = "", error: 
     except (IntegrationError, HTTPException, RedisError, ValueError, KeyError, AttributeError):
         pass
     response = RedirectResponse(
-        f"{config.app_base_url}/integrations?gmail={outcome}",
+        f"{config.app_base_url}/{destination}gmail={outcome}",
         status_code=303,
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
@@ -327,9 +336,7 @@ def disconnect(identifier: UUID, request_info: Request, actor: Actor):
             )
             .values(
                 next_sync_at=None,
-                checkpoint={},
                 next_recruitment_at=None,
-                recruitment_checkpoint={},
             )
         )
         audit(

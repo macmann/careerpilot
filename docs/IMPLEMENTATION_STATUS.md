@@ -221,3 +221,7 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ## UX-04.1 · Pre-deployment regression fixes
 
 [Regression report](UX_04_1_REGRESSION.md) covers the multiple-report failure and the restored agent capacity and event routes. The fix changes read queries only. No schema, volume, deployment configuration or external execution gate changed. The [production acceptance checklist](CONSOLIDATED_PRODUCTION_ACCEPTANCE.md) remains open.
+
+## UX-05
+
+[Easy Configuration](UX_05_EASY_CONFIGURATION.md) adds a compact Settings view, candidate-owned OpenAI selection and a Gmail connection using the platform Google client. It initializes missing settings, reuses existing agent controls and exposes synchronization on Home. Advanced settings and approvals are retained. The controlled Gmail-to-application journey requires a complete description and document approval. Real model entitlement, Google authorization, employer compatibility and production readiness require separate acceptance. No schema, volume or deployment variable changes.
