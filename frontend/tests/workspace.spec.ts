@@ -287,9 +287,10 @@ test("configures assessment permission and explains a blocked vacancy", async ({
   await expect(page.getByRole("heading", { name: "Mandatory language eligibility" })).toBeVisible();
   await expect(page.getByText("Verified professional profile required", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Assess vacancy", exact: true }).click();
-  await expect(page.getByText("Queued.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Assessment blocked", { exact: true })).toBeVisible();
+  await expect(page.getByText("Decision history")).toBeVisible({timeout:20000});
   await page.getByRole("link", { name: "Assessments", exact: true }).first().click();
-  await expect(page.locator("summary").filter({ hasText: "Completed" }).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.locator("summary").filter({ hasText: "Assessment blocked" }).first()).toBeVisible({ timeout: 15000 });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

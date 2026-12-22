@@ -14,7 +14,7 @@ class EvidenceError(ValueError):
     pass
 
 
-def evidence_requirements(values, jd, prefix):
+def evidence_requirements(values, jd, prefix, *, human_correction=False):
     source = normalized_text(jd)
     found = []
     for index, item in enumerate(values, 1):
@@ -22,6 +22,29 @@ def evidence_requirements(values, jd, prefix):
             raise EvidenceError(
                 "An extracted requirement did not quote the selected job description"
             )
+        if prefix == "L" and not human_correction:
+            language = language_key(item.language)
+            quoted = normalized_text(item.evidence).casefold()
+            aliases = {
+                item.language.casefold(),
+                *(word for word, code in LANGUAGE_ALIASES.items() if code == language),
+            }
+            if not any(alias in quoted for alias in aliases):
+                raise EvidenceError("The quoted excerpt does not name this language")
+            if (
+                language in {"de", "en", "fr"}
+                and item.code
+                and language_key(item.language, item.code) != language
+            ):
+                raise EvidenceError("Language code and quoted language disagree")
+            if item.level in CEFR[1:] and not re.search(
+                r"\b" + item.level + r"\b", quoted, re.IGNORECASE
+            ):
+                raise EvidenceError("Use a CEFR level only when explicitly quoted")
+            if item.necessity == "mandatory" and re.search(
+                r"\b(optional|preferred|not required|von vorteil|wünschenswert)\b", quoted
+            ):
+                raise EvidenceError("Optional language evidence cannot establish a mandatory gate")
         if item.necessity == "alternative" and not item.group:
             raise EvidenceError("An alternative requirement lacked a group")
         found.append({"id": f"{prefix}{index}", **item.model_dump(mode="json")})

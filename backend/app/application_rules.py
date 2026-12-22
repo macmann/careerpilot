@@ -120,6 +120,8 @@ def application_manifest(
     data = handoff(package_id, actor, db)
     if data["job_id"] != job_id:
         raise HTTPException(422, "Select a package prepared for this vacancy")
+    if not data["vacancy"].get("employer"):
+        raise HTTPException(409, "Confirm the employer before application preparation")
     choices = destinations_for(data, fixture_enabled)
     selected = next((choice for choice in choices if choice["url"] == destination), None)
     if not selected or method not in selected["methods"]:

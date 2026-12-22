@@ -386,26 +386,75 @@ def interventions(db: DB, actor: Actor):
                 else "assessment_review",
                 "title": review["vacancy"].get("title"),
                 "employer": review["vacancy"].get("employer"),
-                "reason": "Review the assessment and its supporting evidence",
+                "reason": review["assessment"].get("error")
+                or "Review the assessment and its supporting evidence",
                 "href": f"/jobs/{review['job_id']}",
             }
         )
-    for job in db.execute(
-        sa.select(vacancies.c.id, vacancies.c.details)
+    from app import enrichment
+    from app.agent_policy import permits
+    from app.models import ai_jobs, cv_versions, runs
+
+    last_cv = db.execute(
+        sa.select(runs.c.id, runs.c.status)
+        .join(ai_jobs, ai_jobs.c.execution_id == runs.c.id)
+        .join(cv_versions, cv_versions.c.id == ai_jobs.c.cv_id)
         .where(
-            scope(vacancies, owner),
-            vacancies.c.state == "details_pending",
-            vacancies.c.merged_into.is_(None),
+            scope(ai_jobs, owner),
+            cv_versions.c.active,
+            runs.c.run_type.in_(("cv-extraction", "cv-parsing")),
         )
-        .order_by(vacancies.c.last_seen_at.desc())
-    ).mappings():
+        .order_by(runs.c.created_at.desc(), runs.c.id.desc())
+        .limit(1)
+    ).first()
+    if last_cv and last_cv.status == "failed":
+        items.append(
+            {
+                "id": last_cv.id,
+                "state": "cv_failed",
+                "title": "Review your CV",
+                "reason": "CV processing failed. Check your file or AI connection and retry.",
+                "href": "/setup",
+            }
+        )
+    jobs = (
+        db.execute(
+            sa.select(vacancies)
+            .where(
+                scope(vacancies, owner),
+                vacancies.c.merged_into.is_(None),
+                sa.or_(
+                    vacancies.c.state == "details_pending",
+                    sa.and_(
+                        vacancies.c.state == "pending_assessment",
+                        vacancies.c.details["employer"].as_string().is_(None),
+                    ),
+                ),
+            )
+            .order_by(vacancies.c.last_seen_at.desc())
+        )
+        .mappings()
+        .all()
+    )
+    retrieval = enrichment.states(db, owner, jobs)
+    auto = bool(retrieval) and permits(db, owner, "discovery")
+    for job in jobs:
+        info = retrieval.get(job.id)
+        if info and (
+            info["state"] == "retrieving"
+            or (auto and info["state"] in {"retrieval_available", "retry_pending"})
+        ):
+            continue
         items.append(
             {
                 "id": job.id,
                 "state": "details_pending",
+                "code": "details_pending" if info else "employer_missing",
                 "title": job.details.get("title"),
                 "employer": job.details.get("employer"),
-                "reason": "Add the complete job description before assessment",
+                "reason": info["reason"]
+                if info
+                else "Confirm the employer before application preparation. Matching can continue.",
                 "href": f"/jobs/{job.id}",
             }
         )

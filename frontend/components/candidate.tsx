@@ -20,7 +20,7 @@ export type Schema = {
 type Schemas = { facts: Record<string, Schema>; settings: Record<string, Schema> };
 type Fact = { id: string; cv_id?: string; value: Value; status: string; evidence: string | null; reconfirmation_required: boolean };
 type Cv = { id: string; file_id: string; filename: string; active: boolean; extracted: boolean };
-type Run = { id: string; status: string; error_summary?: string; result?: { professional_threshold?: number; daily_document_limit?: number; proposal?: Value; ambiguities?: string[]; changed_confirmed_fields?: string[] } };
+type Run = { run_type?:string; id: string; status: string; error_summary?: string; result?: { suggestions?:number; professional_threshold?: number; daily_document_limit?: number; proposal?: Value; ambiguities?: string[]; changed_confirmed_fields?: string[] } };
 type Provider = {
   name: string; kind: string; base_url: string; default_model: string | null;
   fallback_model: string | null; enabled: boolean; masked: string | null;
@@ -167,9 +167,11 @@ function SchemaFields({ model, root = model, values, change }: {
   model: Schema; root?: Schema; values: Value; change: (next: Value) => void;
 }) {
   return <div className="field-grid">{Object.entries(model.properties ?? {}).map(([key, schema]) =>
+    schema.anyOf?.some(v=>v.format==="partial-date") ?
+       (key==="end" && values.current ? null : <PartialDate key={key} name={labelFor(key)} value={values[key]} change={next=>change({...values,[key]:next})}/>) :
     <FieldControl key={key} name={labelFor(key)} schema={schema} root={root}
       value={values[key] ?? schema.default} required={model.required?.includes(key)}
-      change={next => change({ ...values, [key]: next })} />)}</div>;
+      change={next => change({ ...values, [key]: next,...(key==="current"&&next?{end:null}:{}) })} />)}</div>;
 }
 
 function confirmDiscard() {
@@ -218,7 +220,7 @@ export function Facts({ section }: { section: keyof typeof sections }) {
   const [offset, setOffset] = useState(0);
   const records = useQuery({ queryKey: [path, offset], queryFn: () => api<Fact[]>(`${path}?offset=${offset}`), refetchInterval: 5000 });
   const versions = useQuery({ ...read<Cv[]>("/profile/cv/versions"), enabled: !!records.data?.some(r => r.cv_id) });
-  const action = useWrite([path]);
+  const action = useWrite([path,"/profile/cv-review"]);
   const model = schema.data?.facts[section];
   const [adding, setAdding] = useState(false);
   const titleField = { personal: "full_name", employment: "title", education: "qualification",
@@ -280,6 +282,146 @@ export function RunFeedback({ run }: { run?: Run }) {
   </p>;
 }
 
+type Suggestion = Fact & { section: keyof typeof sections; bulk: boolean; existing: Value[] };
+const factLine = (value: Value) =>
+  Object.entries(value)
+    .filter(([, v]) => v != null && String(v) !== "" && v !== false)
+    .map(([k, v]) => labelFor(k) + " · " + String(v))
+    .join(" / ");
+
+function CvReview() {
+  const path = "/profile/cv-review";
+  const suggestions = useQuery({ ...read<Suggestion[]>(path), refetchInterval: 8000 });
+  const schema = useQuery(read<Schemas>("/profile/field-schemas"));
+  const write = useWrite([path, ...Object.keys(sections).map((section) => "/profile/knowledge/" + section)]);
+  const entries = suggestions.data ?? [];
+  const bulk = entries.filter((row) => row.bulk).map((row) => row.id);
+  if (!entries.length) return <Feedback error={suggestions.error} waiting={false} />;
+  return (
+    <section className="phase-content">
+      <h3>Structured profile extracted · Awaiting candidate review</h3>
+      <p>
+        Check {entries.length} suggestions against the active CV. Only confirmed facts can support an
+        assessment.
+      </p>
+      <Feedback error={write.error ?? schema.error} waiting={write.isPending} />
+      {bulk.length > 0 && (
+        <button
+          className="button"
+          disabled={write.isPending}
+          onClick={() => write.mutate({ path, method: "POST", data: bulk })}
+        >
+          Confirm {bulk.length} directly quoted skills
+        </button>
+      )}
+      {entries.map((row) => {
+        const model = schema.data?.facts[row.section];
+        const change = (data: unknown) =>
+          write.mutate({ path: "/profile/knowledge/" + row.section + "/" + row.id, method: "PUT", data });
+        return (
+          <article className="phase-record" key={row.id}>
+            <strong>{sections[row.section]}</strong>
+            <p>{factLine(row.value)}</p>
+            <blockquote>{row.evidence}</blockquote>
+            {row.existing.length > 0 && (
+              <div className="notice">
+                Compare with verified information.{" "}
+                {row.section === "personal" ? "Confirmation replaces personal details." : "Reject duplicates."}
+                {row.existing.map((v, i) => (
+                  <p key={i}>{factLine(v)}</p>
+                ))}
+              </div>
+            )}
+            {row.section === "languages" && row.value.level === "unknown" && (
+              <p>Confirm your proficiency in Edit before using this language for eligibility.</p>
+            )}
+            <div className="phase-actions">
+              <button className="button" disabled={write.isPending} onClick={() => change({})}>
+                Confirm {sections[row.section].toLowerCase()}
+              </button>
+              <button className="button" disabled={write.isPending} onClick={() => change({ reject: true })}>
+                Reject
+              </button>
+            </div>
+            {model && (
+              <details>
+                <summary>Edit suggestion</summary>
+                <Editor
+                  model={model}
+                  initial={row.value}
+                  busy={write.isPending}
+                  title="Save and confirm"
+                  save={(value) => change({ value })}
+                />
+              </details>
+            )}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+function PartialDate({
+  name,
+  value,
+  change,
+}: {
+  name: string;
+  value: unknown;
+  change: (next: unknown) => void;
+}) {
+  const [year = "", month = "", day = ""] = String(value ?? "").split("-");
+  return (
+    <fieldset className="phase-fields">
+      <legend>{name}</legend>
+      <label>
+        Year
+        <input
+          inputMode="numeric"
+          placeholder="YYYY"
+          maxLength={4}
+          pattern="[0-9]{4}"
+          value={year}
+          onChange={(e) =>
+            change(e.target.value ? [e.target.value, month, day].filter(Boolean).join("-") : null)
+          }
+        />
+      </label>
+      <label>
+        Month (optional)
+        <select
+          disabled={year.length !== 4}
+          value={month}
+          onChange={(e) => change([year, e.target.value, e.target.value && day].filter(Boolean).join("-"))}
+        >
+          <option value="">Year only</option>
+          {Array.from({ length: 12 }, (_, i) => (
+            <option key={i} value={String(i + 1).padStart(2, "0")}>
+              {new Date(2020, i, 1).toLocaleString("en", { month: "long" })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Day (optional)
+        <select
+          disabled={!month}
+          value={day}
+          onChange={(e) => change([year, month, e.target.value].filter(Boolean).join("-"))}
+        >
+          <option value="">Unspecified</option>
+          {Array.from({ length: 31 }, (_, i) => (
+            <option key={i} value={String(i + 1).padStart(2, "0")}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+      </label>
+    </fieldset>
+  );
+}
+
 export function MasterCv({ limit }: { limit?: number }) {
   const client = useQueryClient();
   const [picked, pick] = useState<File>();
@@ -290,8 +432,9 @@ export function MasterCv({ limit }: { limit?: number }) {
   });
   const path = "/profile/cv";
   const list = useQuery({ ...read<Cv[]>(`${path}/versions`), refetchInterval: 5000 });
-  const action = useWrite([`${path}/versions`, "/files"]);
+  const action = useWrite([`${path}/versions`, "/files","/profile/cv-review"]);
   const [job, setJob] = useState<string | null>(null);
+  const [parsing,setParsing]=useState(false);
   const [force, setForce] = useState(false);
   const [consent, setConsent] = useState(false);
   const run = useRun(job ?? recent.data?.find(item => item.run_type.startsWith("cv-"))?.id ?? null);
@@ -304,7 +447,7 @@ export function MasterCv({ limit }: { limit?: number }) {
   function mutate(route: string, method: string, data?: unknown) {
     action.mutate({ path: route, method, data }, { onSuccess: result => {
       const receipt = result as Run | undefined;
-      if (receipt?.status && receipt.id) setJob(receipt.id);
+      if (receipt?.status && receipt.id) {setParsing(route.endsWith("/parse"));setJob(receipt.id);}
     } });
   }
   return <SectionPanel title="Master CV">
@@ -340,12 +483,14 @@ export function MasterCv({ limit }: { limit?: number }) {
       <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
         I agree to send extracted CV text to your selected AI service for profile suggestions.
       </label>
+      <p>Text extraction is local. For profile suggestions, give consent and select Parse with AI. <Link className="text-link" href="/settings?mode=easy">Set up AI in Easy Configuration</Link>, then return to your saved CV.</p>
       {!limit && <label className="check"><input type="checkbox" checked={force} onChange={event => setForce(event.target.checked)} />
         Parse again even if a result already exists
       </label>}
     </> : null}
     <Feedback error={list.error ?? action.error ?? run.error} waiting={list.isPending} />
-    {processing && <p role="status">Processing your CV. You can return later.</p>}
+    {processing && <p role="status">Processing your CV · {parsing || run.data?.run_type==="cv-parsing" ? "AI analysis running" : "Extracting text"}. You can return later.</p>}
+    {run.data?.status==="failed" && <p>Processing failed. Check the file and your AI connection, then retry.</p>}
     <RunFeedback run={run.data} />
     <ul className="record-list">{list.data?.map(cv => <li className="phase-record" key={cv.id}>
       <strong>{cv.filename}</strong> · {cv.active ? "Active" : "Inactive"} · {cv.extracted ? "Text extracted" : "Awaiting extraction"}
@@ -362,7 +507,8 @@ export function MasterCv({ limit }: { limit?: number }) {
         }}>Delete version</button>}
       </div>
     </li>)}</ul>
-    <p className="muted">Review suggestions with their source excerpts in the profile sections.</p>
+    {run.data?.result?.suggestions===0 && <p>No supported facts found. Check your CV or enter missing details.</p>}
+    {list.data?.some(cv=>cv.extracted)&&<CvReview/>}
   </SectionPanel>;
 }
 

@@ -256,10 +256,113 @@ def normalized_text(value):
     return " ".join(unicodedata.normalize("NFC", value).split())
 
 
-def alert_items(content, container, selected):
+LABELS = {
+    "employer": ("employer", "company", "unternehmen", "arbeitgeber", "firma"),
+    "title": ("title", "job title", "position", "stellentitel"),
+    "location": ("location", "standort", "arbeitsort"),
+    "country": ("country", "land"),
+    "city": ("city", "stadt"),
+    "employment_type": ("employment type", "job type", "anstellungsart", "beschäftigungsart"),
+    "work_arrangement": ("work arrangement", "arbeitsmodell", "workplace"),
+    "salary": ("salary", "gehalt"),
+    "application_url": ("apply", "bewerben", "apply here"),
+    "language_requirements": ("languages", "language requirements", "sprachen", "sprachkenntnisse"),
+    "excerpt": ("excerpt", "summary", "kurzbeschreibung"),
+    "full": ("full job description", "vollständige stellenbeschreibung"),
+}
+LABEL_LOOKUP = {label: key for key, labels in LABELS.items() for label in labels}
+
+
+def posting_fields(content, alert=False):
+    """Only import unique, labelled values. Do not treat quoted text as access authority."""
+    values = {}
+    for line in content.splitlines():
+        label, sep, value = line.partition(":")
+        field = LABEL_LOOKUP.get(label.strip().casefold())
+        if field and sep and value.strip():
+            values.setdefault(field, set()).add(value.strip())
+    data = {
+        k: next(iter(v))
+        for k, v in values.items()
+        if len(v) == 1 and len(next(iter(v))) <= (45000 if k in {"full", "excerpt"} else 250)
+    }
+    address = data.pop("application_url", None)
+    if alert and address:
+        try:
+            data["application_url"] = normalize_url(address)
+        except ValueError:
+            pass
+    full = data.pop("full", None)
+    excerpt = data.pop("excerpt", None)
+    if alert and (full or excerpt):
+        data.update(
+            description=full or excerpt, description_status="complete" if full else "partial"
+        )
+    salary = data.pop("salary", "")
+    amount = re.fullmatch(
+        r"(?:(EUR|USD|GBP|€|\$|£)\s*)?([0-9]{2,9})(?:\s*[-–]\s*([0-9]{2,9}))?\s*(EUR|USD|GBP|€|\$|£)?(?:\s*/\s*(year|month|jahr|monat))?",
+        salary,
+        re.IGNORECASE,
+    )
+    if amount and not (amount[1] and amount[4]):
+        low, high = int(amount[2]), int(amount[3] or amount[2])
+        unit = (amount[1] or amount[4] or "").upper()
+        if unit and low <= high:
+            data.update(
+                salary_min=low,
+                salary_max=high,
+                currency={"€": "EUR", "$": "USD", "£": "GBP"}.get(unit, unit),
+                salary_period=amount[5],
+            )
+    return data
+
+
+class Cards(PlainHTML):
+    """Capture only complete isolated cards, ignoring hidden HTML and ambiguous groups."""
+
+    def __init__(self):
+        super().__init__()
+        self.cards = []
+        self.stack = []
+
+    def handle_starttag(self, tag, attrs):
+        if (
+            not self.hidden
+            and tag in {"li", "article", "tr", "section", "div"}
+            and len(self.stack) < 24
+        ):
+            self.stack.append((tag, len(self.links), len(self.parts)))
+        super().handle_starttag(tag, attrs)
+        if not self.hidden:
+            properties = dict(attrs)
+            marker = properties.get("itemprop") or properties.get("data-testid")
+            label = {
+                "hiringOrganization": "Employer",
+                "companyName": "Employer",
+                "company-name": "Employer",
+                "jobLocation": "Location",
+                "addressLocality": "City",
+                "addressCountry": "Country",
+                "employmentType": "Employment type",
+                "jobLocationType": "Work arrangement",
+                "company-location": "Location",
+            }.get(marker)
+            if label:
+                self.parts.append("\n" + label + ": ")
+
+    def handle_endtag(self, tag):
+        if not self.hidden and self.stack and tag == self.stack[-1][0]:
+            _, start, offset = self.stack.pop()
+            if len(self.links) > start and len(self.cards) < 200:
+                self.cards.append((self.links[start:], "".join(self.parts[offset:])))
+        super().handle_endtag(tag)
+
+
+def alert_items(content, container, selected, subject=""):
     received = identifier = None
     if container == "eml":
         message = Parser(policy=policy.default).parsestr(content)
+        subject = str(message.get("Subject", ""))
         received = str(message.get("Date", ""))[:100] or None
         identifier = str(message.get("Message-ID", ""))[:250] or None
         body = message.get_body(preferencelist=("html", "plain"))
@@ -267,7 +370,7 @@ def alert_items(content, container, selected):
             return [], received, identifier
         container = "html" if body.get_content_type() == "text/html" else "text"
         content = str(body.get_content())[:55000]
-    parser = PlainHTML()
+    parser = Cards()
     if container == "html":
         parser.feed(content)
         parser.close()
@@ -297,6 +400,53 @@ def alert_items(content, container, selected):
             )
         if len(found) >= 50:
             break
+    cards = (
+        parser.cards
+        if container == "html"
+        else [
+            ([(url, "") for url in re.findall(r"https?://[^\s]+", block)], block)
+            for block in re.split(r"\n\s*\n", plain)
+        ]
+    )
+    if len(found) == 1:
+        cards.append((links, plain))
+    for group, body in cards:
+        urls = set()
+        for address, _ in group:
+            try:
+                address = normalize_url(address)
+            except ValueError:
+                continue
+            if address in found or source_identity(address)[1]:
+                urls.add(address)
+        if len(urls) != 1:
+            continue
+        url = urls.pop()
+        if url not in found:
+            continue
+        row = found[url]
+        data = posting_fields(body, True)
+        if len(found) == 1:
+            for field, value in posting_fields(subject[:300], True).items():
+                if field in {"title", "employer"}:
+                    data.setdefault(field, value)
+        if len(found) == 1 and not row.title:
+            match = re.fullmatch(
+                r"(?:Job alert|Stellenangebot):\s*([^:|]{3,160})", subject, re.IGNORECASE
+            )
+            if match:
+                data.setdefault("title", match[1].strip())
+        if row.title and row.title.casefold() not in {
+            "view job",
+            "apply",
+            "details",
+            "job ansehen",
+        }:
+            data.pop("title", None)
+        if row.source == "linkedin" and re.search(r"\beasy apply\b", body, re.IGNORECASE):
+            data["application_method"] = "easy_apply"
+        if data:
+            found[url] = Posting.model_validate({**row.model_dump(), **data})
     return list(found.values()), received, identifier
 
 

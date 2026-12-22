@@ -223,6 +223,28 @@ def job_assessment(job_id: UUID, actor: Actor, db: DB):
         else None
     )
     status["artifacts"] = assessment_artifacts(db, owner, entry)
+    latest = (
+        db.execute(
+            run_query(owner)
+            .where(assessment_runs.c.configuration["jobs"].contains([str(job_id)]))
+            .order_by(assessment_runs.c.created_at.desc(), assessment_runs.c.id.desc())
+            .limit(1)
+        )
+        .mappings()
+        .first()
+    )
+    if latest:
+        report = render_run(latest)["report"]
+        status["run"] = {
+            "id": latest.execution_id,
+            "status": report["status"],
+            "stage": report.get("stage") if report.get("active_job") == str(job_id) else None,
+            "item": next((i for i in report["items"] if i["job_id"] == str(job_id)), None),
+        }
+    status["verified_languages"] = [
+        {"name": v["name"], "level": v["level"]}
+        for v in current_inputs(db, owner, job)["languages"]
+    ]
     return status
 
 
@@ -396,7 +418,7 @@ def resolve_review(review_id: UUID, data: ReviewResolution, request: Request, ac
             raise HTTPException(409, "Only unresolved language interpretations can be corrected")
         try:
             corrected = evidence_requirements(
-                data.languages.requirements, current["jd"].original, "L"
+                data.languages.requirements, current["jd"].original, "L", human_correction=True
             )
         except EvidenceError as error:
             raise HTTPException(422, str(error)) from None

@@ -1,6 +1,7 @@
 """Durable candidate processing, structured prompts and usage accounting."""
 
 import json
+import re
 from time import monotonic
 from typing import Literal
 from uuid import UUID
@@ -45,10 +46,10 @@ from app.storage import storage
 from app.vault import cipher
 
 router = APIRouter()
-PROMPT_VERSION = 1
+PROMPT_VERSION = 3
 SCHEMA_VERSION = 1
 log = service_logger("worker")
-CV_SECTIONS = set(FACTS) - {"work-authorization", "screening-answers"}
+CV_SECTIONS = set(FACTS) - {"screening-answers"}
 
 
 class Extraction(Strict):
@@ -61,6 +62,7 @@ class Extraction(Strict):
         "projects",
         "achievements",
         "languages",
+        "work-authorization",
     ]
     value: dict
     evidence: Long
@@ -86,7 +88,7 @@ def prompt(task, text, preferences=None):
     if task == "cv-parsing":
         action = (
             "Extract only explicitly supported facts. Include verbatim evidence for each fact. "
-            "Preserve partial dates as YYYY or YYYY-MM. Never infer language fluency. "
+            "Preserve partial dates as YYYY or YYYY-MM. Use current=true and end=null for ongoing roles. Separate every employer, role and degree. Omit unsupported fields. Never infer language level, work authorization or sponsorship. Quote explicit status with country. "
             "Return a JSON object with a facts array. Each entry has section, value, and evidence."
         )
         schema = {section: FACTS[section].model_json_schema() for section in sorted(CV_SECTIONS)}
@@ -133,7 +135,17 @@ def plan(db, owner, task):
         "url": provider["base_url"],
         "model": model,
         "fallback": route.get("fallback") or provider["fallback_model"],
-        "max_output_tokens": route.get("max_output_tokens", 2000),
+        "max_output_tokens": route.get(
+            "max_output_tokens",
+            {
+                "job-requirements": 5000,
+                "language-requirements": 3000,
+                "professional-assessment": 6000,
+                "cv-parsing": 7000,
+            }.get(task, 2000)
+            if model.startswith("gpt-6")
+            else 2000,
+        ),
         "timeout_seconds": route.get("timeout_seconds", 45),
         "key_revision": key_revision.version if key_revision else None,
         "profile_version": profile_revision.version if profile_revision else None,
@@ -239,6 +251,11 @@ def usage_values(result, price):
         for field in ("prompt_tokens", "completion_tokens", "total_tokens")
         if type(source.get(field)) is int and 0 <= source[field] <= 100_000_000
     }
+    completion = source.get("completion_tokens_details")
+    if isinstance(completion, dict):
+        reasoning = completion.get("reasoning_tokens")
+        if type(reasoning) is int and 0 <= reasoning <= usage.get("completion_tokens", 0):
+            usage["reasoning_tokens"] = reasoning
     details = source.get("prompt_tokens_details")
     cached = details.get("cached_tokens") if isinstance(details, dict) else None
     inputs = usage.get("prompt_tokens")
@@ -258,7 +275,13 @@ def usage_values(result, price):
     ) / 1e6
 
 
-def infer(db, owner, run, task, settings, key, messages, *, validate=None, allowance=None):
+def infer(
+    db, owner, run, task, settings, key, messages, *, validate=None, allowance=None, schema=None
+):
+    from app.ai_provider import OPENAI_URL
+    from app.personal_ai import MODELS
+    from app.structured import OutputError, decode, strict_schema
+
     acquire_ai_budget(db, owner)
     current = plan(db, owner, task)
     encrypted = stored_key(db, None, owner)
@@ -273,32 +296,50 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
         or cipher.decrypt(encrypted) != key
     ):
         raise ProviderError("The platform AI configuration changed. Try again")
-    budget = configuration(db, owner, "ai-budgets")
     max_tokens = settings["max_output_tokens"]
-    input_bound = len(json.dumps(messages, ensure_ascii=False).encode()) + 256
+    spent_bound = 0
     last_error = None
     models = list(dict.fromkeys(filter(None, (settings["model"], settings["fallback"]))))
-    for model in models:
+    retried = False
+    while models:
+        model = models.pop(0)
+        budget = configuration(db, owner, "ai-budgets")
+        strict = bool(
+            schema
+            and settings["url"] == OPENAI_URL
+            and model in MODELS
+            and model.startswith("gpt-6")
+        )
+        payload = {"model": model, "messages": messages}
+        if strict:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": task.replace("-", "_"),
+                    "strict": True,
+                    "schema": strict_schema(schema.model_json_schema()),
+                },
+            }
+        input_bound = len(json.dumps(payload, ensure_ascii=False).encode()) + 256
         if allowance is not None:
             if allowance["calls"] <= 0:
                 raise BudgetError("The assessment request limit has been reached")
             if budget["token_limit"] is not None:
                 budget = {**budget, "token_limit": budget["token_limit"] - allowance["tokens"]}
         elif last_error and budget["token_limit"] is not None:
-            budget = {**budget, "token_limit": budget["token_limit"] - input_bound - max_tokens}
+            budget = {**budget, "token_limit": budget["token_limit"] - spent_bound}
         price = budget_cost(db, owner, budget, model, input_bound, max_tokens, task=task)
         if allowance is not None:
             allowance["calls"] -= 1
             allowance["tokens"] += input_bound + max_tokens
-            # Re-read the configured cap before another provider attempt.
-            budget = configuration(db, owner, "ai-budgets")
-        payload = {"model": model, "messages": messages}
+
+        spent_bound += input_bound + max_tokens
         token_parameter = (
             "max_completion_tokens" if settings["provider"] == "openai" else "max_tokens"
         )
         payload[token_parameter] = max_tokens
         personal = (current["key_revision"] or 0) < 0
-        if personal:
+        if personal and not strict:
             payload["response_format"] = {"type": "json_object"}
         started = monotonic()
         result = {}
@@ -307,12 +348,7 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
             result = provider_request(
                 settings["url"], key, "/chat/completions", settings["timeout_seconds"], payload
             )
-            choice = result["choices"][0]
-            if choice.get("finish_reason") == "length":
-                raise ProviderError("Provider output was truncated")
-            output = json.loads(choice["message"]["content"])
-            if validate is not None:
-                output = validate(output)
+            output = decode(result, validate)
             success = True
         except ProviderError as error:
             from app.ai_provider import AccessError
@@ -321,9 +357,11 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
             if personal and isinstance(error, AccessError):
                 rejected(db, owner, error)
             last_error = error
-        except (TypeError, ValueError, IndexError, KeyError, AttributeError):
-            last_error = ProviderError(
-                "The provider returned invalid structured output or unsupported evidence"
+            from app.structured import category
+
+            log.warning(
+                "ai.attempt_failed",
+                extra={"execution_id": run.id, "error_category": category(error)},
             )
         reported, cost = usage_values(result, price)
         db.execute(
@@ -341,6 +379,23 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
         )
         if success:
             return output, model
+        if strict and isinstance(last_error, OutputError):
+            if (
+                retried
+                or last_error.category == "refused"
+                or (allowance is not None and allowance["calls"] <= 0)
+            ):
+                break
+            retried = True
+            messages = [
+                *messages,
+                {
+                    "role": "system",
+                    "content": f"Regenerate a compact complete answer. Previous validation: {last_error}. Use only exact contiguous quotes and supplied identifiers. Never invent missing data.",
+                },
+            ]
+            models.insert(0, model)
+
     raise last_error
 
 
@@ -637,10 +692,37 @@ def run_task(db, job, run):
     for item in parsed["facts"]:
         if " ".join(item["evidence"].split()) not in normalized_source:
             raise ProviderError("A suggested fact lacked matching evidence in the CV")
+        value = validated(FACTS[item["section"]], item["value"])
+        quote = item["evidence"].casefold()
+        if item["section"] == "languages" and value["level"] != "unknown":
+            level = value["level"]
+            terms = {
+                "native": ["native", "muttersprache"],
+                "fluent": ["fluent", "fließend", "fliessend"],
+                "professional": ["professional", "verhandlungssicher"],
+            }.get(level, [level.casefold()])
+            if not any(re.search(r"\b" + re.escape(term) + r"\b", quote) for term in terms):
+                value["level"] = "unknown"
+        if item["section"] == "work-authorization":
+            if not any(
+                word in quote
+                for word in (
+                    "work permit",
+                    "authorized to work",
+                    "sponsorship",
+                    "work authorization",
+                    "arbeitserlaubnis",
+                    "arbeitsgenehmigung",
+                    "sponsoring",
+                )
+            ):
+                raise ProviderError("Work authorization needs explicit CV evidence")
+            if not any(word in quote for word in ("sponsor", "sponsoring")):
+                value["sponsorship_required"] = None
         verified.append(
             {
                 **item,
-                "value": validated(FACTS[item["section"]], item["value"]),
+                "value": value,
                 "candidate_id": owner,
                 "cv_id": cv.id,
                 "execution_id": run.id,

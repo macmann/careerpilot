@@ -608,7 +608,9 @@ def sync_mailbox(run, owner, row, meter, metrics, report, max_new):
                 for content, mode in alert_parts(
                     message.get("payload", {}), config_value.max_message_kb * 1024
                 ):
-                    for posting in alert_items(content, mode, None)[0]:
+                    for posting in alert_items(
+                        content, mode, None, header_values(meta).get("subject", "")
+                    )[0]:
                         postings[posting.source_url] = posting
         except IntegrationError as error:
             if error.status != "not_found":

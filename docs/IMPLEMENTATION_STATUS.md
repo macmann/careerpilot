@@ -225,3 +225,7 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ## UX-05
 
 [Easy Configuration](UX_05_EASY_CONFIGURATION.md) adds a compact Settings view, candidate-owned OpenAI selection and a Gmail connection using the platform Google client. It initializes missing settings, reuses existing agent controls and exposes synchronization on Home. Advanced settings and approvals are retained. The controlled Gmail-to-application journey requires a complete description and document approval. Real model entitlement, Google authorization, employer compatibility and production readiness require separate acceptance. No schema, volume or deployment variable changes.
+
+### UX-06 · Candidate UAT remediation
+
+[Implementation, evidence and open acceptance checks](UX_06_UAT_REMEDIATION.md) cover consented CV suggestions, English and German dates, authorized employer feed reconciliation, same-page assessment and structured output recovery. Production acceptance is open. Owner model behavior, unstructured alert templates and actual destination authorization require separate evidence.

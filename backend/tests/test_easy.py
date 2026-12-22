@@ -185,7 +185,8 @@ def test_preserve_advanced(client, account):
     assert client.get(ROOT + "/preferences/documents").json()["ai_consent"] is False
 
 
-def test_mail_to_prepared_after_logout(actors, monkeypatch, provider):
+@pytest.mark.parametrize("uat", [False, True])
+def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
     (admin, ah), (c, h, a), (other, oh, _) = actors
     monkeypatch.setattr(config, "scheduler_enabled", True)
     connect(c, h)
@@ -239,22 +240,97 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider):
         == 404
     )
     assert c.post(E + "/start", headers=h, json={}).status_code == 409
-    assert c.post(
+    suggestions = [
+        (
+            "personal",
+            {"full_name": "Léonie Müller", "email": "leonie@example.com"},
+            "Léonie Müller leonie@example.com",
+        ),
+        (
+            "employment",
+            {"company": "Example AG", "title": "Analyst", "start": "Oct, 2026", "end": "Current"},
+            "Analyst Example AG Oct, 2026 - Current",
+        ),
+        (
+            "employment",
+            {"company": "Firma GmbH", "title": "Buchhalter", "start": "2015", "end": "März 2024"},
+            "Buchhalter Firma GmbH 2015 - März 2024",
+        ),
+        (
+            "education",
+            {"institution": "Universität Zürich", "qualification": "BSc"},
+            "BSc Universität Zürich",
+        ),
+        ("skills", {"name": "Monthly financial reporting"}, "Monthly financial reporting"),
+        ("languages", {"name": "German", "code": "de", "level": "A1"}, "German A1"),
+    ]
+    blocks = [("body", v) for _, _, v in suggestions] if uat else BLOCKS
+    upload = c.post(
         ROOT + "/profile/cv",
         headers=h,
-        files={"file": ("cv.docx", render_docx(BLOCKS, TEMPLATES["classic"], "de"), DOCX)},
-    ).is_success
+        files={"file": ("cv.docx", render_docx(blocks, TEMPLATES["classic"], "de"), DOCX)},
+    )
+    assert upload.is_success
+    if uat:
+        monkeypatch.setattr(candidate_jobs, "publish", lambda _: True)
 
-    def fact(kind, value):
-        return c.post(ROOT + "/profile/knowledge/" + kind, headers=h, json={"value": value}).json()[
-            "id"
-        ]
+        def extract(url, key, path, timeout, payload):
+            assert key == KEY and payload["model"] == LUNA
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "facts": [
+                                        {"section": k, "value": v, "evidence": e}
+                                        for k, v, e in suggestions
+                                    ]
+                                }
+                            )
+                        }
+                    }
+                ],
+                "usage": USAGE,
+            }
 
-    fact("personal", {"full_name": "Léonie Müller", "email": "leonie@example.com"})
-    skill = fact("skills", {"name": "Monthly financial reporting"})
-    fact("languages", {"name": "German", "code": "de", "level": "A1"})
+        monkeypatch.setattr(candidate_jobs, "provider_request", extract)
+        for step in ("extract", "parse"):
+            task = c.post(
+                ROOT + "/profile/cv/" + upload.json()["id"] + "/" + step,
+                headers=h,
+                json={"consent": True},
+            )
+            assert task.is_success, task.text
+            candidate_jobs.process.run(task.json()["id"])
+        review = ROOT + "/profile/cv-review"
+        entries = c.get(review).json()
+        assert len(entries) == 6, (entries, c.get(ROOT + "/profile/setup/processing").text)
+        assert not other.get(review).json()
+        assert c.post(review, headers=h, json=[e["id"] for e in entries]).status_code == 409
+        for entry in entries:
+            if entry["bulk"]:
+                skill = entry["id"]
+                assert c.post(review, headers=h, json=[skill]).is_success
+            else:
+                assert c.put(
+                    ROOT + "/profile/knowledge/" + entry["section"] + "/" + entry["id"],
+                    headers=h,
+                    json={},
+                ).is_success
+        assert not c.get(review).json()
+    else:
+
+        def fact(kind, value):
+            return c.post(
+                ROOT + "/profile/knowledge/" + kind, headers=h, json={"value": value}
+            ).json()["id"]
+
+        fact("personal", {"full_name": "Léonie Müller", "email": "leonie@example.com"})
+        skill = fact("skills", {"name": "Monthly financial reporting"})
+        fact("languages", {"name": "German", "code": "de", "level": "A1"})
     assert c.put(ROOT + "/preferences/jobs", headers=h, json={"roles": ["Finance"]}).is_success
-    provider_fixture(monkeypatch, skill, OPTIONAL)
+    provider_fixture(monkeypatch, skill, OPTIONAL, extended=uat)
     respond = candidate_jobs.provider_request
 
     def model(url, key, path, timeout, payload):
@@ -272,6 +348,12 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider):
     monkeypatch.setattr(candidate_jobs, "provider_request", model)
     link = "https://boards.greenhouse.io/agent-fixture/jobs/42"
 
+    alert = (
+        f"Title: Finance Analyst\nEmployer: Controlled AG\n{link} {link}\n\nTitle: Controller\nEmployer: Other AG\nhttps://linkedin.com/jobs/view/456"
+        if uat
+        else link + " " + link
+    )
+
     def google(url, *args, **kwargs):
         u = urlsplit(url)
         if u.path.endswith("profile"):
@@ -287,9 +369,7 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider):
             result = {
                 "payload": {
                     "mimeType": "text/plain",
-                    "body": {
-                        "data": base64.urlsafe_b64encode((link + " " + link).encode()).decode()
-                    },
+                    "body": {"data": base64.urlsafe_b64encode(alert.encode()).decode()},
                 }
             }
         return json.dumps(result).encode(), {}
@@ -320,7 +400,7 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider):
     from test_foundation import NEW_PASSWORD
 
     h = login(c, email, NEW_PASSWORD)
-    assert c.get(ROOT + "/jobs").json()["total"] == 1, c.get(ROOT + "/agent").text
+    assert c.get(ROOT + "/jobs").json()["total"] == (2 if uat else 1), c.get(ROOT + "/agent").text
     assert "details_pending" in c.get(ROOT + "/agent/action-required").text
     assert oauth(email).endswith("gmail=connected")
     with engine.connect() as db:
@@ -360,12 +440,20 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider):
             ]
         },
     )
-    instant += timedelta(hours=5)
+    if not uat:
+        instant += timedelta(hours=5)
     assert c.post(ROOT + "/auth/logout", headers=h).is_success
     for _ in range(5):
         tick()
     h = login(c, email, NEW_PASSWORD)
-    assert c.get(ROOT + "/jobs").json()["total"] == 1
+    assert c.get(ROOT + "/jobs").json()["total"] == (2 if uat else 1)
+    if uat:
+        pending = c.get(ROOT + "/agent/action-required").text
+        assert "No authorized feed" in pending and "Other AG" in pending
+        jobs = c.get(ROOT + "/jobs").json()["items"]
+        supported = next(j for j in jobs if j["details"]["employer"] == "Controlled AG")
+        assert supported["assessment_summary"]["score"] == 95
+        assert supported["assessment_summary"]["state"] == "qualified"
     packages = c.get(ROOT + "/application-packages").json()
     assert len(packages) == 1, (
         c.get(ROOT + "/agent").text,

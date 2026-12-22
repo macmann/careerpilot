@@ -25,7 +25,7 @@ def validated(schema, value):
     except ValidationError as error:
         issue = error.errors(include_input=False, include_context=False)[0]
         field = ".".join(map(str, issue["loc"]))
-        message = issue["msg"]
+        message = issue["msg"].removeprefix("Value error, ")
         raise HTTPException(422, f"{field}: {message}" if field else message) from None
 
 
@@ -586,3 +586,81 @@ def hard_filter_gate(attributes: dict[str, set[str]], preferences: Jobs):
         if (rule.policy == "mandatory" and not matches) or (rule.policy == "excluded" and matches):
             return "fail"
     return preferences.unknown_filter if missing else "pass"
+
+
+def cv_suggestions(db, owner):
+    active = db.execute(
+        sa.select(cv_versions.c.id, cv_versions.c.extracted_text).where(
+            scope(cv_versions, owner), cv_versions.c.active
+        )
+    ).first()
+    if not active or not active.extracted_text:
+        return []
+    source_skills = set()
+    for line in active.extracted_text.splitlines():
+        label, separator, content = line.partition(":")
+        if separator and label.strip().casefold() in {
+            "skills",
+            "kenntnisse",
+            "kompetenzen",
+            "fähigkeiten",
+        }:
+            source_skills.update(item.strip().casefold() for item in content.split(","))
+        else:
+            source_skills.add(line.strip().casefold())
+    groups = {}
+    for row in db.execute(
+        sa.select(facts)
+        .where(scope(facts, owner), facts.c.status.in_((*VERIFIED, "pending")))
+        .order_by(facts.c.section, facts.c.id)
+    ).mappings():
+        value = row.value
+        key = (
+            "personal"
+            if row.section == "personal"
+            else str(
+                value.get("name")
+                or value.get("company")
+                or value.get("institution")
+                or value.get("country")
+                or ""
+            ).casefold()
+        )
+        groups.setdefault((row.section, key), []).append(row)
+    suggestions = []
+    for (_, key), rows in groups.items():
+        for row in rows:
+            if row.cv_id != active.id or row.status != "pending":
+                continue
+            related = [other for other in rows if other.id != row.id]
+            simple = (
+                row.section == "skills"
+                and not related
+                and key in source_skills
+                and row.value["name"].casefold() == (row.evidence or "").strip().casefold()
+                and all(v is None or v == [] for k, v in row.value.items() if k != "name")
+            )
+            suggestions.append(
+                {
+                    **dict(row),
+                    "existing": [o.value for o in related if o.status in VERIFIED][:5],
+                    "bulk": simple,
+                }
+            )
+    return suggestions
+
+
+@router.get("/profile/cv-review")
+def review_cv(db: DB, actor: Actor):
+    return cv_suggestions(db, candidate(db, actor))
+
+
+@router.post("/profile/cv-review")
+def confirm_supported(ids: list[UUID], request: Request, db: DB, actor: Actor):
+    owner = candidate(db, actor, lock=True)
+    eligible = {row["id"] for row in cv_suggestions(db, owner) if row["bulk"]}
+    if not ids or len(ids) > 100 or not set(ids) <= eligible:
+        raise HTTPException(409, "Refresh the profile to review new or conflicting evidence")
+    for identifier in set(ids):
+        change_fact("skills", FactChange(), request, actor, db, identifier)
+    return {"confirmed": len(set(ids))}

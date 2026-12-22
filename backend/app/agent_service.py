@@ -233,6 +233,44 @@ def queue_sources(db, actor, owner, agent, policy, correlation):
 def advance(db, actor, owner, agent):
     policy = effective_agent_policy(db, agent.policy)
     correlation = uuid4()
+    from app import enrichment
+    from app.job_store import event
+
+    pending_jobs = (
+        db.execute(
+            sa.select(vacancies)
+            .where(
+                scope(vacancies, owner),
+                vacancies.c.state == "details_pending",
+                vacancies.c.merged_into.is_(None),
+            )
+            .order_by(vacancies.c.last_seen_at.desc(), vacancies.c.id)
+            .limit(100)
+        )
+        .mappings()
+        .all()
+    )
+    retrieval = enrichment.states(db, owner, pending_jobs)
+    for job in pending_jobs:
+        info = retrieval[job.id]
+        if info["state"] == "retrieval_unavailable" and not info["recorded"]:
+            event(
+                db,
+                owner,
+                job.id,
+                "enrichment",
+                {"key": info["key"], "attempt": 0, "reason": info["reason"]},
+            )
+        if info["state"] in {"retrieval_available", "retry_pending"} and permits(
+            db, owner, "discovery"
+        ):
+            save_queue(
+                db,
+                lambda job=job, info=info: enrichment.queue(
+                    db, actor, owner, job, correlation, info, "agent"
+                ),
+            )
+            break
     queue_sources(db, actor, owner, agent, policy, correlation)
     if not permits(db, owner, "assessment"):
         return
@@ -295,7 +333,11 @@ def advance(db, actor, owner, agent):
                 if not seen(db, owner, job.id, "assessment", key):
                     assess.append((job.id, key))
             continue
-        if result["state"] != "qualified" or (not document_limit and not application_limit):
+        if (
+            not job.details.get("employer")
+            or result["state"] != "qualified"
+            or (not document_limit and not application_limit)
+        ):
             continue
         package = current_package(db, owner, job.id)
         status = (

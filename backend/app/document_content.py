@@ -17,6 +17,7 @@ from app.document_schemas import Selection, SemanticValidation, WritingStyle
 from app.job_store import record, saved_description
 from app.library_store import expired_fact
 from app.models import cv_versions, facts, files
+from app.structured import OutputError
 from app.vault import cipher
 
 SCHEMA = 1
@@ -455,7 +456,11 @@ def select_content(db, run, actor, owner, ctx, kind, allowance, force, edit=None
                 )
                 break
             except ProviderError as error:
-                if "unsupported evidence" not in str(error) or repairs >= p.max_repair_attempts:
+                if (
+                    not isinstance(error, OutputError)
+                    or error.category == "refused"
+                    or repairs >= p.max_repair_attempts
+                ):
                     raise
                 repairs += 1
                 guidance += (
