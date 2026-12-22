@@ -1,13 +1,13 @@
 """Authenticated entry points for the candidate's discovery workspace."""
 
 from datetime import date, timedelta
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy.dialects.postgresql import insert
 
+from app import enrichment
 from app.application_models import applications
 from app.candidate import candidate, configuration, fingerprint, scope, validated, version
 from app.db import audit, config, engine, now, owned
@@ -785,16 +785,35 @@ def vacancy_list(
             .distinct()
         )
     )
+    from app.assessment_models import assessment_runs
+    from app.document_models import document_runs
+
+    processing = {}
+    for table, stage in ((document_runs, "document_preparation"), (assessment_runs, "assessment")):
+        for record_status, config_data, report in db.execute(
+            sa.select(runs.c.status, table.c.configuration, table.c.report)
+            .join(runs, runs.c.id == table.c.execution_id)
+            .where(scope(table, owner), runs.c.status.in_(("running", "queued")))
+        ):
+            finished = {item["job_id"] for item in report.get("items", []) if "job_id" in item}
+            for identifier in config_data.get("jobs", []):
+                if identifier not in finished:
+                    processing[identifier] = stage + "_" + record_status
+    retrieval = enrichment.states(db, owner, rows)
     items = []
     for row in rows:
         item = vacancy_view(row)
+        if row.id in retrieval:
+            item["retrieval"] = retrieval[row.id]["state"]
+        if str(row.id) in processing:
+            item["processing"] = processing[str(row.id)]
         if row.id in assessed:
             assessment = assessment_view(db, owner, row)
             result = (
                 (assessment["decision"] or {}).get("result", {}) if assessment["current"] else {}
             )
             item["assessment_summary"] = {
-                "state": assessment["state"],
+                "state": "assessment_failed" if result.get("error") else assessment["state"],
                 "score": result.get("score"),
                 "threshold": result.get("threshold"),
                 "language": result.get("language", {}).get("status"),
@@ -861,6 +880,11 @@ def vacancy(job_id: UUID, actor: Actor, db: DB):
     )
     return {
         **vacancy_view(job),
+        "enrichment": {
+            k: v
+            for k, v in enrichment.states(db, owner, [job]).get(job.id, {}).items()
+            if k in {"state", "reason"}
+        },
         "description": dict(jd) if jd else None,
         "sources": sources,
         "history": history,
@@ -1039,7 +1063,7 @@ def mark_previously_applied(
 @router.post("/jobs/{job_id}/edit")
 def edit_job(job_id: UUID, data: Posting, request: Request, actor: Actor, db: DB):
     owner = candidate(db, actor, lock=True)
-    record(db, owner, job_id)
+    job = record(db, owner, job_id)
     source = (
         db.execute(
             sa.select(listings)
@@ -1059,7 +1083,13 @@ def edit_job(job_id: UUID, data: Posting, request: Request, actor: Actor, db: DB
     posting = Posting.model_validate(
         {
             **source.details,
+            **{k: v for k, v in job.details.items() if k in Posting.model_fields and v is not None},
             **data.model_dump(exclude_unset=True),
+            **(
+                {"description_status": None}
+                if data.description and "description_status" not in data.model_fields_set
+                else {}
+            ),
             **original_identity,
             "source": source.source,
         }
@@ -1075,50 +1105,21 @@ def refresh_vacancy(job_id: UUID, request: Request, actor: Actor):
     rate_limit(f"discovery-run:{actor.user_id}", 30, 3600)
     with engine.begin() as db:
         owner = candidate(db, actor, lock=True)
-        record(db, owner, job_id)
-        authorized = settings_for(db, owner, "job-sources").boards
-        rows = db.execute(
-            sa.select(listings)
-            .where(
-                scope(listings, owner),
-                listings.c.job_id == job_id,
-                listings.c.source.in_(("greenhouse", "lever")),
-            )
-            .order_by(listings.c.created_at)
-            .limit(50)
-        ).mappings()
-        target = None
-        for row in rows:
-            address = row.details.get("source_url")
-            if not address:
-                continue
-            parts = urlsplit(address)
-            account = parts.path.strip("/").split("/")[0].casefold()
-            region = "eu" if parts.hostname == "jobs.eu.lever.co" else "global"
-            if row.details.get("board"):
-                region, account = row.details["board"].split(":", 1)
-            if any(
-                board.enabled
-                and board.authorized
-                and board.adapter == row.source
-                and board.region == region
-                and board.account.casefold() == account
-                for board in authorized
-            ):
-                target = {
-                    "adapter": row.source,
-                    "region": region,
-                    "account": account,
-                    "url": address,
-                    "external_id": row.details.get("external_id"),
-                }
-                break
+        job = record(db, owner, job_id)
+        info = enrichment.states(db, owner, [job]).get(job_id)
+        target = enrichment.targets(db, owner, [job_id]).get(job_id)
+        if info and info["state"] == "retrieving":
+            raise HTTPException(409, info["reason"])
         if not target:
             raise HTTPException(
                 409,
                 "Refresh requires a configured employer feed. You can paste an updated description.",
             )
-        execution = enqueue(db, actor, owner, request.state.correlation, target=target)
+        execution = (
+            enrichment.queue(db, actor, owner, job, request.state.correlation, info, "manual")
+            if info
+            else enqueue(db, actor, owner, request.state.correlation, target=target)
+        )
     if not publish(execution) and not config.scheduler_enabled:
         with engine.begin() as db:
             db.execute(

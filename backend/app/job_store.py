@@ -14,6 +14,7 @@ from app.job_adapters import (
     extract_posting_html,
     normalize_url,
     normalized_text,
+    posting_fields,
     source_identity,
     source_key,
 )
@@ -163,10 +164,12 @@ def cleaned(posting):
         values.update({key: value for key, value in extracted.items() if values.get(key) is None})
         if not content:
             content = None
-        if not (values.get("source_url") or (values.get("title") and values.get("employer"))):
-            raise ValueError(
-                "Provide the URL or add the employer and title for this HTML description"
-            )
+    if content:
+        for field, value in posting_fields(content).items():
+            if values.get(field) is None:
+                values[field] = value
+    if not values.get("source_url") and not values.get("title"):
+        raise ValueError("Provide the URL or job title for this description")
     if "\x00" in (content or "") or any(
         "\x00" in value for value in values.values() if isinstance(value, str)
     ):
@@ -331,7 +334,6 @@ def track_jd(db, owner, job, listing, posting, method):
         posting.description_status not in {"partial", "restricted"}
         and len(text) >= JD_MINIMUM
         and bool(posting.title or job.details.get("title"))
-        and bool(posting.employer or job.details.get("employer"))
     )
     if last and last.checksum == checksum and last.metadata["complete"] == complete:
         return last, "unchanged"
@@ -377,6 +379,7 @@ def persist(db, owner, posting, method, execution=None, allow_new=True, listing_
     key = source_key(posting) or fingerprint(
         {
             "employer": details["employer"],
+            **({"description": posting.description} if not details["employer"] else {}),
             "title": details["title"],
             "location": details["location"] or details["city"],
             "requisition": details["requisition"],
@@ -493,11 +496,30 @@ def persist(db, owner, posting, method, execution=None, allow_new=True, listing_
             else "details_pending"
         )
     merged = dict(job.details)
+    protected = set(decision.get("manual_fields", []))
+    if method == "manual":
+        protected.update(
+            k
+            for k in (
+                "employer",
+                "title",
+                "city",
+                "country",
+                "employment_type",
+                "work_arrangement",
+                "location",
+                "application_url",
+            )
+            if listed.get(k)
+        )
+        decision["manual_fields"] = sorted(protected)
     for field, value in listed.items():
         if field in {"source", "external_id", "source_url"}:
             continue
         if value != "unknown" and (
-            method == "manual" or source or merged.get(field) in {None, "unknown"}
+            method == "manual"
+            or (source and field not in protected)
+            or merged.get(field) in {None, "unknown"}
         ):
             merged[field] = value
     db.execute(

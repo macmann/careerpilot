@@ -4,7 +4,7 @@ import { Heading, Feedback, SectionPanel } from "./ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { TabSections } from "./tab-sections";
-import { useState, type FormEvent } from "react";
+import { useEffect,useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import { useIdentity } from "./shell";
 import { PrepareJobDocuments } from "./documents";
@@ -18,7 +18,7 @@ type Requirement = {
 };
 type Gate = { status: string; requirements: Requirement[] };
 type Match = { requirement: Requirement; status: string; explanation: string; candidate_ids: string[]; supporting_documents?: SourceLink[] };
-type Result = {
+type Result = {error?:string;
   outcome: string; reasons: string[]; score?: number | null; threshold?: number | null;
   professional_gate?: string; language?: Gate; additional?: Gate;
   categories?: Record<string, { score: number; explanation: string }>;
@@ -26,13 +26,15 @@ type Result = {
 };
 type Decision = { id: string; created_at: string; result: Result; outcome: string };
 type Detail = {
+  run?:{id:string;status:string;stage?:string;item?:{state:string;error?:string}};
+  verified_languages?:{name:string;level:string}[];
   state: string; current: boolean; blocking_reason: string | null; decision: Decision | null;
   artifacts: Record<string, { id: string; metadata: { provider: string; model: string; prompt: number; schema: number } }>;
 };
 type AssessmentRun = {
   id: string; created_at: string; error_summary?: string | null;
-  report: { status: string; ai_calls: number; cached_stages: number; duration_ms?: number;
-    items: { job_id: string; state: string; cached_stages?: number; error?: string }[] };
+  report: {business_status?:string;summary?:Record<string,number>; status: string; ai_calls: number; cached_stages: number; duration_ms?: number;
+    items: { stage?:string;category?:string;job_id: string; state: string; cached_stages?: number; error?: string }[] };
 };
 type Settings = { consent: boolean; automatic: boolean; batch_size: number;
   ai_calls_per_run: number; declared_no_languages: boolean };
@@ -107,40 +109,165 @@ function ProfessionalDetails({ result }: { result?: Result }) {
     </details> : null}
   </section>;
 }
-export function JobAssessment({ jobId }: { jobId: string }) {
+export function JobAssessment({ jobId, employer }: { jobId: string; employer?: string }) {
   const detail = useAssessment<Detail>(`/jobs/${jobId}/assessment`, 3500);
   const history = useAssessment<Decision[]>(`/jobs/${jobId}/assessment-history`, 8000);
   const write = useWrite<{ id: string }>();
-  const result = detail.data?.decision?.result;
-  return <SectionPanel title="Vacancy assessment">
-    <Feedback error={detail.error ?? write.error} waiting={detail.isPending} />
-    {detail.data && <p role="status"><strong>{title(detail.data.state)}</strong>
-      {detail.data.decision && !detail.data.current && " · Showing historical evidence"}
-    </p>}
-    {!!result?.reasons.length && <ul>{result.reasons.map(reason => <li key={reason}>{title(reason)}</li>)}</ul>}
-    <div className="phase-actions">
-      {[["assess", "Assess vacancy"], ["recalculate-eligibility", "Recalculate cached eligibility"], ["reassess", "Request fresh assessment"]]
-        .map(([action, label]) => <button key={action} className="button" disabled={write.isPending}
-          onClick={() => write.mutate({ path: `/jobs/${jobId}/${action}` })}>{label}</button>)}
-    </div>
-    {write.data && <p role="status">Queued. Follow progress under <Link className="text-link" href="/assessments">Assessments</Link>.</p>}
-    <ProfessionalDetails result={result} />
-    {detail.data?.current && detail.data.state === "qualified" && <PrepareJobDocuments jobId={jobId} />}
-    <GateDetails name="Mandatory language eligibility" gate={result?.language} />
-    <GateDetails name="Additional mandatory gates" gate={result?.additional} />
-    {!!Object.keys(detail.data?.artifacts ?? {}).length && <details><summary>Assessment provenance</summary>
-      <ul className="record-list">{Object.entries(detail.data?.artifacts ?? {}).map(([stage, item]) =>
-        <li className="phase-record" key={stage}>{title(stage.replace(/_id$/, ""))} · {item.metadata.model}
-          {" · "}Prompt {item.metadata.prompt} · Schema {item.metadata.schema}</li>)}</ul>
-    </details>}
-    {!!history.data?.length && <details><summary>Decision history</summary>
-      <ul className="record-list">{history.data.map(item => <li className="phase-record" key={item.id}>
-        <strong>{title(item.outcome)}</strong> · {formatDate(item.created_at)}
-        {item.result.score != null && ` · ${item.result.score}% professional match`}
-        {item.result.language && ` · Language ${title(item.result.language.status)}`}
-      </li>)}</ul>
-    </details>}
-  </SectionPanel>;
+  const run = detail.data?.run;
+  const active = !!run && ["queued", "running"].includes(run.status) && !run.item;
+  const error = run?.item?.error ?? (detail.data?.current ? detail.data.decision?.result.error : undefined);
+  const blocked = detail.data?.blocking_reason;
+  const result = detail.data?.current && !active && !error ? detail.data.decision?.result : undefined;
+  const stages: Record<string, string> = {
+    prerequisites: "Checking prerequisites",
+    "job-requirements": "Extracting job requirements",
+    "language-requirements": "Checking language requirements",
+    "professional-assessment": "Evaluating professional compatibility",
+    eligibility: "Evaluating eligibility",
+    finalizing: "Finalizing decision",
+  };
+  const failed = !!error || (run?.status === "failed" && !run.item);
+  const label = active
+    ? (stages[run.stage ?? ""] ?? "Queued.")
+    : blocked || run?.item?.state.endsWith("_blocked")
+      ? "Assessment blocked"
+      : failed
+        ? "Assessment failed"
+        : result?.outcome === "qualified"
+          ? "Qualified"
+          : result?.outcome === "requires_review"
+            ? "Requires review"
+            : result
+              ? "Not qualified"
+              : "Not assessed";
+  const client = useQueryClient();
+  useEffect(() => {
+    if (run?.id && !active) void client.invalidateQueries({ queryKey: ["jobs"] });
+  }, [client, active, run?.id, run?.status]);
+  return (
+    <SectionPanel title="Vacancy assessment">
+      <Feedback error={detail.error ?? write.error} waiting={detail.isPending} />
+      {detail.data && (
+        <div role="status" className="notice">
+          <strong>{label}</strong>
+          {blocked && <p>{title(blocked)}</p>}
+          {blocked === "details_required" && (
+            <p>Check the job title and provide the complete description below (at least 40 characters).</p>
+          )}
+          {blocked?.startsWith("verified_") && (
+            <Link
+              className="text-link"
+              href={blocked.includes("language") ? "/profile?tab=languages" : "/profile?tab=experience"}
+            >
+              Review verified profile
+            </Link>
+          )}
+          {blocked === "professional_threshold_required" && (
+            <Link className="text-link" href="/settings?tab=assessment">
+              Set your minimum score
+            </Link>
+          )}
+          {!active && error && (
+            <p>
+              {error} · Reference {run?.id}
+            </p>
+          )}
+          {detail.data.decision && !detail.data.current && <p>Previous evidence is in Decision history.</p>}
+          {active && <p>Work continues if you leave this page.</p>}
+          {result && (
+            <p>
+              {result.outcome === "qualified"
+                ? employer
+                  ? "Ready for document preparation under your agent settings."
+                  : "Confirm the employer before document preparation."
+                : result.outcome === "requires_review"
+                  ? "Review the evidence and resolve the decision."
+                  : "Application preparation is on hold."}
+            </p>
+          )}
+        </div>
+      )}
+      {!!result?.reasons.length && (
+        <ul>
+          {result.reasons.map((reason) => (
+            <li key={reason}>{title(reason)}</li>
+          ))}
+        </ul>
+      )}
+      <div className="phase-actions">
+        {[
+          ["assess", "Assess vacancy"],
+          ["recalculate-eligibility", "Recalculate cached eligibility"],
+          ["reassess", "Request fresh assessment"],
+        ].map(([action, label]) => (
+          <button
+            key={action}
+            className="button"
+            disabled={write.isPending || active}
+            onClick={() => write.mutate({ path: `/jobs/${jobId}/${action}` })}
+          >
+            {failed && action === "assess" ? "Retry assessment" : label}
+          </button>
+        ))}
+      </div>
+      {write.data && (
+        <p>
+          <Link className="text-link" href="/assessments">
+            Assessments
+          </Link>{" "}
+          contains the full run history.
+        </p>
+      )}
+      {detail.data?.verified_languages?.length ? (
+        <p>
+          Verified languages · {detail.data.verified_languages.map((v) => v.name + " " + v.level).join(", ")}
+        </p>
+      ) : null}
+      <ProfessionalDetails result={result} />
+      {!!result?.matches?.length && (
+        <div>
+          {["matched", "transferable", "partial", "unmet", "insufficient"].map((state) => {
+            const matches = result.matches?.filter((row) => row.status === state) ?? [];
+            return matches.length ? (
+              <p key={state}>
+                <strong>{title(state)}</strong> · {matches.map((row) => row.requirement.description).join(", ")}
+              </p>
+            ) : null;
+          })}
+        </div>
+      )}
+      {employer && result?.outcome === "qualified" && <PrepareJobDocuments jobId={jobId} />}
+      <GateDetails name="Mandatory language eligibility" gate={result?.language} />
+      <GateDetails name="Additional mandatory gates" gate={result?.additional} />
+      {!!Object.keys(detail.data?.artifacts ?? {}).length && (
+        <details>
+          <summary>Assessment provenance</summary>
+          <ul className="record-list">
+            {Object.entries(detail.data?.artifacts ?? {}).map(([stage, item]) => (
+              <li className="phase-record" key={stage}>
+                {title(stage.replace(/_id$/, ""))} · {item.metadata.model}
+                {" · "}Prompt {item.metadata.prompt} · Schema {item.metadata.schema}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {!!history.data?.length && (
+        <details>
+          <summary>Decision history</summary>
+          <ul className="record-list">
+            {history.data.map((item) => (
+              <li className="phase-record" key={item.id}>
+                <strong>{title(item.outcome)}</strong> · {formatDate(item.created_at)}
+                {item.result.score != null && ` · ${item.result.score}% professional match`}
+                {item.result.language && ` · Language ${title(item.result.language.status)}`}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </SectionPanel>
+  );
 }
 
 export function AssessmentSummary() {
@@ -173,12 +300,14 @@ function RunList() {
     <Feedback error={write.error ?? runs.error} waiting={runs.isPending} />
     {runs.data?.length === 0 && <p>No assessment runs yet.</p>}
     {runs.data?.map(run => <details className="phase-record" key={run.id}>
-      <summary>{formatDate(run.created_at)} · {title(run.report.status)}</summary>
+      <summary>{formatDate(run.created_at)} · {run.report.business_status ? "Assessment "+run.report.business_status : title(run.report.status)}</summary>
+      <p>Execution · {title(run.report.status)} · Reference {run.id}</p>
+      {run.report.summary&&<p>{Object.entries(run.report.summary).map(([k,v])=>title(k)+" "+v).join(" · ")}</p>}
       <p>AI calls {run.report.ai_calls} · Cached stages {run.report.cached_stages}</p>
       {run.error_summary && <p>{run.error_summary}</p>}
       <ul className="record-list">{run.report.items.map(item => <li key={item.job_id}>
         <Link className="text-link" href={`/jobs/${item.job_id}`}>Vacancy assessment</Link>
-        {" · "}{title(item.state)}{item.error && ` · ${item.error}`}
+        {" · "}{title(item.state)}{item.category&&" · "+title(item.category)}{item.stage&&" · "+title(item.stage)}{item.error && ` · ${item.error}`}
       </li>)}</ul>
       {["queued", "running"].includes(run.report.status) && <button className="button" disabled={write.isPending}
         onClick={() => write.mutate({ path: `/assessments/runs/${run.id}/cancel` })}>Cancel assessment run</button>}

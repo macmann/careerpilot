@@ -43,6 +43,7 @@ class Posting(Strict):
     salary_period: Short | None = None
     description: str | None = Field(None, min_length=1, max_length=45000)
     description_language: Short | None = None
+    language_requirements: Short | None = None
     description_format: Literal["text", "html"] = "text"
     description_status: Literal["complete", "partial", "restricted"] | None = None
     publisher: Short | None = None
@@ -61,11 +62,7 @@ class Posting(Strict):
 
     @model_validator(mode="after")
     def check_data(self):
-        if not (
-            self.source_url
-            or (self.title and self.employer)
-            or (self.description and self.description_format == "html")
-        ):
+        if not (self.source_url or (self.title and self.employer) or self.description):
             raise ValueError("Provide a source URL or both title and employer")
         if (
             self.salary_min is not None

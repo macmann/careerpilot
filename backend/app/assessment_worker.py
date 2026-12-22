@@ -19,6 +19,7 @@ from app.job_models import job_events, vacancies
 from app.logging_config import service_logger
 from app.models import memberships, profiles, runs, users, workspaces
 from app.operations import app
+from app.structured import OutputError, category
 
 TASK = "job-assessment"
 log = service_logger("assessment")
@@ -261,6 +262,11 @@ def process(identifier):
         with engine.connect() as db:
             return not cancelled(db, identifier) and owner_active(db, run, row.candidate_id)
 
+    def progress(stage):
+        report.update(stage=stage, active_job=job)
+        with engine.begin() as db:
+            report_update(db, identifier, report)
+
     for job in row.configuration["jobs"]:
         if not can_continue() or monotonic() - started > 180:
             break
@@ -273,11 +279,12 @@ def process(identifier):
                 row.configuration["mode"],
                 allowance,
                 can_continue,
+                progress,
             )
             if item["state"] != "cancelled":
                 completed += 1
         except BudgetError as error:
-            item = {"state": "budget_blocked", "error": str(error)}
+            item = {"state": "budget_blocked", "category": "budget", "error": str(error)}
         except ProviderError as error:
             detail = str(error)
             item = {
@@ -286,7 +293,8 @@ def process(identifier):
                 else "review_required",
                 "error": detail,
             }
-            if "invalid structured output or unsupported evidence" in detail:
+            item["category"] = category(error)
+            if isinstance(error, OutputError):
                 record_provider_review(run, row.candidate_id, UUID(job), detail)
         except HTTPException as error:
             item = {"state": "review_required", "error": str(error.detail)}
@@ -298,8 +306,16 @@ def process(identifier):
                     "error_category": type(error).__name__,
                 },
             )
-            item = {"state": "failed", "error": "Assessment could not finish"}
-        report["items"].append({"job_id": job, **item})
+            item = {
+                "state": "failed",
+                "category": "internal",
+                "error": "Assessment could not finish",
+            }
+        if item["state"].endswith("_required") and "error" not in item:
+            item["category"] = "prerequisite"
+        report["items"].append(
+            {"job_id": job, "stage": report.get("stage"), "reference": str(identifier), **item}
+        )
         report["cached_stages"] += item.get("cached_stages", 0)
         report["ai_calls"] = row.configuration["calls"] - allowance["calls"]
         with engine.begin() as db:
@@ -319,7 +335,35 @@ def process(identifier):
                 if "budget_blocked" in states
                 else ("configuration_blocked" if "configuration_blocked" in states else "failed")
             )
+        report.pop("active_job", None)
+        report.pop("stage", None)
+        items = report["items"]
+        failed = sum(i["state"] in {"failed", "review_required"} for i in items)
+        qualified = sum(i["state"] == "qualified" for i in items)
+        rejected = sum(
+            i["state"] in {"skipped_language", "skipped_low_match", "skipped_mandatory_requirement"}
+            for i in items
+        )
+        review = sum(i["state"] == "requires_review" for i in items)
+        assessed = qualified + rejected + review
+        blocked = len(items) - assessed - failed
         report.update(
+            summary={
+                "processed": len(items),
+                "assessed": assessed,
+                "qualified": qualified,
+                "not_qualified": rejected,
+                "blocked": blocked,
+                "failed": failed,
+                "review": review,
+            },
+            business_status="cancelled"
+            if status == "cancelled"
+            else ("partial" if failed or blocked else "assessed")
+            if assessed
+            else "failed"
+            if failed
+            else "blocked",
             status=status,
             duration_ms=round((monotonic() - started) * 1000),
             estimated_token_upper_bound=allowance["tokens"],

@@ -1,11 +1,12 @@
+import re
 from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
-    AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     EmailStr,
     Field,
@@ -23,17 +24,98 @@ Short = Annotated[str, Field(min_length=1, max_length=250)]
 Long = Annotated[str, Field(min_length=1, max_length=5000)]
 
 
+MONTHS = {
+    label: i
+    for i, labels in enumerate(
+        (
+            "jan january januar jän jänner",
+            "feb february februar",
+            "mar march mär märz maerz mrz",
+            "apr april",
+            "may mai",
+            "jun june juni",
+            "jul july juli",
+            "aug august",
+            "sep sept september",
+            "oct october okt oktober",
+            "nov november",
+            "dec december dez dezember",
+        ),
+        1,
+    )
+    for label in labels.split()
+}
+
+
 def validate_partial_date(value):
-    if len(value) == 10:
-        date.fromisoformat(value)
-    return value
+    text = str(value).strip().casefold()
+    parts = re.split(r"[.,\s]+", text)
+    if len(parts) in (2, 3) and parts[-1].isdigit() and len(parts[-1]) == 4:
+        if parts[0] in MONTHS:
+            text = f"{parts[-1]}-{MONTHS[parts[0]]:02}" + (
+                f"-{parts[1].zfill(2)}" if len(parts) == 3 else ""
+            )
+        elif parts[1] in MONTHS and len(parts) == 3:
+            text = f"{parts[2]}-{MONTHS[parts[1]]:02}-{parts[0].zfill(2)}"
+        elif len(parts) == 3 and text.count(".") == 2:
+            text = f"{parts[2]}-{parts[1].zfill(2)}-{parts[0].zfill(2)}"
+    if not re.fullmatch(r"[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?", text):
+        raise ValueError("Enter a year, month and year (Oct 2026), or an exact date (2026-10-15)")
+    try:
+        date.fromisoformat(text + "-01" * (2 - text.count("-")))
+    except ValueError:
+        raise ValueError("Check the year, month and day against the calendar") from None
+    return text
 
 
 PartialDate = Annotated[
-    str,
-    Field(pattern=r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$"),
-    AfterValidator(validate_partial_date),
+    str, BeforeValidator(validate_partial_date), Field(json_schema_extra={"format": "partial-date"})
 ]
+
+
+class Dated(Strict):
+    @model_validator(mode="before")
+    @classmethod
+    def ongoing(cls, data):
+        if isinstance(data, dict):
+            for field in ("end", "completion"):
+                if field in cls.model_fields and str(data.get(field)).strip().casefold() in {
+                    "present",
+                    "current",
+                    "ongoing",
+                    "heute",
+                    "bis heute",
+                    "aktuell",
+                    "laufend",
+                    "jetzt",
+                }:
+                    return {
+                        **data,
+                        field: None,
+                        **({"current": True} if field == "end" else {"status": "ongoing"}),
+                    }
+        return data
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if getattr(self, "current", False):
+            self.end = None
+        for first, last in (
+            ("start", "end"),
+            ("start", "completion"),
+            ("issued", "expires"),
+            ("examined", "expires"),
+        ):
+            a, b = getattr(self, first, None), getattr(self, last, None)
+            if a and b:
+                length = min(len(a), len(b))
+                if a[:length] > b[:length]:
+                    raise ValueError(
+                        f"{last.capitalize()} date cannot be earlier than {first} date"
+                    )
+        return self
+
+
 Level = Literal[
     "none", "A1", "A2", "B1", "B2", "C1", "C2", "native", "fluent", "professional", "unknown"
 ]
@@ -54,7 +136,7 @@ class Personal(Strict):
     application_language: Short | None = None
 
 
-class Employment(Strict):
+class Employment(Dated):
     company: Short
     title: Short
     employment_type: Short | None = None
@@ -69,7 +151,7 @@ class Employment(Strict):
     projects: list[Short] = Field(default_factory=list, max_length=50)
 
 
-class Education(Strict):
+class Education(Dated):
     institution: Short
     qualification: Short
     field: Short | None = None
@@ -80,7 +162,7 @@ class Education(Strict):
     recognition: Short | None = None
 
 
-class Certification(Strict):
+class Certification(Dated):
     name: Short
     issuer: Short | None = None
     issued: PartialDate | None = None
@@ -111,7 +193,7 @@ class Project(Strict):
     evidence: Long | None = None
 
 
-class Language(Strict):
+class Language(Dated):
     name: Short
     code: (
         Annotated[str, Field(pattern=r"^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$", max_length=24)] | None

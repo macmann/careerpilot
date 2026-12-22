@@ -13,14 +13,14 @@ import { JobAssessment } from "./assessments";
 import { useIdentity } from "./shell";
 
 type Values = Record<string, unknown>;
-type JobFields = {
+type JobFields = {language_requirements?:string;
   source?: string; publisher?: string; title?: string; employer?: string; country?: string; city?: string;
   location?: string; employment_type?: string; work_arrangement?: string;
   salary_min?: number; salary_max?: number; currency?: string; salary_period?: string;
   source_url?: string; application_url?: string; application_method?: string;
   requisition?: string; ats?: string; posted?: string; expires?: string;
 };
-type Vacancy = {
+type Vacancy = {retrieval?:string;processing?:string;
   id: string; details: JobFields; state: string; availability: string; created_at: string;
   last_seen_at: string; platforms?: string[];
   assessment_summary?: { state: string; score: number | null; threshold: number | null; language: string | null }; decision: { reason?: string; application?: {
@@ -31,7 +31,7 @@ type Description = {
   id: string; original: string; checksum: string; created_at: string;
   metadata: { complete: boolean; language?: string; method: string };
 };
-type JobDetail = Vacancy & {
+type JobDetail = Vacancy & {enrichment?:{state:string;reason:string};
   description: Description | null; threshold: number | null;
   versions: { id: string; created_at: string; metadata: Description["metadata"] }[];
   sources: { id: string; source: string; details: JobFields; created_at: string; last_seen_at: string }[];
@@ -213,6 +213,7 @@ function ImportJobs({ onImported }: { onImported: (id: string) => void }) {
 }
 
 function VacancyList({ onImport }: { onImport: () => void }) {
+  const [focus,setFocus]=useState("");
   const [filter, setFilter] = useState("");
   const [offset, setOffset] = useState(0);
   const list = useRead<{ items: Vacancy[]; total: number }>(`/jobs?offset=${offset}&${filter}`, 12000);
@@ -265,12 +266,14 @@ function VacancyList({ onImport }: { onImport: () => void }) {
         : <><EmptyState title="No discovered vacancies">Import a vacancy to start your workspace.</EmptyState>
           <button type="button" className="button" onClick={onImport}>Import a vacancy</button></>}
     </div>}
-    <ul className="record-list">{list.data?.items.map(job => <li className="phase-record job-card" key={job.id}>
+    <label>Focus on this page<select value={focus} onChange={event=>setFocus(event.target.value)}><option value="">All vacancies</option><option value="qualified">Qualified</option><option value="actionable">Needs attention</option></select></label>
+    <ul className="record-list">{list.data?.items.filter(job=>!focus || (focus==="qualified"?job.assessment_summary?.state==="qualified":(!job.details.employer || ["retrieval_unavailable","input_required","assessment_failed","requires_review","preference_review"].includes(job.retrieval??job.assessment_summary?.state??job.state)))).map(job => <li className="phase-record job-card" key={job.id}>
       <Link className="text-link" href={`/jobs/${job.id}`}>{job.details.title || "Untitled vacancy"}</Link>
       <p>{[job.details.employer, job.details.location ?? job.details.city, job.details.employment_type,
         job.details.work_arrangement].filter(Boolean).join(" · ")}</p>
       <div className="job-signals">
-        <StatusBadge>{title(job.assessment_summary?.state ?? job.state)}</StatusBadge>
+        <StatusBadge>{title(job.processing??job.retrieval??job.assessment_summary?.state ?? job.state)}</StatusBadge>
+        {!job.details.employer&&<StatusBadge>Employer missing</StatusBadge>}
         {job.assessment_summary?.score != null && <span className="match-signal">
           <span>{job.assessment_summary.score}% professional match</span>
           <progress aria-label="Professional match" max={100} value={job.assessment_summary.score} />
@@ -417,7 +420,7 @@ export function DiscoveredJobs() {
 }
 
 export function VacancyDetails({ id }: { id: string }) {
-  const job = useRead<JobDetail>(`/jobs/${id}`);
+  const job = useRead<JobDetail>(`/jobs/${id}`,6000);
   const write = useWrite<{ id?: string }>();
   const [selectedVersion, setSelectedVersion] = useState("");
   const version = useRead<Description>(`/jobs/${id}/versions/${selectedVersion}`, undefined, !!selectedVersion);
@@ -438,7 +441,7 @@ export function VacancyDetails({ id }: { id: string }) {
         <div><dt>First discovered</dt><dd>{date(data.created_at)}</dd></div>
         <div><dt>Last seen</dt><dd>{date(data.last_seen_at)}</dd></div>
         {Object.entries({ posted: details.posted, expires: details.expires, employment_type: details.employment_type,
-          work_arrangement: details.work_arrangement, country: details.country, requisition: details.requisition,
+          language_requirements:details.language_requirements,work_arrangement: details.work_arrangement, country: details.country, requisition: details.requisition,
           ats: details.ats, application_method: details.application_method, salary: details.salary_min !== undefined && details.salary_min !== null
             ? [details.salary_min, details.salary_max, details.currency, details.salary_period].filter(Boolean).join(" · ") : null })
           .filter(([, value]) => value).map(([field, value]) => <div key={field}><dt>{title(field)}</dt><dd>{value}</dd></div>)}
@@ -448,7 +451,10 @@ export function VacancyDetails({ id }: { id: string }) {
         {data.decision.application.notes && ` · ${data.decision.application.notes}`}</p>}
       {data.decision.reason && <p>{data.decision.reason}</p>}
       </SectionPanel>
+      <JobAssessment jobId={id} employer={details.employer}/>
       <SectionPanel title="Job description">
+        {data.enrichment?.reason&&<p role="status" className="notice">{title(data.enrichment.state)} · {data.enrichment.reason}</p>}
+        {!details.employer&&<p>Employer missing. You can match a complete description before confirming the employer.</p>}
         {data.versions.length > 1 && <label>JD revision<select value={selectedVersion} onChange={event => setSelectedVersion(event.target.value)}>
           <option value="">Selected for assessment</option>
           {data.versions.map(row => <option key={row.id} value={row.id}>{date(row.created_at)} · {title(row.metadata.method)}</option>)}
@@ -459,16 +465,17 @@ export function VacancyDetails({ id }: { id: string }) {
           <div className="job-description">{description.original}</div></> : <p className="muted">Add the vacancy description to prepare it for assessment.</p>}
         <div className="phase-actions">
           {data.sources.length > 0 && <button className="button" onClick={() => setEditing(!editing)}>Edit job details</button>}
-          {data.sources.some(item => ["greenhouse", "lever"].includes(item.source)) &&
-            <button className="button" disabled={write.isPending} onClick={() => write.mutate({
+          {(data.enrichment?.state || data.sources.some(item => ["greenhouse", "lever"].includes(item.source))) &&
+            <button className="button" disabled={write.isPending||data.enrichment?.state==="retrieving"} onClick={() => data.enrichment?.state==="retrieval_unavailable"?setEditing(true):write.mutate({
               path: `/jobs/${id}/refresh`,
-            })}>Refresh from employer feed</button>}
+            })}>{data.enrichment?.state?"Retrieve job details":"Refresh from employer feed"}</button>}
         </div>
         {editing && <form className="form" onSubmit={event => {
           event.preventDefault();
           const fields = postingData(event.currentTarget);
           write.mutate({ path: `/jobs/${id}/edit`, data: fields }, { onSuccess: () => setEditing(false) });
         }}>
+          <p>Paste a complete description. Labeled details such as Company, Location and Employment type fill empty fields on save.</p>
           <PostingFields initial={{ ...details, ...{ source_url: data.sources[0]?.details.source_url } }} jd={data.description} lockedSource />
           <button className="button primary" disabled={write.isPending}>Save vacancy</button>
         </form>}
@@ -485,7 +492,7 @@ export function VacancyDetails({ id }: { id: string }) {
           </div>
         </li>)}</ul>
       </SectionPanel>
-      <JobAssessment jobId={id} />
+
       <SectionPanel title="Vacancy actions">
         {!["applied", "requires_review"].includes(data.state) && <div className="phase-actions">
           <button className="button" disabled={write.isPending} onClick={() => {
@@ -493,8 +500,8 @@ export function VacancyDetails({ id }: { id: string }) {
             const reason = skipping ? window.prompt("Optional reason for skipping", "") : "";
             if (reason !== null) write.mutate({ path: `/jobs/${id}/${skipping ? "skip" : "restore"}`, data: { reason } });
           }}>{data.state === "skipped_manual" ? "Restore vacancy" : "Skip vacancy"}</button>
-          <button className="button" disabled={!data.description?.metadata.complete || write.isPending}
-            onClick={() => write.mutate({ path: `/jobs/${id}/request-assessment`, data: {} })}>Request future assessment</button>
+          {data.description?.metadata.complete?<button className="button" disabled={write.isPending}
+            onClick={() => write.mutate({ path: `/jobs/${id}/request-assessment`, data: {} })}>Request future assessment</button>:<p>Complete the job details above to enable assessment.</p>}
           <button className="button" onClick={() => setMarkApplied(!markApplied)}>Mark as previously applied</button>
         </div>}
         {markApplied && <form className="form" onSubmit={event => {

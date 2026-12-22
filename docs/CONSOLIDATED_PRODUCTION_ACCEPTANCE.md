@@ -98,3 +98,11 @@ Use the matching disposable PostgreSQL and Redis suites for the first twelve row
 - [ ] Configure the Google client once with the exact HTTPS callback. Confirm read-only consent, expected mailbox, rejected mismatches, consent-specific recruitment filters, revocation and incremental reconnect. Measure alert and interview coverage with permitted accounts.
 - [ ] Sign out after activation. Check scheduler and worker progress, alert deduplication, an authorized description source, incomplete-description intervention, eligibility failure, reviewed documents and manual handoff. Confirm a pause and an uncertain result cannot trigger a new attempt.
 - [ ] Resolve outstanding integrated QA blockers separately. Retain the existing external execution gates pending owner acceptance of each destination, delegated scope, infrastructure and recovery procedure.
+
+## UX-06 candidate acceptance
+
+- [ ] Use a disposable account on the deployed revision. Verify CV upload, local extraction, opt-in and interruption recovery. Compare a replacement against verified facts, reject a conflict and check that an unsupported language level remains unknown.
+- [ ] Test a permitted multi-job alert. Confirm distinct source fields, one targeted grant-bound retrieval, no unauthorized board traffic, deduplication and a specific unresolved decision. Confirm editing a partial JD removes the blocker.
+- [ ] Follow the [bounded live model procedure](UX_06_UAT_REMEDIATION.md#live-verification-after-separate-deployment-approval). Record actual ID, spending and outcome for each authorized model. Do not waive evidence or language failures.
+- [ ] Confirm the Jobs view and inline result after reload, logout, a worker restart and a stale profile change. Check that failed runs expose a safe reference, missing employer prevents handoff and a recovered run clears the decision.
+- [ ] Review the deployment's own QA coverage and resource use. Approval requires separate live evidence and resolution of open mandatory checks.

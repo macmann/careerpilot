@@ -135,7 +135,8 @@ function ProfileStep({ data }: { data: Data }) {
         <p role="status">
           {p.verified_count} verified · {p.pending_count} pending · {p.reconfirmation_count} to reconfirm
         </p>
-        {missing.length > 0 && <p>Still needed · {missing.join(", ")}.</p>}
+        {!missing.length && !p.pending_count && !p.reconfirmation_count && <p>Confirmed profile</p>}
+        {missing.length > 0 && !p.pending_count && <p>Still needed · {missing.join(", ")}.</p>}
         <p>
           Add your country of residence under Personal Details. Check suggestions and any changes to supporting
           evidence before continuing.

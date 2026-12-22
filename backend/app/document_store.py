@@ -29,6 +29,7 @@ from app.document_render import TEMPLATES, inspect, render_docx, render_pdf
 from app.job_store import event
 from app.models import files, profiles
 from app.storage import storage
+from app.structured import OutputError
 
 MIME = {"pdf": PDF, "docx": DOCX}
 
@@ -446,7 +447,7 @@ def prepare_vacancy(run, actor, owner, job_id, options, allowance, active):
             issues.append(
                 issue(
                     "unsupported_claims"
-                    if isinstance(error, ProviderError) and "unsupported evidence" in str(error)
+                    if isinstance(error, OutputError)
                     else "preparation_failed",
                     str(error),
                 )

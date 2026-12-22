@@ -67,7 +67,9 @@ def import_job(test_client, headers, wording, identifier="500"):
     return response.json()["job_id"]
 
 
-def provider_fixture(monkeypatch, skill, wording, *, fabricated=False, unsupported=False):
+def provider_fixture(
+    monkeypatch, skill, wording, *, fabricated=False, unsupported=False, extended=False
+):
     calls = []
 
     def fixture(url, key, path, timeout, payload):
@@ -110,7 +112,9 @@ def provider_fixture(monkeypatch, skill, wording, *, fabricated=False, unsupport
                 "verified_facts",
                 "candidate_professional_context",
             }
-            assert all(item["section"] == "skills" for item in context["verified_facts"])
+            assert {item["section"] for item in context["verified_facts"]} == (
+                {"skills", "employment", "education"} if extended else {"skills"}
+            )
             output = {
                 "categories": [
                     {"category": "skills", "score": 95, "explanation": "Direct alignment"}
