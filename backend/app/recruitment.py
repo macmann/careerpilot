@@ -274,7 +274,7 @@ def suggest(db, owner, run, subject):
         if candidate(db, run, lock=True) != owner:
             return None
         settings = plan(db, owner, "email")
-        secret = stored_key(db, run)
+        secret = stored_key(db, run, owner)
         if not secret:
             return None
         redacted = re.sub(r"https?://\S+|\S+@\S+|\d{3,}", "[redacted]", subject)[:200]

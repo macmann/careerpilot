@@ -27,6 +27,10 @@ class ProviderError(Exception):
     pass
 
 
+class AccessError(ProviderError):
+    """Credential, billing or model access requires intervention."""
+
+
 def endpoint(url):
     try:
         parts = urlsplit(url)
@@ -84,7 +88,21 @@ def provider_request(url, key, path, timeout=15, payload=None):
         )
         response = connection.getresponse()
         if response.status in (401, 403):
-            raise ProviderError("The provider rejected the API key or model access")
+            raise AccessError("The provider rejected the API key or model access")
+        if response.status == 400 and path == "/chat/completions" and url == OPENAI_URL:
+            raise ProviderError(
+                "OpenAI rejected this request. Check model compatibility or try another model"
+            )
+        if response.status == 402 or (
+            response.status == 429 and b"insufficient_quota" in response.read(8192)
+        ):
+            raise AccessError("Check billing and available quota with your AI provider")
+        if response.status == 429:
+            raise ProviderError("AI rate limit reached. Wait before retrying or check your quota")
+        if response.status == 404 and path != "/models":
+            raise AccessError(
+                "The selected model is unavailable. Check access or choose another model"
+            )
         if response.status in (404, 405, 501) and path == "/models":
             return None
         if response.status != 200:
@@ -112,7 +130,12 @@ def key_filter(actor):
     )
 
 
-def stored_key(db, actor):
+def stored_key(db, actor, owner=None):
+    from app.personal_ai import secret, selection
+
+    row = selection(db, owner)
+    if row and row.value["source"] != "platform":
+        return secret(db, owner) if row.value["status"] == "connected" else None
     row = shared(db, "ai-provider")
     return row.encrypted_secret if row else None
 

@@ -168,6 +168,12 @@ def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=Non
         )
     )
     user_cap = allowance["daily_requests"]
+    from app.candidate import candidate_snapshot
+
+    limits_row = candidate_snapshot(db, owner, "easy-limits")
+    if limits_row:
+        limit = limits_row.value["daily_requests"]
+        user_cap = min(user_cap, limit) if user_cap is not None else limit
     global_cap = budget.get("global_daily_requests")
     if (
         global_cap is not None
@@ -255,7 +261,7 @@ def usage_values(result, price):
 def infer(db, owner, run, task, settings, key, messages, *, validate=None, allowance=None):
     acquire_ai_budget(db, owner)
     current = plan(db, owner, task)
-    encrypted = stored_key(db, None)
+    encrypted = stored_key(db, None, owner)
     if (
         any(
             settings.get(field) != current[field]
@@ -291,6 +297,9 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
             "max_completion_tokens" if settings["provider"] == "openai" else "max_tokens"
         )
         payload[token_parameter] = max_tokens
+        personal = (current["key_revision"] or 0) < 0
+        if personal:
+            payload["response_format"] = {"type": "json_object"}
         started = monotonic()
         result = {}
         success = False
@@ -306,6 +315,11 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
                 output = validate(output)
             success = True
         except ProviderError as error:
+            from app.ai_provider import AccessError
+            from app.personal_ai import rejected
+
+            if personal and isinstance(error, AccessError):
+                rejected(db, owner, error)
             last_error = error
         except (TypeError, ValueError, IndexError, KeyError, AttributeError):
             last_error = ProviderError(
@@ -317,7 +331,7 @@ def infer(db, owner, run, task, settings, key, messages, *, validate=None, allow
                 candidate_id=owner,
                 execution_id=run.id,
                 task=task,
-                provider=settings["provider"],
+                provider="personal-openai" if personal else settings["provider"],
                 model=model,
                 usage=reported,
                 estimated_cost=cost,
@@ -586,7 +600,7 @@ def run_task(db, job, run):
         )
     ):
         raise ProviderError("AI configuration changed. Submit the request again")
-    key = stored_key(db, actor)
+    key = stored_key(db, actor, owner)
     if not key:
         raise ProviderError("The AI provider credential is unavailable")
     messages = prompt(

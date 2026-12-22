@@ -414,18 +414,25 @@ def interventions(db: DB, actor: Actor):
             scope(integrations, owner), integrations.c.enabled, integrations.c.deleted_at.is_(None)
         )
     ).mappings():
-        if source.health.get("status") in {"authentication_required", "authentication_expired"}:
+        if source.health.get("status") in {
+            "authentication_required",
+            "authentication_expired",
+            "authorization_restricted",
+        }:
+            managed = source.platform_version and source.provider != "gmail"
             tab = {"gmail": "email", "mcp": "mcp"}.get(source.provider, "job-sources")
             items.append(
                 {
                     "id": source.id,
-                    "code": "platform" if source.platform_version else source.health["status"],
+                    "code": "platform" if managed else source.health["status"],
                     "state": source.health["status"],
                     "title": source.name,
                     "reason": "The platform administrator must reconnect this shared provider."
-                    if source.platform_version
+                    if managed
                     else "Reconnect the integration to continue monitoring",
-                    "href": f"/integrations?tab={tab}&connection={source.id}",
+                    "href": "/settings?mode=easy"
+                    if source.provider == "gmail"
+                    else f"/integrations?tab={tab}&connection={source.id}",
                 }
             )
     for table in (assessment_runs, document_runs):

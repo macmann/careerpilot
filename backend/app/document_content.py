@@ -329,7 +329,7 @@ def ai_task(db, run, actor, owner, ctx, task, schema, payload, validate, allowan
     latest = Documents.model_validate(configuration(db, owner, "documents"))
     if not latest.ai_consent:
         raise ProviderError("Enable document AI consent in Agent Settings")
-    key = stored_key(db, actor)
+    key = stored_key(db, actor, owner)
     if not key:
         raise ProviderError("Save the AI provider credential before document preparation")
     lock = int.from_bytes(owner.bytes[:8], byteorder="big", signed=True)

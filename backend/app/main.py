@@ -21,6 +21,7 @@ from app.db import config
 from app.decision_centre import router as decision_router
 from app.delegation import router as delegation_router
 from app.document_api import router as document_router
+from app.easy import router as easy_router
 from app.form_api import router as form_router
 from app.gmail import router as gmail_router
 from app.integration_api import router as integrations_router
@@ -160,6 +161,7 @@ app.include_router(outcomes_router, prefix="/api/v1")
 app.include_router(setup_router, prefix="/api/v1")
 app.include_router(candidate_router, prefix="/api/v1")
 app.include_router(candidate_jobs_router, prefix="/api/v1")
+app.include_router(easy_router, prefix="/api/v1")
 app.include_router(ai_provider_router, prefix="/api/v1")
 app.include_router(master_cv_router, prefix="/api/v1")
 app.include_router(library_router, prefix="/api/v1")

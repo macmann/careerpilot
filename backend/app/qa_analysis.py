@@ -57,7 +57,7 @@ def analyze(identifier):
                 raise ProviderError(
                     "QA analysis requires configured model pricing and a monetary budget"
                 )
-            key = stored_key(db, row)
+            key = stored_key(db, row, owner)
             if not key:
                 raise ProviderError("Provider credential unavailable")
             key = cipher.decrypt(key)

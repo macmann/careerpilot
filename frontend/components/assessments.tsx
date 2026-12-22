@@ -206,7 +206,7 @@ function AssessmentSettings() {
     {write.isSuccess && <p role="status">Assessment settings saved.</p>}
     {data.data && <form className="form" onSubmit={submit}>
       <label className="check"><input type="checkbox" name="consent" defaultChecked={data.data.consent} />
-        Allow sending job description text and relevant verified professional facts to the platform AI provider</label>
+        Allow sending job description text and relevant verified professional facts to your selected AI provider</label>
       <label className="check"><input type="checkbox" name="automatic" defaultChecked={data.data.automatic} />
         Assess eligible pending vacancies after discovery</label>
       <label className="check"><input type="checkbox" name="declared_no_languages" defaultChecked={data.data.declared_no_languages} />

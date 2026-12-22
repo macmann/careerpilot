@@ -168,7 +168,8 @@ def list_credentials(
             db,
             credentials,
             sa.and_(
-                owned(credentials, actor, "owner_user_id"), credentials.c.provider != "candidate-ai"
+                owned(credentials, actor, "owner_user_id"),
+                credentials.c.provider.not_in(("candidate-ai", "personal-openai")),
             ),
             limit,
             offset,

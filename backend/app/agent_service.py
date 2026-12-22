@@ -69,7 +69,9 @@ def readiness(db, actor, owner, policy):
             )
             issue(
                 profile["provider_status"] == "connected",
-                "The platform AI service is unavailable or unverified.",
+                "Reconnect your OpenAI key in Easy Configuration."
+                if profile.get("personal_ai")
+                else "The platform AI service is unavailable or unverified.",
             )
             issue(assessment_store.settings_for(db, owner).consent, "Enable AI assessment consent.")
             issue(bool(locations(db, owner).targets), "Review geographic targets.", "warning")

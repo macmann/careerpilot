@@ -338,7 +338,7 @@ export function MasterCv({ limit }: { limit?: number }) {
     {uploaded && <p className="notice success" role="status">{uploaded} uploaded.</p>}
     {list.data?.length ? <>
       <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
-        I agree to send extracted CV text to the platform AI service for profile suggestions.
+        I agree to send extracted CV text to your selected AI service for profile suggestions.
       </label>
       {!limit && <label className="check"><input type="checkbox" checked={force} onChange={event => setForce(event.target.checked)} />
         Parse again even if a result already exists

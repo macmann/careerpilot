@@ -226,7 +226,7 @@ export function Goals({
           />
         </label>
         <p className="muted">
-          Optional. Send your instructions and saved job preferences to the platform AI service for a suggestion, or
+          Optional. Send your instructions and saved job preferences to your selected AI service for a suggestion, or
           fill in the fields below yourself.
         </p>
         <button className="button" disabled={!text.trim() || busy} onClick={() => interpret.mutate(text)}>
@@ -607,7 +607,7 @@ export function Automation({ data, draft, change }: { data: Data; draft: Draft; 
                 checked={draft.consent ?? data.consent}
                 onChange={(e) => change({ consent: e.target.checked })}
               />
-              I allow JobRovo to send job descriptions and relevant verified profile details to the platform AI
+              I allow JobRovo to send job descriptions and relevant verified profile details to your selected AI
               service for matching.
             </label>
             <p className="muted">

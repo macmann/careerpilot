@@ -335,7 +335,7 @@ def load_stage(run, actor, owner, job, inputs, stage, mode, allowance, requireme
         live_inputs = current_inputs(db, owner, live_job)
         if blocked(live_job, live_inputs) or live_inputs["policy_key"] != inputs["policy_key"]:
             raise ProviderError("Assessment inputs changed while processing")
-        live_key = stored_key(db, actor)
+        live_key = stored_key(db, actor, owner)
         if not live_key:
             raise ProviderError("Save the AI provider credential before assessment")
         # Serialize against Phase 2 budget consumers as well.

@@ -155,7 +155,7 @@ def process_document(db, actor, owner, run, job):
         raise ProviderError(
             "This document is unreadable. Upload a clearer copy or enter facts manually"
         )
-    key = stored_key(db, actor)
+    key = stored_key(db, actor, owner)
     if not key:
         raise ProviderError("The platform AI service is unavailable")
     key = cipher.decrypt(key)
