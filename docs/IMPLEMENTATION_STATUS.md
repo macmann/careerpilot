@@ -229,3 +229,9 @@ Local validation passed frontend checks, 14 Chromium tests and 156 backend tests
 ### UX-06 · Candidate UAT remediation
 
 [Implementation, evidence and open acceptance checks](UX_06_UAT_REMEDIATION.md) cover consented CV suggestions, English and German dates, authorized employer feed reconciliation, same-page assessment and structured output recovery. Production acceptance is open. Owner model behavior, unstructured alert templates and actual destination authorization require separate evidence.
+
+### UX-07 · Intelligent matching and vacancy experience
+
+[Implementation, controlled comparisons and validation](UX_07_INTELLIGENT_MATCHING_AND_VACANCY_EXPERIENCE.md) cover employer-feed recovery for job alerts, bounded batch retries, opt-in heading interpretation, approved public listing retrieval, offline Chromium extraction, evidence coverage, duration and weighting changes, historical assessment handling and responsive vacancy decisions. The default threshold and authorization gates are unchanged. Existing volumes and schemas are compatible. Public page access is optional and disabled without an explicit operator mapping.
+
+Local checks passed for the core backend (315 cases), conditional browser fixtures (15), the focused UX-07 selection (58, overlapping), Chromium workspace (19), authentication (three runs), production build and both Coolify configurations. Full QA executed 17 of 32 scenarios with 15 blocked. Live provider accuracy, source permissions, notification behavior, production load and owner UAT remain open. No merge or deployment.

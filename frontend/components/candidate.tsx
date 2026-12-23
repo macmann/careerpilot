@@ -321,7 +321,11 @@ function CvReview() {
         return (
           <article className="phase-record" key={row.id}>
             <strong>{sections[row.section]}</strong>
-            <p>{factLine(row.value)}</p>
+            {["employment","projects","achievements"].includes(row.section) ? <>
+              <dl className="job-stats">{Object.entries(row.value).filter(([,v])=>v!=null&&v!==false&&String(v)!=="").map(([key,v])=>
+                <div key={key} style={{gridColumn:"1 / -1"}}><dt>{labelFor(key)}</dt><dd style={{whiteSpace:"pre-line"}}>{Array.isArray(v)?v.join(", "):String(v)}</dd></div>)}</dl>
+              {!row.value.responsibilities&&!row.value.description&&<p className="notice">Check for missing duties or outcomes. Add them in Edit suggestion to support matching.</p>}
+            </>:<p>{factLine(row.value)}</p>}
             <blockquote>{row.evidence}</blockquote>
             {row.existing.length > 0 && (
               <div className="notice">

@@ -56,6 +56,8 @@ def select_jobs(db, owner, ids, search, limit, automatic=False):
         ).limit(150)
     ).mappings():
         state = view(db, owner, row)
+        if automatic and state["method_changed"]:
+            continue
         if not state["current"] and (not state["blocking_reason"] or not automatic):
             jobs.append(row.id)
         if len(jobs) >= limit:

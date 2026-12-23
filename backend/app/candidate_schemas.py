@@ -136,7 +136,20 @@ class Personal(Strict):
     application_language: Short | None = None
 
 
-class Employment(Dated):
+class DetailedRole(Dated):
+    industry: Short | None = None
+
+    @field_validator(
+        "responsibilities", "achievements", "outcomes", check_fields=False, mode="before"
+    )
+    @classmethod
+    def bullets(cls, value):
+        if isinstance(value, list) and all(isinstance(line, str) for line in value):
+            return "\n".join(value) or None
+        return value
+
+
+class Employment(DetailedRole):
     company: Short
     title: Short
     employment_type: Short | None = None
@@ -181,7 +194,10 @@ class Skill(Strict):
     supporting_records: list[Short] = Field(default_factory=list, max_length=50)
 
 
-class Project(Strict):
+class Project(DetailedRole):
+    start: PartialDate | None = None
+    end: PartialDate | None = None
+    current: bool = False
     name: Short
     organization: Short | None = None
     role: Short | None = None

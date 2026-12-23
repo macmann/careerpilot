@@ -54,6 +54,7 @@ def evidence_requirements(values, jd, prefix, *, human_correction=False):
 MATCH_POINTS = {"matched": 100, "partial": 50, "transferable": 75, "unmet": 0, "insufficient": 0}
 FACT_FIELDS = {
     "employment": {
+        "industry",
         "company",
         "title",
         "country",
@@ -69,6 +70,10 @@ FACT_FIELDS = {
     "certifications": {"name", "issuer", "status", "expires"},
     "skills": {"name", "category", "proficiency", "years"},
     "projects": {
+        "industry",
+        "start",
+        "end",
+        "current",
         "name",
         "role",
         "description",
@@ -96,6 +101,77 @@ CATEGORY_FACTS = {
 }
 
 
+def relevant_months(description, supported):
+    """Lower bound for explicitly scoped work. Never add undated declarations to intervals."""
+    periods = set()
+    declared = 0
+    today = date.today()
+    now = today.year * 12 + today.month
+
+    def terms(text):
+        return set(re.findall(r"\w+", re.sub(r"\bmanagement\b", "manager", text.casefold()))) - {
+            "of",
+            "in",
+            "experience",
+            "years",
+            "with",
+            "and",
+            "the",
+            "for",
+        }
+
+    for fact in supported:
+        value = fact["value"]
+        if fact["section"] == "skills":
+            if re.search(
+                r"(?<!\w)" + re.escape(value["name"].casefold()) + r"(?!\w)", description.casefold()
+            ):
+                declared = max(declared, int((value.get("years") or 0) * 12))
+            continue
+        if fact["section"] not in {"employment", "projects"} or not value.get("start"):
+            continue
+        role = terms(value.get("title") or value.get("role") or "")
+        work = value.get("responsibilities") or value.get("description") or ""
+        focus = terms(description) - {word for word in terms(description) if word.isdigit()}
+        # Require corroboration beyond the title. A one-off bullet is not a tenure.
+        if (
+            not focus
+            or not focus <= terms(work)
+            or not (
+                focus <= role
+                or any(
+                    focus <= terms(sentence)
+                    and re.search(
+                        r"\b(throughout|durchgehend|gesamte[nr]?)\b", sentence, re.IGNORECASE
+                    )
+                    for sentence in re.split(r"[.\n;]", work)
+                )
+            )
+        ):
+            continue
+
+        def month(raw, latest):
+            parts = list(map(int, raw.split("-")))
+            return 12 * parts[0] + (parts[1] if len(parts) > 1 else (12 if latest else 1))
+
+        if not value.get("current") and not value.get("end"):
+            continue
+        start = month(value["start"], True) + int(
+            len(value["start"]) > 7 and value["start"][-2:] != "01"
+        )
+        end = now if value.get("current") else month(value["end"], False)
+        periods.update(range(start, min(end, now)))
+    return max(declared, len(periods))
+
+
+def importance(req):
+    if req["necessity"] == "optional":
+        return 0 if req.get("importance") == "context" else 1
+    if req["necessity"] == "preferred":
+        return 2
+    return 6 if req.get("importance") == "important" and req["necessity"] == "unclear" else 8
+
+
 def match_results(data: ProfessionalOutput, requirements, candidate_facts):
     required = {item["id"]: item for item in requirements}
     inventory = {item["id"]: item for item in candidate_facts}
@@ -119,25 +195,16 @@ def match_results(data: ProfessionalOutput, requirements, candidate_facts):
                 "Professional credit requires references to verified candidate facts"
             )
         status = match.status
-        # A skill's explicit verified duration is credited. Employment date ranges alone do not
-        # establish that the specific work occupied the whole period.
         years = requirement.get("minimum_years")
-        if (
-            years
-            and status == "matched"
-            and not any(
-                fact["section"] == "skills"
-                and fact["value"].get("years") is not None
-                and fact["value"]["years"] >= years
-                and normalized_text(fact["value"]["name"]).casefold()
-                in normalized_text(requirement["description"]).casefold()
-                for fact in supported
-            )
-        ):
-            status = "insufficient"
+        months = relevant_months(requirement["description"], supported) if years else None
+        if years and status in {"matched", "transferable"} and months < years * 12:
+            status = "partial" if months else "insufficient"
+        if not importance(requirement):
+            status = "not_applicable"
         matches[match.requirement_id] = {
             **match.model_dump(mode="json"),
             "status": status,
+            "verified_months": months,
             "requirement": requirement,
         }
     if matches.keys() != required.keys():
@@ -149,22 +216,52 @@ def match_results(data: ProfessionalOutput, requirements, candidate_facts):
             raise EvidenceError("Professional assessment returned an invalid category assessment")
         grouped = {}
         for match in matches.values():
-            requirement = match["requirement"]
-            if requirement["category"] == item.category:
-                key = requirement["group"] or requirement["id"]
-                grouped[key] = max(grouped.get(key, 0), MATCH_POINTS[match["status"]])
-        evidence_cap = sum(grouped.values()) // len(grouped)
+            req = match["requirement"]
+            weight = importance(req)
+            if req["category"] != item.category or not weight:
+                continue
+            key = (
+                ("alternative", req["group"])
+                if req["group"] and req["necessity"] == "alternative"
+                else (
+                    "competency",
+                    normalized_text(req.get("competency") or req["description"]).casefold(),
+                )
+            )
+            points = MATCH_POINTS[match["status"]]
+            if key in grouped:
+                previous, prior_weight = grouped[key]
+                points = (max if key[0] == "alternative" else min)(points, previous)
+                weight = max(weight, prior_weight)
+            grouped[key] = (points, weight)
+        core = sum(w for _, w in grouped.values() if w >= 6)
+        extras = sum(w for _, w in grouped.values() if w < 6)
+        scale = min(1, core / (4 * extras)) if extras and core else 1
+        total = sum(p * w * (1 if w >= 6 else scale) for p, w in grouped.values())
+        score = round(total / (core + extras * scale)) if grouped else None
         categories[item.category] = {
-            "score": min(item.score, evidence_cap),
+            "score": min(item.score, score)
+            if score is not None and len(grouped) == 1 and core and not extras
+            else score,
+            "core": bool(core),
+            "competencies": len(grouped),
             "explanation": item.explanation,
         }
     if categories.keys() != applicable:
         raise EvidenceError("Professional assessment omitted an applicable category")
-    return {"categories": categories, "matches": list(matches.values())}
+    return {
+        "categories": {k: v for k, v in categories.items() if v["score"] is not None},
+        "matches": list(matches.values()),
+    }
 
 
 def weighted_score(categories, weights: Weights):
     values = weights.model_dump()
+    core = sum(values[k] for k, v in categories.items() if v.get("core", True))
+    extras = sum(values[k] for k, v in categories.items() if not v.get("core", True))
+    if core and extras * 4 > core:
+        for k, v in categories.items():
+            values[k] *= 4 * extras if v.get("core", True) else core
     denominator = sum(values[name] for name in categories)
     if not denominator:
         return None, {}

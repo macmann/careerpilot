@@ -234,6 +234,8 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
   await page.getByLabel("Employer requisition").fill("FIN-67");
   await page.getByRole("button", { name: "Import job", exact: true }).click();
   await expect(page).toHaveURL(url);
+  await page.getByText("Quellen", { exact: true }).click();
+  await page.getByText("Aktionen", { exact: true }).click();
   await expect(page.getByRole("link", { name: "Open original listing" })).toHaveCount(2);
   page.once("dialog", dialog => dialog.accept("Saved a manual skip for testing"));
   await page.getByRole("button", { name: "Skip vacancy" }).click();
@@ -283,11 +285,12 @@ test("configures assessment permission and explains a blocked vacancy", async ({
   await expect(page.getByText("Assessment settings saved.")).toBeVisible();
   await page.getByRole("link", { name: "Jobs", exact: true }).click();
   await page.getByRole("link", { name: "Finance Analyst", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Professional JD match" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Mandatory language eligibility" })).toBeVisible();
-  await expect(page.getByText("Verified professional profile required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Professional JD match" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Mandatory language eligibility" })).toHaveCount(0);
+  await expect(page.locator(".fit-panel").getByText("Verified professional profile required", { exact: true })).toBeVisible();
+  await page.getByText("Aktivität und frühere Bewertungen", { exact: true }).click();
   await page.getByRole("button", { name: "Assess vacancy", exact: true }).click();
-  await expect(page.getByText("Assessment blocked", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bewertung pausiert", exact: true })).toBeVisible();
   await expect(page.getByText("Decision history")).toBeVisible({timeout:20000});
   await page.getByRole("link", { name: "Assessments", exact: true }).first().click();
   await expect(page.locator("summary").filter({ hasText: "Assessment blocked" }).first()).toBeVisible({ timeout: 15000 });

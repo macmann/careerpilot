@@ -1,5 +1,6 @@
 """Transactional vacancy identity, source sightings and independent assessment inputs."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from difflib import SequenceMatcher
 from uuid import UUID
@@ -313,6 +314,19 @@ def suggest(db, owner, job, other, evidence):
     return bool(result)
 
 
+def sufficient(text):
+    return (
+        len(text) >= JD_MINIMUM
+        and len(set(text.casefold().split())) >= 5
+        and not text.endswith(("...", "…"))
+        and not re.search(
+            r"(?i)(sign in to (?:view|see)|click here to (?:read|view)|verify you are human|anmelden, um|full description (?:here|at)|enable javascript|access denied)",
+            text,
+        )
+        and not re.fullmatch(r"https?://\S+", text)
+    )
+
+
 def track_jd(db, owner, job, listing, posting, method):
     if not posting.description:
         return None, "missing"
@@ -332,7 +346,7 @@ def track_jd(db, owner, job, listing, posting, method):
     )
     complete = (
         posting.description_status not in {"partial", "restricted"}
-        and len(text) >= JD_MINIMUM
+        and sufficient(text)
         and bool(posting.title or job.details.get("title"))
     )
     if last and last.checksum == checksum and last.metadata["complete"] == complete:
@@ -372,7 +386,16 @@ def track_jd(db, owner, job, listing, posting, method):
     return version, "changed" if last or existing else "new"
 
 
-def persist(db, owner, posting, method, execution=None, allow_new=True, listing_override=None):
+def persist(
+    db,
+    owner,
+    posting,
+    method,
+    execution=None,
+    allow_new=True,
+    listing_override=None,
+    enrichment_id=None,
+):
     """Caller holds the candidate lock for all identity and association writes."""
     structured_html = posting.description_format == "html"
     posting, details = cleaned(posting)
@@ -409,7 +432,15 @@ def persist(db, owner, posting, method, execution=None, allow_new=True, listing_
             .all()
         )
         matches = list({row.id: row for row in [*matches, *direct]}.values())
-    if source:
+    if enrichment_id:
+        job = record(db, owner, enrichment_id)
+        if (
+            job.state != "details_pending"
+            or (source and source.job_id != job.id)
+            or any(row.id != job.id for row in matches)
+        ):
+            return {"conflict": 1}
+    elif source:
         job = record(db, owner, source.job_id)
     elif len(matches) == 1:
         job = matches[0]

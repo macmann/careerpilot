@@ -24,6 +24,8 @@ class Requirement(Strict):
 
 class ProfessionalRequirement(Requirement):
     category: ProfessionalCategory
+    competency: Short | None = None
+    importance: Literal["essential", "important", "desirable", "optional", "context"] | None = None
     minimum_years: float | None = Field(None, ge=0, le=80)
 
 

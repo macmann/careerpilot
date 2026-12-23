@@ -675,6 +675,78 @@ def resolve_duplicate(duplicate_id: UUID, action: str, request: Request, actor: 
     return {"id": job.id, "status": status}
 
 
+def processing_jobs(db, owner):
+    from app.assessment_models import assessment_runs
+    from app.document_models import document_runs
+
+    processing = {}
+    for table, stage in ((document_runs, "document_preparation"), (assessment_runs, "assessment")):
+        for record_status, config_data, report in db.execute(
+            sa.select(runs.c.status, table.c.configuration, table.c.report)
+            .join(runs, runs.c.id == table.c.execution_id)
+            .where(scope(table, owner), runs.c.status.in_(("running", "queued")))
+        ):
+            finished = {item["job_id"] for item in report.get("items", []) if "job_id" in item}
+            for identifier in config_data.get("jobs", []):
+                if identifier not in finished:
+                    processing[identifier] = stage + "_" + record_status
+    return processing
+
+
+def application_states(db, owner, ids):
+    from app.application_api import effective_state
+
+    rows = db.execute(
+        sa.select(applications)
+        .where(
+            scope(applications, owner),
+            applications.c.job_id.in_(ids),
+            applications.c.state.not_in(("cancelled", "failed")),
+        )
+        .distinct(applications.c.job_id)
+        .order_by(applications.c.job_id, applications.c.created_at.desc(), applications.c.id.desc())
+    ).mappings()
+    return {row.job_id: {"id": row.id, "state": effective_state(row)} for row in rows}
+
+
+def candidate_status(job, assessment, processing, retrieval, application=None):
+    if application:
+        return {
+            "awaiting_approval": "ready_for_review",
+            "submission_uncertain": "submission_needs_confirmation",
+            "confirmed": "submitted",
+        }.get(application["state"], application["state"])
+
+    if job.state in {"applied", "skipped_manual"}:
+        return "applied" if job.state == "applied" else "skipped"
+    if processing:
+        return (
+            "preparing_application"
+            if processing.startswith("document")
+            else ("assessment_queued" if processing.endswith("queued") else "assessing")
+        )
+    if retrieval:
+        return {
+            "retrieving": "finding_job_details",
+            "retrieval_available": "ready_for_retrieval",
+            "retry_pending": "retry_pending",
+        }.get(retrieval, "job_description_needed")
+    if assessment:
+        state = assessment["state"]
+        if state.startswith("skipped_"):
+            return (
+                "not_qualified"
+                if state
+                in {"skipped_language", "skipped_low_match", "skipped_mandatory_requirement"}
+                else "skipped"
+            )
+        if state == "requires_review":
+            return "needs_confirmation"
+        if state != "pending_assessment":
+            return state
+    return "ready_for_assessment" if job.state == "pending_assessment" else job.state
+
+
 @router.get("/jobs")
 def vacancy_list(
     actor: Actor,
@@ -772,6 +844,7 @@ def vacancy_list(
         sa.select(vacancies, platforms).where(*condition).order_by(ordering[order], vacancies.c.id)
     )
     from app.assessment_models import decisions as assessment_decisions
+    from app.assessment_store import current_inputs, profile_inputs
     from app.assessment_store import view as assessment_view
 
     rows = db.execute(query.limit(limit).offset(offset)).mappings().all()
@@ -785,20 +858,9 @@ def vacancy_list(
             .distinct()
         )
     )
-    from app.assessment_models import assessment_runs
-    from app.document_models import document_runs
-
-    processing = {}
-    for table, stage in ((document_runs, "document_preparation"), (assessment_runs, "assessment")):
-        for record_status, config_data, report in db.execute(
-            sa.select(runs.c.status, table.c.configuration, table.c.report)
-            .join(runs, runs.c.id == table.c.execution_id)
-            .where(scope(table, owner), runs.c.status.in_(("running", "queued")))
-        ):
-            finished = {item["job_id"] for item in report.get("items", []) if "job_id" in item}
-            for identifier in config_data.get("jobs", []):
-                if identifier not in finished:
-                    processing[identifier] = stage + "_" + record_status
+    processing = processing_jobs(db, owner)
+    profile = profile_inputs(db, owner) if rows else None
+    applications_by_job = application_states(db, owner, [r.id for r in rows])
     retrieval = enrichment.states(db, owner, rows)
     items = []
     for row in rows:
@@ -807,8 +869,10 @@ def vacancy_list(
             item["retrieval"] = retrieval[row.id]["state"]
         if str(row.id) in processing:
             item["processing"] = processing[str(row.id)]
-        if row.id in assessed:
-            assessment = assessment_view(db, owner, row)
+        if row.id in assessed or (row.state == "pending_assessment" and not item.get("processing")):
+            assessment = assessment_view(
+                db, owner, row, current_inputs(db, owner, row, profile=profile)
+            )
             result = (
                 (assessment["decision"] or {}).get("result", {}) if assessment["current"] else {}
             )
@@ -818,6 +882,15 @@ def vacancy_list(
                 "threshold": result.get("threshold"),
                 "language": result.get("language", {}).get("status"),
             }
+        item["candidate_status"] = candidate_status(
+            row,
+            item.get("assessment_summary"),
+            item.get("processing"),
+            item.get("retrieval"),
+            applications_by_job.get(row.id),
+        )
+        if row.id not in assessed:
+            item.pop("assessment_summary", None)
         items.append(item)
     total = db.scalar(sa.select(sa.func.count()).select_from(vacancies).where(*condition))
     return {"items": items, "total": total}
@@ -878,13 +951,26 @@ def vacancy(job_id: UUID, actor: Actor, db: DB):
         100,
         0,
     )
+    from app.agent_policy import permits
+    from app.assessment_store import view
+
+    assessment = view(db, owner, job)
+    if assessment["current"] and assessment["decision"]["result"].get("error"):
+        assessment["state"] = "assessment_failed"
+    application = application_states(db, owner, [job.id]).get(job.id)
+    info = enrichment.states(db, owner, [job]).get(job.id, {})
     return {
         **vacancy_view(job),
-        "enrichment": {
-            k: v
-            for k, v in enrichment.states(db, owner, [job]).get(job.id, {}).items()
-            if k in {"state", "reason"}
-        },
+        "candidate_status": candidate_status(
+            job,
+            assessment,
+            processing_jobs(db, owner).get(str(job.id)),
+            info.get("state"),
+            application,
+        ),
+        "execution": application,
+        "automatic_retrieval": bool(info and permits(db, owner, "discovery")),
+        "enrichment": {k: v for k, v in info.items() if k in {"state", "reason"}},
         "description": dict(jd) if jd else None,
         "sources": sources,
         "history": history,
@@ -1098,6 +1184,61 @@ def edit_job(job_id: UUID, data: Posting, request: Request, actor: Actor, db: DB
     event(db, owner, job_id, "manually_edited")
     audit(db, request.state.correlation, "job.edited", "vacancy", actor, job_id)
     return result
+
+
+@router.post("/jobs/retry-incomplete", status_code=202)
+def retry_incomplete(request: Request, actor: Actor):
+    rate_limit(f"discovery-run:{actor.user_id}", 30, 3600)
+    with engine.begin() as db:
+        owner = candidate(db, actor, lock=True)
+        rows = (
+            db.execute(
+                sa.select(vacancies)
+                .where(
+                    scope(vacancies, owner),
+                    vacancies.c.merged_into.is_(None),
+                    vacancies.c.state == "details_pending",
+                )
+                .order_by(vacancies.c.last_seen_at.desc(), vacancies.c.id)
+                .limit(100)
+            )
+            .mappings()
+            .all()
+        )
+        states = enrichment.states(db, owner, rows)
+        batch = sorted(
+            ((i, s) for i, s in states.items() if s["target"] and s["state"] != "retrieving"),
+            key=lambda pair: pair[1]["attempt"],
+        )
+        if not batch:
+            raise HTTPException(409, "No available vacancies to retry")
+        first = batch[0][1]["target"]
+        selected = [(i, s) for i, s in batch if s["target"]["grant"] == first["grant"]][:10]
+        execution = enqueue(
+            db,
+            actor,
+            owner,
+            request.state.correlation,
+            target={**first, "batch": [s["target"] for _, s in selected]},
+        )
+        for i, s in selected:
+            event(
+                db,
+                owner,
+                i,
+                "enrichment",
+                {"key": s["key"], "attempt": s["attempt"] + 1},
+                execution,
+            )
+    if not publish(execution) and not config.scheduler_enabled:
+        with engine.begin() as db:
+            db.execute(
+                runs.update()
+                .where(runs.c.id == execution, runs.c.status == "queued")
+                .values(status="failed", completed_at=now())
+            )
+        raise HTTPException(503, "The task broker is unavailable")
+    return {"id": execution, "count": len(selected)}
 
 
 @router.post("/jobs/{job_id}/refresh", status_code=202)

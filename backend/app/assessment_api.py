@@ -59,6 +59,10 @@ def request_run(actor, correlation, data):
             raise HTTPException(409, "Set up a verified candidate profile first")
         settings = settings_for(db, owner)
         ids = select_jobs(db, owner, data.job_ids, data.search, settings.batch_size)
+        from app.job_api import processing_jobs
+
+        busy = processing_jobs(db, owner)
+        ids = [i for i in ids if not busy.get(str(i), "").startswith("assessment_")]
         identifier = enqueue(db, actor, owner, ids, data.mode, correlation)
     if not publish(identifier) and not config.scheduler_enabled:
         with engine.begin() as db:
@@ -208,7 +212,8 @@ def assessment_artifacts(db, owner, entry):
 def job_assessment(job_id: UUID, actor: Actor, db: DB):
     owner = candidate(db, actor)
     job = record(db, owner, job_id)
-    status = view(db, owner, job)
+    inputs = current_inputs(db, owner, job)
+    status = view(db, owner, job, inputs)
     selected = status["decision"]
     entry = (
         db.execute(
@@ -242,8 +247,7 @@ def job_assessment(job_id: UUID, actor: Actor, db: DB):
             "item": next((i for i in report["items"] if i["job_id"] == str(job_id)), None),
         }
     status["verified_languages"] = [
-        {"name": v["name"], "level": v["level"]}
-        for v in current_inputs(db, owner, job)["languages"]
+        {"name": v["name"], "level": v["level"]} for v in inputs["languages"]
     ]
     return status
 

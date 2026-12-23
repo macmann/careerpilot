@@ -126,6 +126,7 @@ def save_integration(
                 "excluded_labels",
                 "senders",
                 "subject_keywords",
+                "allow_ai_alert_title_parsing",
             }
             settings.update(
                 {

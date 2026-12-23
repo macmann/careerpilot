@@ -31,12 +31,14 @@ from app.geography import geographic_gate, locations
 from app.job_models import duplicates, vacancies
 from app.job_store import effective_availability, event, record, saved_description
 from app.library_store import evidence_links, expired_fact
-from app.models import facts, profiles
+from app.models import cv_versions, facts, profiles
+from app.models import settings as user_settings
 from app.vault import cipher
 
 SETTINGS = "assessment-settings"
-SCHEMA = 1
-PROMPT = 2
+SCHEMA = 2
+PROMPT = 3
+METHOD = "ux07.1"
 BLOCKED_STATES = {
     "applied": "skipped_already_applied",
     "skipped_manual": "skipped_manual",
@@ -81,8 +83,50 @@ def professional_facts(all_facts):
     ]
 
 
-def current_inputs(db, owner, job, jd=None):
-    jd = saved_description(db, owner, job) if jd is None else jd
+def coverage_for(db, owner, professional):
+    cv = snapshot(db, owner, "active-master-cv")
+    profile = snapshot(db, owner, "professional-profile")
+    size = db.scalar(
+        sa.select(sa.func.length(cv_versions.c.extracted_text)).where(
+            scope(cv_versions, owner), cv_versions.c.active
+        )
+    )
+    total, updated = db.execute(
+        sa.select(sa.func.count(), sa.func.max(facts.c.updated_at)).where(
+            scope(facts, owner),
+            facts.c.section.in_(list(FACT_FIELDS)),
+            facts.c.status.in_((*VERIFIED, "pending")),
+        )
+    ).one()
+    counts = {
+        section: sum(f["section"] == section for f in professional) for section in FACT_FIELDS
+    }
+    rich = any(
+        f["section"] in {"employment", "projects"}
+        and (
+            f["value"].get("responsibilities")
+            or f["value"].get("description")
+            or f["value"].get("achievements")
+        )
+        for f in professional
+    )
+    missing = total - len(professional)
+    return {
+        "cv_version": cv.version if cv and cv.value.get("id") else None,
+        "profile_version": profile.version if profile else None,
+        "updated": updated.isoformat() if updated else None,
+        "counts": counts,
+        "excluded": missing,
+        "limited": not rich and len(professional) < 2,
+        "incomplete": bool(
+            (missing and (missing >= len(professional) or not rich))
+            or (size and size >= 1000 and not rich)
+        ),
+    }
+
+
+def profile_inputs(db, owner):
+    """Reusable only inside one candidate-scoped read or locked agent pass."""
     verified = facts_for(db, owner)
     professional = professional_facts(verified)
     languages = [
@@ -97,6 +141,61 @@ def current_inputs(db, owner, job, jd=None):
     language_policy = configuration(db, owner, "language-policy")
     preferences = configuration(db, owner, "jobs")
     settings = settings_for(db, owner)
+    supporting = evidence_links(db, owner, [UUID(item["id"]) for item in verified])
+    locale = (
+        db.scalar(
+            sa.select(user_settings.c.value["locale"].as_string())
+            .join(
+                profiles,
+                sa.and_(
+                    profiles.c.owner_user_id == user_settings.c.user_id,
+                    profiles.c.workspace_id == user_settings.c.workspace_id,
+                ),
+            )
+            .where(profiles.c.id == owner, user_settings.c.namespace == "general")
+        )
+        or "en"
+    )
+    geography = locations(db, owner)
+    coverage = coverage_for(db, owner, professional)
+    return {
+        "verified": verified,
+        "professional": professional,
+        "languages": languages,
+        "authorization": authorization,
+        "instructions": instructions,
+        "weights": weights,
+        "threshold": threshold,
+        "language_policy": language_policy,
+        "preferences": preferences,
+        "settings": settings,
+        "geography": geography,
+        "supporting": supporting,
+        "locale": locale,
+        "coverage": coverage,
+        "owner": owner,
+    }
+
+
+def current_inputs(db, owner, job, jd=None, *, profile=None):
+    jd = saved_description(db, owner, job) if jd is None else jd
+    profile = profile or profile_inputs(db, owner)
+    if profile["owner"] != owner:
+        raise ValueError("Mismatched profile")
+    verified = profile["verified"]
+    professional = profile["professional"]
+    languages = profile["languages"]
+    authorization = profile["authorization"]
+    instructions = profile["instructions"]
+    weights = profile["weights"]
+    threshold = profile["threshold"]
+    language_policy = profile["language_policy"]
+    preferences = profile["preferences"]
+    settings = profile["settings"]
+    geography = profile["geography"]
+    supporting = profile["supporting"]
+    locale = profile["locale"]
+    coverage = profile["coverage"]
     pending_duplicate = bool(
         db.scalar(
             sa.select(duplicates.c.id)
@@ -109,7 +208,6 @@ def current_inputs(db, owner, job, jd=None):
         )
     )
     availability = effective_availability(job)
-    geography = locations(db, owner)
     owner_config = {
         "weights": weights,
         "threshold": threshold,
@@ -159,14 +257,13 @@ def current_inputs(db, owner, job, jd=None):
         owner_config["details"]["remote_scope"] = job.details.get("remote_scope")
     if any(fact["value"].get("expires") for fact in verified):
         owner_config["date"] = datetime.now(UTC).date().isoformat()
-    supporting = evidence_links(db, owner, [UUID(item["id"]) for item in verified])
     if supporting:
         owner_config["supporting_evidence"] = supporting
     professional_key = fingerprint({"facts": professional, "instructions": instructions})
     evidence_key = fingerprint(
-        {"jd": jd.checksum if jd else None, "schema": SCHEMA, "prompt": PROMPT}
+        {"jd": jd.checksum if jd else None, "schema": SCHEMA, "prompt": PROMPT, "locale": locale}
     )
-    policy_key = fingerprint(
+    legacy_key = fingerprint(
         {"policy": owner_config, "professional": professional_key, "jd": str(jd.id) if jd else None}
     )
     return {
@@ -186,7 +283,17 @@ def current_inputs(db, owner, job, jd=None):
         "availability": availability,
         "professional_key": professional_key,
         "evidence_key": evidence_key,
-        "policy_key": policy_key,
+        "coverage": coverage,
+        "legacy_key": legacy_key,
+        "locale": locale,
+        "policy_key": fingerprint(
+            {
+                "inputs": legacy_key,
+                "method": METHOD,
+                "incomplete": coverage["incomplete"],
+                "locale": locale,
+            }
+        ),
     }
 
 
@@ -240,6 +347,10 @@ def artifact_key(stage, inputs, requirement=None):
 def prompt(task, schema, payload):
     task_instructions = {
         "job-requirements": (
+            "Consolidate repeated duties into one competency, preserve original quotes. Assign a consistent "
+            "competency label for synonymous duties; distinguish essential, important, desirable and optional. "
+            "Omit culture and marketing or tag as optional context. For minimum_years put only the actual "
+            "domain in description, keeping original duration in evidence. "
             "Extract professional and additional requirements with exact quotes from the vacancy. "
             "Keep professional requirements distinct from additional mandatory eligibility conditions. "
             "Separate preferences, explicit alternatives, and conditional rules. Include a group "
@@ -252,6 +363,10 @@ def prompt(task, schema, payload):
             "alternatives together and preserve qualifying conditions."
         ),
         "professional-assessment": (
+            "Match meaning across German and English, equivalent terminology and demonstrated outcomes. "
+            "Recognize transferable skills across industries, consulting and product roles, including AI delivery, "
+            "roadmaps and leading cross-functional teams. Explain the specific evidence and remaining gap. "
+            "Use insufficient for unknowns, unmet for contradictions. Cite only roles actually supporting the work. "
             "Compare each professional requirement to the supplied verified facts. Return exactly "
             "one match per requirement and one category score per applicable category. Cite the "
             "given fact UUIDs in candidate_ids for any credit. Use requirement_id as supplied. Responsibilities and industry require employment/projects/achievements, education requires education/certifications, experience requires employment/projects/achievements/skills. Use 0 for no evidence, 25 for limited alignment, "
@@ -318,7 +433,13 @@ def stage_definition(stage, inputs, requirement):
                 inputs["professional"],
             )
 
-    return prompt(stage, schema, payload), validate, schema
+    messages = prompt(stage, schema, payload)
+    messages[0]["content"] += (
+        " Write descriptions and explanations in locale "
+        + inputs.get("locale", "en")
+        + ". Preserve the original language of evidence and machine-readable enum values."
+    )
+    return messages, validate, schema
 
 
 def load_stage(run, actor, owner, job, inputs, stage, mode, allowance, requirement=None):
@@ -447,7 +568,32 @@ def build_decision(db, owner, job, current, requirement, language, professional)
             and item["interpretation"] not in {"unknown", "ambiguous"}
         )
     uncertainty = any(not any(group) for group in groups.values())
-    result = decide(score, current["threshold"], language_gate, extra, uncertainty)
+    coverage = current["coverage"]
+    unknown = sum(m["status"] == "insufficient" for m in material)
+    provisional = bool(
+        (
+            not material
+            and not any(v.get("core", True) for v in professional.result["categories"].values())
+        )
+        or coverage["incomplete"]
+        or (coverage["limited"] and len(groups) > 1)
+        or (unknown and unknown * 2 >= len(material))
+        or score is None
+    )
+    result = decide(score, current["threshold"], language_gate, extra, uncertainty or provisional)
+    if provisional:
+        result["professional_gate"] = "review"
+        result["reasons"] = [
+            reason for reason in result["reasons"] if reason != "skipped_low_match"
+        ]
+        result["outcome"] = result["reasons"][0]
+    result.update(
+        method=METHOD,
+        coverage=coverage,
+        provisional=provisional,
+        unknown=unknown,
+        input_id=current["policy_key"],
+    )
     result.update(
         {
             "categories": professional.result["categories"],
@@ -579,8 +725,8 @@ def latest_decision(db, owner, job_id):
     )
 
 
-def view(db, owner, job):
-    inputs = current_inputs(db, owner, job)
+def view(db, owner, job, inputs=None):
+    inputs = inputs or current_inputs(db, owner, job)
     existing = latest_decision(db, owner, job.id)
     blocking = blocked(job, inputs)
     if existing and existing.inputs["policy"] != inputs["policy_key"] and not blocking:
@@ -608,6 +754,8 @@ def view(db, owner, job):
         )
     )
     return {
+        "method_changed": bool(existing and existing.inputs["policy"] == inputs["legacy_key"]),
+        "coverage": inputs["coverage"],
         "decision": dict(existing) if existing else None,
         "current": bool(existing and not stale and not blocking),
         "blocking_reason": blocking,

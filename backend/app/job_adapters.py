@@ -267,6 +267,7 @@ LABELS = {
     "salary": ("salary", "gehalt"),
     "application_url": ("apply", "bewerben", "apply here"),
     "language_requirements": ("languages", "language requirements", "sprachen", "sprachkenntnisse"),
+    "posted": ("posted", "date posted", "veröffentlicht", "veröffentlicht am"),
     "excerpt": ("excerpt", "summary", "kurzbeschreibung"),
     "full": ("full job description", "vollständige stellenbeschreibung"),
 }
@@ -286,6 +287,13 @@ def posting_fields(content, alert=False):
         for k, v in values.items()
         if len(v) == 1 and len(next(iter(v))) <= (45000 if k in {"full", "excerpt"} else 250)
     }
+    if posted := data.pop("posted", None):
+        for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+            try:
+                data["posted"] = datetime.strptime(posted, fmt).date().isoformat()
+                break
+            except ValueError:
+                continue
     address = data.pop("application_url", None)
     if alert and address:
         try:
@@ -446,7 +454,25 @@ def alert_items(content, container, selected, subject=""):
         if row.source == "linkedin" and re.search(r"\beasy apply\b", body, re.IGNORECASE):
             data["application_method"] = "easy_apply"
         if data:
-            found[url] = Posting.model_validate({**row.model_dump(), **data})
+            found[url] = Posting.model_validate(
+                {**row.model_dump(), **data, "extraction": "labelled"}
+            )
+    for url, row in found.items():
+        # Parse only the isolated anchor. Never borrow an employer from another card.
+        parts = re.split(r"\s+(?:at|bei|[|·])\s+", row.title or "", maxsplit=2, flags=re.IGNORECASE)
+        if (
+            len(parts) == 3
+            and all(parts)
+            and (not row.employer or row.employer.casefold() == parts[1].casefold())
+        ):
+            found[url] = row.model_copy(
+                update={
+                    "extraction": "composite",
+                    "title": parts[0],
+                    "employer": row.employer or parts[1],
+                    "location": row.location or parts[2],
+                }
+            )
     return list(found.values()), received, identifier
 
 
@@ -454,7 +480,7 @@ class FeedError(Exception):
     pass
 
 
-def feed_json(host, path, timeout, size):
+def feed_json(host, path, timeout, size, *, html=False):
     deadline = monotonic() + timeout
     connection = http.client.HTTPSConnection(host, timeout=timeout)
 
@@ -480,7 +506,9 @@ def feed_json(host, path, timeout, size):
             raise OSError("No provider address was reachable")
 
         connection._create_connection = connect
-        connection.request("GET", path, headers={"Accept": "application/json"})
+        connection.request(
+            "GET", path, headers={"Accept": "text/html" if html else "application/json"}
+        )
         transport = connection.sock
         if transport:
             transport.settimeout(remaining())
@@ -498,6 +526,10 @@ def feed_json(host, path, timeout, size):
             body.extend(block)
         if len(body) > size:
             raise FeedError("Feed response exceeded the configured size limit")
+        if html:
+            if response.headers.get_content_type() != "text/html":
+                raise FeedError("Expected a public job page")
+            return body.decode("utf-8")
         return json.loads(body)
     except (
         TimeoutError,
@@ -558,6 +590,10 @@ def feed_destination(board: Board):
 
 
 def discover(board, timeout, size, maximum):
+    if board.adapter == "careers":
+        from app.vacancy_reader import read
+
+        return read(board, timeout, size)
     host, path = feed_destination(board)
     raw = feed_json(host, path, timeout, size)
     if board.adapter == "greenhouse":
