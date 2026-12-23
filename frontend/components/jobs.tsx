@@ -31,7 +31,7 @@ type Description = {
   id: string; original: string; checksum: string; created_at: string;
   metadata: { complete: boolean; language?: string; method: string };
 };
-type JobDetail = Vacancy & {automatic_retrieval?:boolean;execution?:{id:string;state:string};enrichment?:{state:string;reason:string};
+type JobDetail = Vacancy & {automatic_retrieval?:boolean;execution?:{id:string;state:string};enrichment?:{state:string;reason:string;search?:boolean;retry?:boolean;links?:string[];shared?:string};
   description: Description | null; threshold: number | null;
   versions: { id: string; created_at: string; metadata: Description["metadata"] }[];
   sources: { id: string; source: string; details: JobFields; created_at: string; last_seen_at: string }[];
@@ -489,7 +489,9 @@ export function VacancyDetails({ id }: { id: string }) {
   const description = selectedVersion ? version.data : data?.description;
   const destination = data?.details.application_url;
   const details = data?.details;
-  const source = data?.sources.find((s) => s.details.source_url)?.details
+  const resolution = data?.history.find(row => row.event === "resolution");
+  const attribution = resolution?.details.url;
+  const source = details?.source_url ?? data?.sources.find((s) => s.details.source_url)?.details
     .source_url;
   const info = data?.enrichment;
   const available = ["retrieval_available", "retry_pending"].includes(
@@ -542,6 +544,15 @@ export function VacancyDetails({ id }: { id: string }) {
           </header>
           <div className="vacancy-layout">
             <div className="phase-content">
+              {resolution && typeof attribution === "string" && !selectedVersion && data.description?.metadata.method===resolution?.details.method && (
+                <section className="panel phase-panel">
+                  <h2>{t("Where we found this job","Quellen der Stelle")}</h2>
+                  <p>{t("Discovered through","Gefunden über")} {details.source==="linkedin"?"LinkedIn":title(details.source??"job alert")}.{" "}
+                  <a className="text-link" href={attribution} target="_blank" rel="noreferrer">{t("Verified employer posting","Bestätigte Arbeitgeberanzeige")} ↗</a></p>
+                  <details><summary>{t("Source details","Quellendetails")}</summary>
+                  <p>{String(resolution.details.provider)} · {title(String(resolution.details.method))} · {new Date(resolution.created_at).toLocaleString()}</p></details>
+                </section>
+              )}
               {data.execution && (
                 <Link
                   className="button primary"
@@ -580,7 +591,7 @@ export function VacancyDetails({ id }: { id: string }) {
                                 )}
                       </h2>
                       <p>
-                        {automatic
+                        {automatic && !info.search
                           ? t(
                               "Your agent will check the employer feed on its next available run.",
                               "Der Agent prüft die Quelle beim nächsten Lauf.",
@@ -589,6 +600,10 @@ export function VacancyDetails({ id }: { id: string }) {
                       </p>
                     </div>
                   </div>
+                  {info.shared && <Link className="text-link" href="/settings?tab=vacancy-search">{t("Check search settings","Sucheinstellungen prüfen")}</Link>}
+                  {!!info.links?.length && <details><summary>{t("Compare possible matches","Mögliche Treffer vergleichen")}</summary>
+                    {info.links.map((link,index)=><p key={link}><a className="text-link" target="_blank" rel="noreferrer" href={link}>{t("Posting","Anzeige")} {index+1} · {new URL(link).hostname} ↗</a></p>)}
+                  </details>}
                   {!retrieving && !automatic && (
                     <div className="phase-actions">
                       {available && (
@@ -611,7 +626,7 @@ export function VacancyDetails({ id }: { id: string }) {
                               "Stellenbeschreibung hinzufügen",
                             )}
                       </button>
-                      {info.state === "input_required" && (
+                      {info.state === "input_required" && info.retry !== false && !info.shared && (
                         <button
                           className="button"
                           disabled={write.isPending}

@@ -130,6 +130,11 @@ def states(db, owner, jobs):
         .order_by(job_events.c.job_id, job_events.c.created_at.desc(), job_events.c.id.desc())
     ).mappings():
         previous[row.job_id] = row
+    from app import vacancy_search
+    from app.vacancy_resolution import MESSAGES
+
+    search = vacancy_search.settings(db, owner)
+    permission = vacancy_search.grant(search)
     output = {}
     for identifier, job in index.items():
         target = allowed.get(identifier)
@@ -172,7 +177,55 @@ def states(db, owner, jobs):
             reason = "An authorized employer feed is available."
         if not job.details.get("title") and state in {"input_required", "retrieval_unavailable"}:
             reason += " Add the job title."
+        links = []
+        shared = None
+        is_search = False
+        if search["preferences"]["enabled"] and (
+            not target or state == "input_required" or (last and last.details.get("feed") == key)
+        ):
+            alternative = vacancy_search.target(search, job, permission) if permission else None
+            if alternative:
+                is_search = True
+                feed = key
+                target = {**alternative, "feed": feed}
+                key = fingerprint(target)
+                same = last and last.details["key"] == key
+                count = last.details["attempt"] if same else 0
+                outcome = (
+                    (last.report or {}).get("resolution", {}).get(str(identifier), {})
+                    if same
+                    else {}
+                )
+                code = outcome.get("code", "unavailable")
+                links = outcome.get("links", [])
+                if last and last.status in {"running", "queued"}:
+                    state = "retrieving"
+                    reason = outcome.get("stage", "Searching approved employer sites.")
+                elif search["limited"] or code in {"budget", "configuration", "rate_limit"}:
+                    shared = "budget" if search["limited"] else code
+                    state = "input_required"
+                    reason = MESSAGES[shared]
+                elif count and (
+                    code != "unavailable" or count >= search["preferences"]["attempts"]
+                ):
+                    state = "input_required"
+                    reason = MESSAGES[code]
+                elif job.created_at.isoformat() < search["since"]:
+                    state = "input_required"
+                    reason = "Search is available. Retry this older vacancy to start."
+                else:
+                    state = "retry_pending" if count else "retrieval_available"
+                    reason = "Ready to search approved employer sites."
+                if count >= search["preferences"]["attempts"]:
+                    target = None
+            elif not search["verified"] and not target:
+                shared = "configuration"
+                reason = search["message"]
         output[identifier] = {
+            "retry": bool(target),
+            "search": is_search,
+            "links": links,
+            "shared": shared,
             "state": state,
             "reason": reason,
             "key": key,
@@ -190,7 +243,7 @@ def queue(db, actor, owner, job, correlation, info, trigger):
         owner,
         job.id,
         "enrichment",
-        {"key": info["key"], "attempt": info["attempt"] + 1},
+        {"key": info["key"], "attempt": info["attempt"] + 1, "feed": info["target"].get("feed")},
         execution,
     )
     return execution

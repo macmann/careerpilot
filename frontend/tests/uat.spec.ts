@@ -412,3 +412,127 @@ test("UX-07 · synthetic vacancy visual contracts", async ({
     }
   }
 });
+
+test("UX-07.01 • controlled recovery and progress visuals", async ({
+  page,
+  baseURL,
+}) => {
+  const email = process.env.UAT_TEST_EMAIL,
+    password = process.env.PRIVATE_TEST_PASSWORD,
+    folder = process.env.UX_SCREENSHOTS;
+  test.skip(
+    !email ||
+      !password ||
+      !baseURL?.startsWith("https://localhost:") ||
+      !folder,
+    "Controlled local screenshots only",
+  );
+  test.setTimeout(180000);
+  const auth = await page.request.post("/api/v1/auth/login", {
+    headers: { origin: baseURL! },
+    data: { email, password },
+  });
+  expect(auth.ok()).toBeTruthy();
+  const id = "30000000-0000-4000-8000-000000000701";
+  const stamp = "2026-03-16T08:00:00Z";
+  const states = {
+    discovery: "Searching approved employer sites.",
+    reading: "Reading and verifying the employer posting.",
+    ambiguous:
+      "Several postings may match. Compare the employer listings before adding the description.",
+    budget: "Search or AI budget reached. Check your limits or retry later.",
+    unsupported:
+      "This source requires authorization. Open the original listing or add the description.",
+  };
+  let state = "";
+  await page.route("**/api/v1/jobs/" + id, async (route) => {
+    const working = ["discovery", "reading"].includes(state);
+    await route.fulfill({
+      json: {
+        id,
+        created_at: stamp,
+        last_seen_at: stamp,
+        state: "details_pending",
+        candidate_status: working
+          ? "finding_job_details"
+          : "job_description_needed",
+        availability: "active",
+        automatic_retrieval: true,
+        details: {
+          title: "AI Product Manager – Kundenprojekte",
+          employer: "Lucid Labs",
+          location: "Berlin",
+          source: "linkedin",
+          source_url: "https://example.invalid/job",
+        },
+        sources: [],
+        history: [],
+        versions: [],
+        decision: {},
+        description: null,
+        enrichment: {
+          state: working ? "retrieving" : "input_required",
+          reason: states[state as keyof typeof states],
+          search: true,
+          shared: state === "budget" ? "budget" : null,
+          links:
+            state === "ambiguous"
+              ? [
+                  "https://careers.example.org/jobs/451",
+                  "https://careers.example.org/jobs/453",
+                ]
+              : [],
+        },
+      },
+    });
+  });
+  for (const key of [...Object.keys(states), "decisions"]) {
+    state = key;
+    if (key === "decisions") {
+      const headers = {
+        origin: baseURL!,
+        "x-csrf-token": (await auth.json()).csrf,
+      };
+      const imported = await page.request.post("/api/v1/jobs/import-url", {
+        headers,
+        data: {
+          title: "AI Product Manager – Kundenprojekte",
+          employer: "Lucid Labs",
+          location: "Berlin",
+          source_url: "https://linkedin.com/jobs/view/91701",
+        },
+      });
+      expect(imported.ok()).toBeTruthy();
+      await page.goto("/actions");
+      await expect(page.getByText(/Kundenprojekte/).first()).toBeVisible({
+        timeout: 18000,
+      });
+    } else {
+      await page.goto("/jobs/" + id);
+      await expect(page.locator(".vacancy-title")).toBeVisible({
+        timeout: 15000,
+      });
+      if (key === "ambiguous")
+        await page.getByText("Compare possible matches").click();
+    }
+    for (const theme of ["Light", "Dark"]) {
+      await page.getByLabel("Account menu", { exact: true }).click();
+      await page.getByRole("button", { name: theme, exact: true }).click();
+      await page.keyboard.press("Escape");
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({
+          width,
+          height: width === 390 ? 844 : 920,
+        });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+        await page.screenshot({
+          path: folder + "/ux701-" + key + "-" + theme + "-" + width + ".png",
+          fullPage: true,
+          animations: "disabled",
+        });
+      }
+    }
+  }
+});

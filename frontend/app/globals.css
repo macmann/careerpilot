@@ -712,3 +712,12 @@ input::file-selector-button { color: var(--accent); font-weight: 600; margin-rig
   .fit-intro h2 {font-size:19px;}
   .vacancy-layout .field-grid { grid-template-columns:minmax(0,1fr); }
 }
+
+.vacancy-search, .vacancy-search form { display:grid; gap:16px; min-width:0; }
+.vacancy-search h2 { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:17px; }
+.vacancy-search h2 svg { color:var(--accent); }
+.vacancy-search .field-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+.vacancy-search .field-grid label { display:grid; gap:6px; min-width:0; }
+.vacancy-search .phase-actions { align-items:center; gap:16px; }
+.vacancy-search .check { display:flex; align-items:center; gap:10px; }
+.easy-settings .vacancy-search > * + *:not(:empty) { margin-top:0; }

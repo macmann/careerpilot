@@ -43,6 +43,9 @@ WAIT = {
     "form_queued",
 }
 LABELS = {
+    "search_budget": "Review search budget",
+    "search_configuration": "Check search settings",
+    "search_rate_limit": "Search temporarily limited",
     "agent_work": "Agent activity",
     "pending_check": "Waiting for capacity",
     "workload_limit": "Waiting for capacity",

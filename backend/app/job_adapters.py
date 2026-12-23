@@ -202,7 +202,7 @@ class JobPostingHTML(PlainHTML):
         super().handle_endtag(tag)
 
 
-def extract_posting_html(content):
+def extract_posting_html(content, *, strict=False):
     parser = JobPostingHTML()
     parser.feed(content)
     parser.close()
@@ -223,6 +223,8 @@ def extract_posting_html(content):
         organization = item.get("hiringOrganization")
         place = item.get("jobLocation")
         if isinstance(place, list):
+            if strict and len(place) != 1:
+                raise ValueError("Multiple or unknown locations")
             place = place[0] if place else None
         address = place.get("address") if isinstance(place, dict) else None
         if not isinstance(address, dict):
@@ -240,14 +242,25 @@ def extract_posting_html(content):
             for key, value in confirmed.items()
             if isinstance(value, str) and value.strip()
         }
+        if strict:
+            identifier = item.get("identifier")
+            if isinstance(identifier, dict):
+                identifier = identifier.get("value")
+            if isinstance(identifier, (str, int)) and identifier:
+                confirmed["requisition"] = str(identifier)
+            if item.get("jobLocationType") == "TELECOMMUTE":
+                confirmed["work_arrangement"] = "remote"
         for field, key in (("posted", "datePosted"), ("expires", "validThrough")):
             value = item.get(key)
             if isinstance(value, str):
                 try:
                     confirmed[field] = datetime.fromisoformat(value).date().isoformat()
                 except ValueError:
-                    pass
+                    if strict:
+                        raise
         description = item.get("description")
+        if strict and not isinstance(description, str):
+            raise ValueError("Missing job description")
         return confirmed, html_text(description) if isinstance(description, str) else parser.text()
     return {}, parser.text()
 

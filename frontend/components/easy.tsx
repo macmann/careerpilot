@@ -1,4 +1,5 @@
 "use client";
+import { VacancySearch } from "./vacancy-search";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Mail, KeyRound, Pause, Play } from "lucide-react";
 import Link from "next/link";
@@ -405,6 +406,7 @@ function Easy({ data: d }: { data: Data }) {
           {feedback("/easy/gmail")}
         </section>
       </div>
+      <VacancySearch />
       <section className="panel">
         <h2>
           <Bot aria-hidden size={21} /> Your agent{" "}

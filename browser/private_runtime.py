@@ -1,10 +1,12 @@
 """Single process, single display, no network. Run only on a private Unix socket."""
 
 import asyncio
+import base64
 import fcntl
 import hashlib
 import json
 import os
+import re
 import socket
 import time
 from contextlib import asynccontextmanager, suppress
@@ -32,7 +34,7 @@ RETENTION = max(1, min(30, int(os.getenv("PRIVATE_BROWSER_DAYS", "7"))))
 grants = Grants()
 
 
-async def navigate(route, html):
+async def navigate(route, html, policy=CSP):
     req = route.request
     if (
         req.url == DESTINATION
@@ -44,7 +46,7 @@ async def navigate(route, html):
         await route.fulfill(
             body=html,
             content_type="text/html",
-            headers={"Content-Security-Policy": CSP},
+            headers={"Content-Security-Policy": policy},
         )
     else:
         await route.abort()
@@ -133,9 +135,19 @@ async def launch(pw):
 
 
 async def vacancy_read(browser, payload):
-    # No persistent profile, script execution, application controller or network.
+    # Only an operator-reviewed inline bundle may run. No outbound traffic or storage.
+    digest = payload.get("script_sha256")
+    policy = CSP
+    if digest:
+        if not re.fullmatch("[a-f0-9]{64}", digest):
+            raise HTTPException(422)
+        pinned = base64.b64encode(bytes.fromhex(digest)).decode()
+        policy = (
+            CSP.replace("sandbox allow-same-origin", "sandbox allow-scripts")
+            + f"; script-src 'sha256-{pinned}'"
+        )
     context = await browser.new_context(
-        java_script_enabled=False, accept_downloads=False, service_workers="block"
+        java_script_enabled=bool(digest), accept_downloads=False, service_workers="block"
     )
     page = await context.new_page()
     markup = payload["html"]
@@ -149,11 +161,13 @@ async def vacancy_read(browser, payload):
             await req.abort()
             return
         served = True
-        await navigate(req, markup)
+        await navigate(req, markup, policy)
 
     await context.route("**/*", route)
     await page.goto(OFFLINE, timeout=5000)
     root = page.locator('[itemtype="https://schema.org/JobPosting"]')
+    if digest:
+        await root.first.wait_for(state="attached", timeout=1200)
     if await root.count() != 1:
         raise HTTPException(422)
 

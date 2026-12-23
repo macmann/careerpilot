@@ -62,14 +62,14 @@ def offline_reader(run, owner):
     ):
         return None
 
-    def render(markup):
+    def render(markup, digest=None):
         claims = {
             "workspace": str(run.workspace_id),
             "candidate": str(owner),
             "login": str(run.id),
             "destination": OFFLINE,
         }
-        data = call("vacancy-read", claims, payload={"html": markup})
+        data = call("vacancy-read", claims, payload={"html": markup, "script_sha256": digest})
         return data["fields"], data["text"]
 
     return render

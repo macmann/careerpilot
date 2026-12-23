@@ -1,4 +1,5 @@
 "use client";
+import { VacancySearch } from "./vacancy-search";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, ListChecks, CircleHelp, Clock3, Play, Plus } from "lucide-react";
@@ -459,6 +460,7 @@ export function Section({ section }: { section: string }) {
           content: <LocationPreferences /> },
         { id: "schedule", label: "Automation plan", content: <PreferencesEditor automation /> },
         { id: "notifications", label: "Notifications", content: <><p className="muted">Manage decision alerts, recruitment updates, summaries and quiet hours. Workspace notifications are in General.</p><TelegramSettings /></> },
+        { id: "vacancy-search", label: "Job description search", content: <VacancySearch advanced /> },
         { id: "agent-policy", label: "Agent policy", description: "Choose an operating mode, schedule and workload limits for the agent.",
           content: <AgentPanel settings /> },
         { id: "job-preferences", label: "Job preferences", description: "Define the roles and conditions the agent should look for when reviewing jobs.",
