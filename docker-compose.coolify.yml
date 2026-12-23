@@ -11,6 +11,8 @@ x-backend: &backend
   security_opt: ["no-new-privileges:true"]
   environment: &backend-env
     JOBROVO_PUBLIC_LISTINGS: ${JOBROVO_PUBLIC_LISTINGS:-}
+    JOBROVO_VACANCY_SOURCES: ${JOBROVO_VACANCY_SOURCES:-}
+    JOBROVO_SEARCH_TOOL_USD: ${JOBROVO_SEARCH_TOOL_USD:-}
     LEVER_CONNECT: ${LEVER_CONNECT:-false}
     LEVER_VERIFIED: ${LEVER_VERIFIED:-false}
     LEVER_TRANSFER: ${LEVER_TRANSFER:-false}

@@ -463,8 +463,23 @@ def interventions(db: DB, actor: Actor):
     )
     retrieval = enrichment.states(db, owner, jobs)
     auto = bool(retrieval) and permits(db, owner, "discovery")
+    shared_search = set()
     for job in jobs:
         info = retrieval.get(job.id)
+        if info and info.get("shared"):
+            if info["shared"] not in shared_search:
+                shared_search.add(info["shared"])
+                items.append(
+                    {
+                        "id": owner,
+                        "code": "search_" + info["shared"],
+                        "state": "details_pending",
+                        "title": "Automatic job search",
+                        "reason": info["reason"],
+                        "href": "/settings?tab=vacancy-search",
+                    }
+                )
+            continue
         if info and (
             info["state"] == "retrieving"
             or (auto and info["state"] in {"retrieval_available", "retry_pending"})

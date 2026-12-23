@@ -168,7 +168,7 @@ def acquire_ai_budget(db, owner):
         raise BudgetError("Shared AI is unavailable for this account")
 
 
-def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=None):
+def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=None, extra_usd=0):
     if budget["token_limit"] is not None and input_bound + output_bound > budget["token_limit"]:
         raise BudgetError("The estimated token bound exceeds the execution limit")
     price = budget["pricing"].get(model)
@@ -240,7 +240,7 @@ def budget_cost(db, owner, budget, model, input_bound, output_bound, *, task=Non
                 sa.func.count().filter(ai_usage.c.estimated_cost.is_(None)),
             ).where(condition)
         ).one()
-        if unknown or float(total) + estimate > limit:
+        if unknown or float(total) + estimate + extra_usd > limit:
             raise BudgetError("The AI budget is exhausted or recent usage has unknown cost")
     return price
 

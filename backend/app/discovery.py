@@ -159,7 +159,7 @@ def enqueue(
         boards = []
     external = external[: limits.max_sources]
     boards = boards[: max(0, limits.max_sources - len(external))]
-    if not boards and not external:
+    if not boards and not external and (target or {}).get("adapter") != "search":
         raise HTTPException(409, "Enable an authorized discovery integration or employer feed")
     saved = query_view(db, owner, query_id)
     if query_id and not saved:
@@ -451,6 +451,11 @@ def run_sources(run, job, report, started):
         return report
     limits = limits.model_copy(update={"max_new": min(limits.max_new, cap)})
     deadline = started + limits.duration_seconds
+    target = job.configuration.get("target") or {}
+    if target.get("adapter") == "search":
+        from app.search_worker import process
+
+        return process(run, job, report, target, limits, deadline)
     selected_queries = [SearchQuery.model_validate(item) for item in job.configuration["queries"]]
     preferences = Jobs.model_validate(job.configuration["preferences"])
     request_count = 0

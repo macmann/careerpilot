@@ -7,7 +7,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy.dialects.postgresql import insert
 
-from app import enrichment
+from app import enrichment, personal_ai, vacancy_search
 from app.application_models import applications
 from app.candidate import candidate, configuration, fingerprint, scope, validated, version
 from app.db import audit, config, engine, now, owned
@@ -970,7 +970,11 @@ def vacancy(job_id: UUID, actor: Actor, db: DB):
         ),
         "execution": application,
         "automatic_retrieval": bool(info and permits(db, owner, "discovery")),
-        "enrichment": {k: v for k, v in info.items() if k in {"state", "reason"}},
+        "enrichment": {
+            k: v
+            for k, v in info.items()
+            if k in {"state", "reason", "links", "shared", "search", "retry"}
+        },
         "description": dict(jd) if jd else None,
         "sources": sources,
         "history": history,
@@ -1213,7 +1217,9 @@ def retry_incomplete(request: Request, actor: Actor):
         if not batch:
             raise HTTPException(409, "No available vacancies to retry")
         first = batch[0][1]["target"]
-        selected = [(i, s) for i, s in batch if s["target"]["grant"] == first["grant"]][:10]
+        selected = [(i, s) for i, s in batch if s["target"]["grant"] == first["grant"]][
+            : first.get("batch_size", 10)
+        ]
         execution = enqueue(
             db,
             actor,
@@ -1227,7 +1233,7 @@ def retry_incomplete(request: Request, actor: Actor):
                 owner,
                 i,
                 "enrichment",
-                {"key": s["key"], "attempt": s["attempt"] + 1},
+                {"key": s["key"], "attempt": s["attempt"] + 1, "feed": s["target"].get("feed")},
                 execution,
             )
     if not publish(execution) and not config.scheduler_enabled:
@@ -1248,7 +1254,7 @@ def refresh_vacancy(job_id: UUID, request: Request, actor: Actor):
         owner = candidate(db, actor, lock=True)
         job = record(db, owner, job_id)
         info = enrichment.states(db, owner, [job]).get(job_id)
-        target = enrichment.targets(db, owner, [job_id]).get(job_id)
+        target = info["target"] if info else enrichment.targets(db, owner, [job_id]).get(job_id)
         if info and info["state"] == "retrieving":
             raise HTTPException(409, info["reason"])
         if not target:
@@ -1306,3 +1312,74 @@ def job_action(job_id: UUID, action: str, data: Reason, request: Request, actor:
     event(db, owner, row.id, action.replace("-", "_"), {"reason": data.reason})
     audit(db, request.state.correlation, f"job.{action}", "vacancy", actor, row.id)
     return {"id": row.id, "status": state}
+
+
+@router.get("/vacancy-search")
+def search_settings(actor: Actor, db: DB):
+    return vacancy_search.settings(db, candidate(db, actor))
+
+
+@router.post("/vacancy-search")
+def configure_search(data: vacancy_search.Preferences, request: Request, actor: Actor):
+    from app.candidate_jobs import BudgetError
+    from app.vacancy_resolution import MESSAGES, policy
+
+    if data.enabled:
+        rate_limit(f"search-test:{actor.user_id}", 12, 3600)
+    with engine.begin() as db:
+        owner = candidate(db, actor, lock=True, create=True)
+        state = vacancy_search.settings(db, owner)
+        value = {"preferences": data.model_dump(), "since": now().isoformat()}
+        if data.enabled:
+            if data.model not in state["models"] or not policy(data):
+                raise HTTPException(
+                    409, "Connect your own OpenAI model and enable approved sources."
+                )
+            rate = vacancy_search.rates(db, owner, data.model)
+            if not rate:
+                raise HTTPException(409, "Ask the administrator to confirm tool and model pricing.")
+            run = db.scalar(
+                runs.insert()
+                .values(
+                    workspace_id=actor.workspace_id,
+                    user_id=actor.user_id,
+                    run_type="vacancy-search",
+                    status="running",
+                    trigger_type="manual",
+                    correlation_id=request.state.correlation,
+                    started_at=now(),
+                )
+                .returning(runs.c.id)
+            )
+            try:
+                reservation = vacancy_search.reserve(db, owner, data, run)
+            except BudgetError as exc:
+                raise HTTPException(409, str(exc)) from None
+            _, error, update = vacancy_search.request(
+                reservation, data.model, "OpenAI careers jobs", ["openai.com"], 15
+            )
+            db.execute(update)
+            db.execute(
+                runs.update()
+                .where(runs.c.id == run)
+                .values(status="failed" if error else "succeeded", completed_at=now())
+            )
+            value.update(
+                binding=fingerprint(
+                    [personal_ai.selection(db, owner).value["revision"], data.model, rate]
+                ),
+                error=MESSAGES.get(error),
+            )
+            if error:
+                value["preferences"]["enabled"] = False
+        version(db, owner, vacancy_search.DOMAIN, value)
+        audit(
+            db,
+            request.state.correlation,
+            "vacancy_search.settings",
+            "candidate",
+            actor,
+            owner,
+            {"enabled": value["preferences"]["enabled"]},
+        )
+        return vacancy_search.settings(db, owner)

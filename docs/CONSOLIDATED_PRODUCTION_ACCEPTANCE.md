@@ -117,3 +117,13 @@ Use the matching disposable PostgreSQL and Redis suites for the first twelve row
 - [ ] Verify a strong match with German A1 against mandatory C1 stops. Confirm an unknown permit stays on hold and an incomplete profile is actionable. Review false negatives and false positives on permitted real examples with the owner.
 - [ ] Check English and German explanations, source quotes, current and historical decisions, Home, Jobs, Decisions, application workspace and permitted notifications. Check desktop, laptop and mobile in both themes. Confirm logout, refresh and inline description recovery.
 - [ ] Run authentication and Full QA, resolve blocked modules and measure deployed resource use, service time, cache reuse, actual tokens and cost. Record owner sign-off before closing acceptance.
+
+## UX-07.01 • Owner acceptance remains open
+
+Follow [the controlled and live procedure](UX_07_01_AUTONOMOUS_CROSS_SOURCE_VACANCY_RESOLUTION.md).
+
+- [ ] Verify reviewed public source rights, identity bindings, retention rights, tool pricing, model support, provider hard cap and manual spend approval.
+- [ ] Use a disposable candidate, approved public postings and synthetic documents. Verify the paid search check, Gmail scope, post-logout discovery, correct JD source, automatic assessment, failed mandatory language gate and approval boundary.
+- [ ] Compare unique posting identities independently, review all failures, calculate the live resolution and false association rates and reconcile charges against provider billing.
+- [ ] Check browser isolation, retries, revocation, paused and interrupted jobs, cache TTL, resource use on the target VPS and backup and rollback. Ensure no external submissions.
+- [ ] Resolve Full QA blockers, inspect responsive UI in both themes and record owner sign-off before closing.

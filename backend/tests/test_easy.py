@@ -185,7 +185,7 @@ def test_preserve_advanced(client, account):
     assert client.get(ROOT + "/preferences/documents").json()["ai_consent"] is False
 
 
-@pytest.mark.parametrize("uat", [False, True])
+@pytest.mark.parametrize("uat", [False, True, "search"])
 def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
     (admin, ah), (c, h, a), (other, oh, _) = actors
     monkeypatch.setattr(config, "scheduler_enabled", True)
@@ -393,6 +393,10 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
             task.run(str(identifier))
         instant += timedelta(seconds=31)
 
+    if uat == "search":
+        from test_ux701 import enable
+
+        enable(admin, ah, c, h, monkeypatch)
     start = c.post(E + "/start", headers=h, json={})
     assert start.is_success, (start.text, c.get(E).text, c.get(ROOT + "/agent").text)
     assert c.post(ROOT + "/auth/logout", headers=h).is_success
@@ -412,35 +416,49 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
             )["cursor"]
             == "100"
         )
-    assert c.put(
-        ROOT + "/discovery/configuration/job-sources",
-        headers=h,
-        json={
-            "boards": [
-                {
-                    "adapter": "greenhouse",
-                    "account": "agent-fixture",
-                    "employer": "Controlled AG",
-                    "authorized": True,
-                    "enabled": True,
-                }
-            ]
-        },
-    ).is_success
-    monkeypatch.setattr(
-        "app.job_adapters.feed_json",
-        lambda *args: {
-            "jobs": [
-                {
-                    "title": "Finance Analyst",
-                    "id": 42,
-                    "location": {"name": "Berlin"},
-                    "absolute_url": link,
-                    "content": SKILL + " " + OPTIONAL + " Cover letter optional.",
-                }
-            ]
-        },
-    )
+    if uat == "search":
+        from test_ux701 import DESCRIPTION
+
+        monkeypatch.setattr(
+            "app.job_adapters.feed_json",
+            lambda *args: {
+                "title": "Finance Analyst",
+                "id": 42,
+                "location": {"name": "Berlin"},
+                "absolute_url": link,
+                "content": SKILL + " " + OPTIONAL + " Cover letter optional. " + DESCRIPTION,
+            },
+        )
+    else:
+        assert c.put(
+            ROOT + "/discovery/configuration/job-sources",
+            headers=h,
+            json={
+                "boards": [
+                    {
+                        "adapter": "greenhouse",
+                        "account": "agent-fixture",
+                        "employer": "Controlled AG",
+                        "authorized": True,
+                        "enabled": True,
+                    }
+                ]
+            },
+        ).is_success
+        monkeypatch.setattr(
+            "app.job_adapters.feed_json",
+            lambda *args: {
+                "jobs": [
+                    {
+                        "title": "Finance Analyst",
+                        "id": 42,
+                        "location": {"name": "Berlin"},
+                        "absolute_url": link,
+                        "content": SKILL + " " + OPTIONAL + " Cover letter optional.",
+                    }
+                ]
+            },
+        )
     if not uat:
         instant += timedelta(hours=5)
     assert c.post(ROOT + "/auth/logout", headers=h).is_success
@@ -453,6 +471,12 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
         assert "No permitted source" in pending and "Other AG" in pending
         jobs = c.get(ROOT + "/jobs").json()["items"]
         supported = next(j for j in jobs if j["details"]["employer"] == "Controlled AG")
+        if uat == "search":
+            detail = c.get(ROOT + "/jobs/" + supported["id"]).json()
+            assert len(detail["sources"]) == 2 and detail["details"]["source"] == "linkedin", (
+                detail["enrichment"]
+            )
+            assert c.get(ROOT + "/vacancy-search").json()["requests"] == 2
         assert supported["assessment_summary"]["score"] == 95
         assert supported["assessment_summary"]["state"] == "qualified"
     packages = c.get(ROOT + "/application-packages").json()
