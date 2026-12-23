@@ -46,6 +46,7 @@ class Posting(Strict):
     language_requirements: Short | None = None
     description_format: Literal["text", "html"] = "text"
     description_status: Literal["complete", "partial", "restricted"] | None = None
+    extraction: Literal["labelled", "composite", "assisted"] | None = None
     publisher: Short | None = None
     integration_id: UUID | None = None
     remote_scope: Literal["country", "worldwide", "unknown"] | None = None
@@ -89,7 +90,7 @@ class Alert(Strict):
 
 
 class Board(Strict):
-    adapter: Literal["greenhouse", "lever"]
+    adapter: Literal["greenhouse", "lever", "careers"]
     account: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")]
     employer: Short
     country: Short | None = None

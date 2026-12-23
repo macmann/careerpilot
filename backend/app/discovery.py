@@ -490,12 +490,28 @@ def run_sources(run, job, report, started):
             try:
                 request_count += 1
                 metrics["requests"] += 1
-                postings, malformed, encountered = discover(
-                    board,
-                    min(remaining, limits.timeout_seconds),
-                    limits.max_response_kb * 1024,
-                    limits.max_listings_per_source,
-                )
+                if board.adapter == "careers":
+                    from app.vacancy_reader import offline_reader, read
+
+                    with engine.begin() as db:
+                        permission = configuration(db, job.candidate_id, "adaptive-browser")[
+                            "browser_enabled"
+                        ]
+                    postings, malformed, encountered = read(
+                        board,
+                        min(remaining, limits.timeout_seconds),
+                        limits.max_response_kb * 1024,
+                        offline_reader(run, job.candidate_id)
+                        if permission and remaining > 30
+                        else None,
+                    )
+                else:
+                    postings, malformed, encountered = discover(
+                        board,
+                        min(remaining, limits.timeout_seconds),
+                        limits.max_response_kb * 1024,
+                        limits.max_listings_per_source,
+                    )
                 metrics.update(
                     status="completed",
                     encountered=encountered,
@@ -510,16 +526,23 @@ def run_sources(run, job, report, started):
                     sleep(2**attempt)
         if metrics["status"] == "completed":
             metrics.pop("error", None)
+        from app.enrichment import select_postings, targets
+
         target = job.configuration.get("target")
+        bindings = {}
+
         if target:
-            postings = [
-                posting
-                for posting in postings
-                if (
-                    (target.get("external_id") and target["external_id"] == posting.external_id)
-                    or target["url"] == posting.source_url
+            collected = []
+            for item in target.get("batch", [target]):
+                rows = select_postings(
+                    item,
+                    postings,
+                    not metrics.get("limited_listings") and not metrics.get("malformed"),
                 )
-            ]
+                for posting in rows:
+                    bindings.setdefault(id(posting), []).append(item)
+                    collected.append(posting)
+            postings = [p for p in collected if len(bindings[id(p)]) == 1]
             if not postings and metrics["status"] == "completed":
                 metrics["message"] = "The vacancy was not present in the retrieved feed sample"
                 metrics["target_missing"] = 1
@@ -538,12 +561,17 @@ def run_sources(run, job, report, started):
                 owner = eligible_owner(db, run)
                 if owner != job.candidate_id:
                     raise FeedError("Candidate account is unavailable")
+                binding = bindings[id(posting)][0] if target else {}
+                identifier = UUID(binding["job"]) if binding.get("job") else None
+                if identifier and targets(db, owner, [identifier]).get(identifier) != binding:
+                    continue
                 result = persist(
                     db,
                     owner,
                     posting,
                     "feed",
                     run.id,
+                    enrichment_id=identifier,
                     allow_new=report["metrics"].get("new_vacancies", 0) < limits.max_new,
                 )
                 if not target and "job_id" in result:

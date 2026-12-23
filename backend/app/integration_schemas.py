@@ -91,6 +91,7 @@ class IntegrationSettings(Strict):
     included_labels: list[Short] = Field(default_factory=list, max_length=10)
     excluded_labels: list[Short] = Field(default_factory=list, max_length=10)
     senders: list[Short] = Field(default_factory=list, max_length=10)
+    allow_ai_alert_title_parsing: bool = False
     subject_keywords: list[Short] = Field(default_factory=list, max_length=10)
 
     recruitment_monitor: bool = False

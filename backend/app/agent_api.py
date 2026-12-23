@@ -373,10 +373,35 @@ def interventions(db: DB, actor: Actor):
             )
     from app.assessment_api import pending_reviews
     from app.assessment_models import assessment_runs
+    from app.assessment_store import view as assessment_view
     from app.document_models import document_runs
     from app.integration_models import integrations
+    from app.job_api import processing_jobs
+    from app.job_store import record
 
+    busy = processing_jobs(db, owner)
+    profile_requested = False
     for review in pending_reviews(actor, db, limit=None, offset=0):
+        job_id = review["job_id"]
+        if str(job_id) in busy:
+            continue
+        live = assessment_view(db, owner, record(db, owner, job_id))
+        if not live["current"] or live["decision"]["id"] != review["decision_id"]:
+            continue
+        if review["assessment"].get("provisional") and live["coverage"]["incomplete"]:
+            if not profile_requested:
+                items.append(
+                    {
+                        "id": owner,
+                        "state": "profile",
+                        "code": "profile",
+                        "title": "Review your professional experience",
+                        "reason": "Confirm missing experience once to update affected vacancy assessments.",
+                        "href": "/profile",
+                    }
+                )
+                profile_requested = True
+            continue
         items.append(
             {
                 "id": review["id"],

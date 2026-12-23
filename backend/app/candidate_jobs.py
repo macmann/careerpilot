@@ -88,6 +88,9 @@ def prompt(task, text, preferences=None):
     if task == "cv-parsing":
         action = (
             "Extract only explicitly supported facts. Include verbatim evidence for each fact. "
+            "Read every role through its final bullet. Preserve distinct responsibilities, achievements, "
+            "metrics, tools, stakeholders, industry, decisions, collaboration and outcomes in their original "
+            "role context, including earlier roles and dated projects. Avoid compressing a career into skill names. "
             "Preserve partial dates as YYYY or YYYY-MM. Use current=true and end=null for ongoing roles. Separate every employer, role and degree. Omit unsupported fields. Never infer language level, work authorization or sponsorship. Quote explicit status with country. "
             "Return a JSON object with a facts array. Each entry has section, value, and evidence."
         )

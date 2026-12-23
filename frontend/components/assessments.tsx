@@ -17,19 +17,73 @@ type Requirement = {
   code?: string; condition?: string; group?: string; interpretation?: string; confidence?: number;
 };
 type Gate = { status: string; requirements: Requirement[] };
-type Match = { requirement: Requirement; status: string; explanation: string; candidate_ids: string[]; supporting_documents?: SourceLink[] };
-type Result = {error?:string;
-  outcome: string; reasons: string[]; score?: number | null; threshold?: number | null;
-  professional_gate?: string; language?: Gate; additional?: Gate;
-  categories?: Record<string, { score: number; explanation: string }>;
-  matches?: Match[]; effective_weights?: Record<string, number>; configured_weights?: Record<string, number>;
+type Match = {
+  verified_months?: number;
+  requirement: Requirement;
+  status: string;
+  explanation: string;
+  candidate_ids: string[];
+  supporting_documents?: SourceLink[];
 };
-type Decision = { id: string; created_at: string; result: Result; outcome: string };
+type Coverage = {
+  counts: Record<string, number>;
+  excluded: number;
+  limited: boolean;
+  incomplete: boolean;
+  profile_version?: number;
+  cv_version?: number;
+  updated?: string;
+};
+type Result = {
+  error?: string;
+  provisional?: boolean;
+  coverage?: Coverage;
+  input_id?: string;
+  method?: string;
+  outcome: string;
+  reasons: string[];
+  score?: number | null;
+  threshold?: number | null;
+  professional_gate?: string;
+  language?: Gate;
+  additional?: Gate;
+  categories?: Record<string, { score: number; explanation: string }>;
+  matches?: Match[];
+  effective_weights?: Record<string, number>;
+  configured_weights?: Record<string, number>;
+};
+type Decision = {
+  id: string;
+  created_at: string;
+  result: Result;
+  outcome: string;
+};
 type Detail = {
-  run?:{id:string;status:string;stage?:string;item?:{state:string;error?:string}};
-  verified_languages?:{name:string;level:string}[];
-  state: string; current: boolean; blocking_reason: string | null; decision: Decision | null;
-  artifacts: Record<string, { id: string; metadata: { provider: string; model: string; prompt: number; schema: number } }>;
+  coverage?: Coverage;
+  method_changed?: boolean;
+  run?: {
+    id: string;
+    status: string;
+    stage?: string;
+    item?: { state: string; error?: string };
+  };
+  verified_languages?: { name: string; level: string }[];
+  state: string;
+  current: boolean;
+  blocking_reason: string | null;
+  decision: Decision | null;
+  artifacts: Record<
+    string,
+    {
+      id: string;
+      metadata: {
+        provider: string;
+        model: string;
+        prompt: number;
+        schema: number;
+      };
+    }
+  >;
 };
 type AssessmentRun = {
   id: string; created_at: string; error_summary?: string | null;
@@ -103,170 +157,471 @@ function ProfessionalDetails({ result }: { result?: Result }) {
       <ul className="record-list">{result.matches.map(match => <li className="phase-record" key={match.requirement.id}>
         <strong>{match.requirement.description}</strong> · {title(match.status)}
         <Evidence evidence={match.requirement.evidence} />
-        <p>{match.explanation}</p><SupportingLinks sources={match.supporting_documents} />
+        <p>{match.explanation}</p>{match.verified_months!=null&&<p>Supported duration · {match.verified_months} months</p>}<SupportingLinks sources={match.supporting_documents} />
         {!!match.candidate_ids.length && <small>Verified fact references · {match.candidate_ids.join(", ")}</small>}
       </li>)}</ul>
     </details> : null}
   </section>;
 }
-export function JobAssessment({ jobId, employer }: { jobId: string; employer?: string }) {
+function Eligibility({
+  name,
+  state,
+  de,
+}: {
+  name: string;
+  state?: string;
+  de: boolean;
+}) {
+  const labels: Record<string, string> = de
+    ? { pass: "Erfüllt", fail: "Nicht erfüllt", review: "Bitte prüfen" }
+    : { pass: "Eligible", fail: "Not eligible", review: "Needs confirmation" };
+  return (
+    <div className="fit-line">
+      <span>{name}</span>
+      <strong data-gate={state}>
+        {labels[state ?? ""] ?? (de ? "Nicht zutreffend" : "Not applicable")}
+      </strong>
+    </div>
+  );
+}
+
+export function JobAssessment({
+  jobId,
+  employer,
+  de,
+}: {
+  jobId: string;
+  employer?: string;
+  de: boolean;
+}) {
+  const t = (en: string, german: string) => (de ? german : en);
   const detail = useAssessment<Detail>(`/jobs/${jobId}/assessment`, 3500);
-  const history = useAssessment<Decision[]>(`/jobs/${jobId}/assessment-history`, 8000);
+  const history = useAssessment<Decision[]>(
+    `/jobs/${jobId}/assessment-history`,
+    8000,
+  );
   const write = useWrite<{ id: string }>();
   const run = detail.data?.run;
-  const active = !!run && ["queued", "running"].includes(run.status) && !run.item;
-  const error = run?.item?.error ?? (detail.data?.current ? detail.data.decision?.result.error : undefined);
+  const active =
+    !!run && ["queued", "running"].includes(run.status) && !run.item;
+  const error =
+    run?.item?.error ??
+    (detail.data?.current ? detail.data.decision?.result.error : undefined);
   const blocked = detail.data?.blocking_reason;
-  const result = detail.data?.current && !active && !error ? detail.data.decision?.result : undefined;
+  const result =
+    detail.data?.current && !active && !error
+      ? detail.data.decision?.result
+      : undefined;
   const stages: Record<string, string> = {
-    prerequisites: "Checking prerequisites",
-    "job-requirements": "Extracting job requirements",
-    "language-requirements": "Checking language requirements",
-    "professional-assessment": "Evaluating professional compatibility",
-    eligibility: "Evaluating eligibility",
-    finalizing: "Finalizing decision",
+    prerequisites: t("Checking your profile", "Profil wird geprüft"),
+    "job-requirements": t(
+      "Understanding the role",
+      "Stellenprofil wird analysiert",
+    ),
+    "language-requirements": t(
+      "Checking language requirements",
+      "Sprachen werden geprüft",
+    ),
+    "professional-assessment": t(
+      "Comparing your experience",
+      "Erfahrung wird verglichen",
+    ),
+    eligibility: t(
+      "Checking mandatory requirements",
+      "Voraussetzungen werden geprüft",
+    ),
+    finalizing: t("Preparing your recommendation", "Empfehlung wird erstellt"),
   };
   const failed = !!error || (run?.status === "failed" && !run.item);
-  const label = active
-    ? (stages[run.stage ?? ""] ?? "Queued.")
-    : blocked || run?.item?.state.endsWith("_blocked")
-      ? "Assessment blocked"
-      : failed
-        ? "Assessment failed"
-        : result?.outcome === "qualified"
-          ? "Qualified"
-          : result?.outcome === "requires_review"
-            ? "Requires review"
-            : result
-              ? "Not qualified"
-              : "Not assessed";
   const client = useQueryClient();
   useEffect(() => {
-    if (run?.id && !active) void client.invalidateQueries({ queryKey: ["jobs"] });
+    if (run?.id && !active)
+      void client.invalidateQueries({ queryKey: ["jobs"] });
   }, [client, active, run?.id, run?.status]);
+  const coverage = result?.coverage ?? detail.data?.coverage;
+  const language =
+    result?.language?.requirements.filter(
+      (item) => !["optional", "preferred"].includes(item.necessity),
+    ) ?? [];
+  const label = active
+    ? (stages[run?.stage ?? ""] ??
+      t("Assessment queued", "Bewertung vorgemerkt"))
+    : blocked
+      ? t("Assessment blocked", "Bewertung pausiert")
+      : failed
+        ? t("Assessment failed", "Bewertung fehlgeschlagen")
+        : result?.outcome === "qualified"
+          ? t("Qualified", "Geeignet")
+          : result?.outcome === "requires_review"
+            ? t("Needs confirmation", "Bestätigung erforderlich")
+            : result
+              ? t("Not qualified", "Nicht geeignet")
+              : t("Ready for assessment", "Bereit zur Bewertung");
+  const strengths =
+    result?.matches
+      ?.filter((m) => ["matched", "transferable"].includes(m.status))
+      .slice(0, 3) ?? [];
+  const gaps =
+    result?.matches
+      ?.filter((m) => ["partial", "unmet", "insufficient"].includes(m.status))
+      .sort(
+        (a, b) =>
+          Number(b.requirement.necessity === "mandatory") -
+          Number(a.requirement.necessity === "mandatory"),
+      )
+      .slice(0, 3) ?? [];
+  const submit = (action: string) =>
+    write.mutate({ path: `/jobs/${jobId}/${action}` });
   return (
-    <SectionPanel title="Vacancy assessment">
-      <Feedback error={detail.error ?? write.error} waiting={detail.isPending} />
+    <section className="panel phase-panel fit-panel">
+      <Feedback
+        error={detail.error ?? write.error}
+        waiting={detail.isPending}
+      />
       {detail.data && (
-        <div role="status" className="notice">
-          <strong>{label}</strong>
-          {blocked && <p>{title(blocked)}</p>}
-          {blocked === "details_required" && (
-            <p>Check the job title and provide the complete description below (at least 40 characters).</p>
-          )}
-          {blocked?.startsWith("verified_") && (
-            <Link
-              className="text-link"
-              href={blocked.includes("language") ? "/profile?tab=languages" : "/profile?tab=experience"}
+        <>
+          <div role="status" className="fit-intro">
+            {result?.score != null && (
+              <div
+                className="fit-score"
+                style={{
+                  background: `conic-gradient(var(--primary) ${result.score}%,var(--border) 0)`,
+                }}
+              >
+                <strong>{result.score}%</strong>
+              </div>
+            )}
+            <div>
+              <small>
+                {result
+                  ? t("Professional match", "Fachliche Eignung") +
+                    " · " +
+                    t("Minimum", "Minimum") +
+                    " " +
+                    result.threshold +
+                    "%"
+                  : t("JobRovo assessment", "JobRovo Bewertung")}
+              </small>
+              <h2>{label}</h2>
+              {active && (
+                <p>
+                  {t(
+                    "Work continues if you leave this page.",
+                    "Die Bewertung läuft im Hintergrund weiter.",
+                  )}
+                </p>
+              )}
+              {blocked && <p>{title(blocked)}</p>}
+              {error && !active && <p>{error}</p>}
+              {result && (
+                <p>
+                  {result.language?.status === "fail"
+                    ? t(
+                        "A mandatory language requirement is not met.",
+                        "Eine Sprachvoraussetzung ist nicht erfüllt.",
+                      )
+                    : result.additional?.status === "fail"
+                      ? t(
+                          "A mandatory condition prevents preparation.",
+                          "Eine Pflichtbedingung verhindert die Vorbereitung.",
+                        )
+                      : result.provisional
+                        ? t(
+                            "Provisional match. Confirm your experience before relying on this score.",
+                            "Vorläufige Bewertung. Bitte Erfahrung bestätigen.",
+                          )
+                        : result.outcome === "qualified"
+                          ? employer
+                            ? t(
+                                "Eligible for document preparation.",
+                                "Unterlagen können vorbereitet werden.",
+                              )
+                            : t(
+                                "Confirm the employer before preparing documents.",
+                                "Bitte Arbeitgeber bestätigen.",
+                              )
+                          : result.outcome === "requires_review"
+                            ? t(
+                                "Resolve the open questions before continuing.",
+                                "Bitte offene Fragen klären.",
+                              )
+                            : t(
+                                "Below your minimum match. Preparation is on hold.",
+                                "Unter Ihrem Mindestwert. Vorbereitung pausiert.",
+                              )}
+                </p>
+              )}
+              {!active && !result && !blocked && !failed && (
+                <p>
+                  {detail.data.method_changed
+                    ? t(
+                        "Matching has changed. Reassess to update this vacancy.",
+                        "Die Bewertungsmethode hat sich geändert. Bitte neu bewerten.",
+                      )
+                    : coverage?.limited || coverage?.incomplete
+                      ? t(
+                          "Limited evidence. Review your experience for a more reliable match.",
+                          "Wenige Nachweise. Bitte Erfahrung prüfen.",
+                        )
+                      : t(
+                          "Your profile and the job description are available.",
+                          "Profil und Stellenbeschreibung liegen vor.",
+                        )}
+                </p>
+              )}
+            </div>
+          </div>
+          {!active && !result && !blocked && (
+            <button
+              className="button primary"
+              disabled={write.isPending}
+              onClick={() => submit("assess")}
             >
-              Review verified profile
-            </Link>
+              {failed
+                ? t("Retry assessment", "Erneut versuchen")
+                : detail.data.decision
+                  ? t("Update assessment", "Bewertung aktualisieren")
+                  : t("Assess vacancy", "Stelle bewerten")}
+            </button>
           )}
           {blocked === "professional_threshold_required" && (
             <Link className="text-link" href="/settings?tab=assessment">
               Set your minimum score
             </Link>
           )}
-          {!active && error && (
-            <p>
-              {error} · Reference {run?.id}
-            </p>
+          {(blocked?.startsWith("verified_") ||
+            result?.provisional ||
+            (!result &&
+              !active &&
+              (coverage?.limited || coverage?.incomplete))) && (
+            <Link
+              className="text-link"
+              href={
+                blocked?.includes("language")
+                  ? "/profile?tab=languages"
+                  : "/profile"
+              }
+            >
+              {t("Review verified profile", "Profil prüfen")}
+            </Link>
           )}
-          {detail.data.decision && !detail.data.current && <p>Previous evidence is in Decision history.</p>}
-          {active && <p>Work continues if you leave this page.</p>}
           {result && (
-            <p>
-              {result.outcome === "qualified"
-                ? employer
-                  ? "Ready for document preparation under your agent settings."
-                  : "Confirm the employer before document preparation."
-                : result.outcome === "requires_review"
-                  ? "Review the evidence and resolve the decision."
-                  : "Application preparation is on hold."}
-            </p>
+            <>
+              <div>
+                <Eligibility
+                  de={de}
+                  name={t("Professional fit", "Fachliche Eignung")}
+                  state={result.professional_gate}
+                />
+                <Eligibility
+                  de={de}
+                  name={
+                    language
+                      .map((l) =>
+                        [l.language, l.level].filter(Boolean).join(" "),
+                      )
+                      .join(", ") || t("Mandatory languages", "Pflichtsprachen")
+                  }
+                  state={language.length ? result.language?.status : undefined}
+                />
+                {result.additional?.requirements
+                  .filter(
+                    (r) => !["optional", "preferred"].includes(r.necessity),
+                  )
+                  .map((r) => (
+                    <Eligibility
+                      key={r.id}
+                      de={de}
+                      name={r.description}
+                      state={r.result}
+                    />
+                  ))}
+              </div>
+              {language.length > 0 && (
+                <small>
+                  {t("Verified languages", "Bestätigte Sprachen")} ·{" "}
+                  {detail.data.verified_languages
+                    ?.map((v) => v.name + " " + v.level)
+                    .join(", ") || t("None", "Keine")}
+                </small>
+              )}
+              {strengths.length > 0 && (
+                <div>
+                  <h3>{t("Where you match", "Stärken")}</h3>
+                  <ul>
+                    {strengths.map((m) => (
+                      <li key={m.requirement.id}>
+                        {m.requirement.description}
+                        {m.status === "transferable" &&
+                          t(" · Transferable", " · Übertragbar")}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {gaps.length > 0 && (
+                <div>
+                  <h3>{t("What to check", "Zu prüfen")}</h3>
+                  <ul>
+                    {gaps.map((m) => (
+                      <li key={m.requirement.id}>
+                        {m.requirement.description} ·{" "}
+                        {m.status === "insufficient"
+                          ? t("Missing evidence", "Nachweis fehlt")
+                          : m.status === "partial"
+                            ? t("Partial match", "Teilweise erfüllt")
+                            : t("Not met", "Nicht erfüllt")}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {result.outcome === "requires_review" && !result.provisional && (
+                <Link className="text-link" href="/actions">
+                  {t("Review decision", "Entscheidung prüfen")}
+                </Link>
+              )}
+              {employer && result.outcome === "qualified" && (
+                <details>
+                  <summary>
+                    {t(
+                      "Prepare application documents",
+                      "Bewerbungsunterlagen vorbereiten",
+                    )}
+                  </summary>
+                  <PrepareJobDocuments jobId={jobId} />
+                </details>
+              )}
+            </>
           )}
-        </div>
-      )}
-      {!!result?.reasons.length && (
-        <ul>
-          {result.reasons.map((reason) => (
-            <li key={reason}>{title(reason)}</li>
-          ))}
-        </ul>
-      )}
-      <div className="phase-actions">
-        {[
-          ["assess", "Assess vacancy"],
-          ["recalculate-eligibility", "Recalculate cached eligibility"],
-          ["reassess", "Request fresh assessment"],
-        ].map(([action, label]) => (
-          <button
-            key={action}
-            className="button"
-            disabled={write.isPending || active}
-            onClick={() => write.mutate({ path: `/jobs/${jobId}/${action}` })}
-          >
-            {failed && action === "assess" ? "Retry assessment" : label}
-          </button>
-        ))}
-      </div>
-      {write.data && (
-        <p>
-          <Link className="text-link" href="/assessments">
-            Assessments
-          </Link>{" "}
-          contains the full run history.
-        </p>
-      )}
-      {detail.data?.verified_languages?.length ? (
-        <p>
-          Verified languages · {detail.data.verified_languages.map((v) => v.name + " " + v.level).join(", ")}
-        </p>
-      ) : null}
-      <ProfessionalDetails result={result} />
-      {!!result?.matches?.length && (
-        <div>
-          {["matched", "transferable", "partial", "unmet", "insufficient"].map((state) => {
-            const matches = result.matches?.filter((row) => row.status === state) ?? [];
-            return matches.length ? (
-              <p key={state}>
-                <strong>{title(state)}</strong> · {matches.map((row) => row.requirement.description).join(", ")}
+          {coverage && !active && (
+            <details>
+              <summary>
+                {t("Profile evidence", "Profilnachweise")}
+                {coverage.incomplete || coverage.limited
+                  ? t(" · Limited", " · Eingeschränkt")
+                  : null}
+              </summary>
+              <p>
+                CV {coverage.cv_version ? "v" + coverage.cv_version : "—"} ·{" "}
+                {t("Profile", "Profil")}{" "}
+                {coverage.profile_version
+                  ? "v" + coverage.profile_version
+                  : "—"}{" "}
+                {coverage.updated && " · " + formatDate(coverage.updated)}
               </p>
-            ) : null;
-          })}
-        </div>
+              {Object.entries(coverage.counts).map(([field, count]) => (
+                <div className="fit-line" key={field}>
+                  {title(field)}
+                  <strong>{count}</strong>
+                </div>
+              ))}
+              <p>
+                {t(
+                  "Pending, expired or awaiting reconfirmation",
+                  "Offen, abgelaufen oder erneut zu bestätigen",
+                )}{" "}
+                · {coverage.excluded}
+              </p>
+            </details>
+          )}
+          {!!result && (
+            <details>
+              <summary>{t("Assessment details", "Bewertungsdetails")}</summary>
+              <ProfessionalDetails result={result} />
+              <GateDetails
+                name="Mandatory language eligibility"
+                gate={result.language}
+              />
+              <GateDetails
+                name="Additional mandatory gates"
+                gate={result.additional}
+              />
+              <p>
+                Method {result.method} · Snapshot {result.input_id}
+              </p>
+              <div className="phase-actions">
+                <button
+                  className="button"
+                  disabled={write.isPending}
+                  onClick={() => submit("recalculate-eligibility")}
+                >
+                  Recalculate cached eligibility
+                </button>
+                <button
+                  className="button"
+                  disabled={write.isPending}
+                  onClick={() => submit("reassess")}
+                >
+                  Request fresh assessment
+                </button>
+              </div>
+            </details>
+          )}
+          {(!!history.data?.length || !!run || !!blocked) && (
+            <details>
+              <summary>
+                {t(
+                  "Activity and previous assessments",
+                  "Aktivität und frühere Bewertungen",
+                )}
+              </summary>
+              {run && (
+                <p>
+                  {run.status} · {run.stage} · {run.id}
+                </p>
+              )}
+              {blocked && !active && (
+                <button
+                  className="button"
+                  disabled={write.isPending}
+                  onClick={() => submit("assess")}
+                >
+                  Assess vacancy
+                </button>
+              )}
+              <Link className="text-link" href="/assessments">
+                Assessments
+              </Link>
+              {!!Object.keys(detail.data?.artifacts ?? {}).length && (
+                <details>
+                  <summary>Assessment provenance</summary>
+                  <ul className="record-list">
+                    {Object.entries(detail.data?.artifacts ?? {}).map(
+                      ([stage, item]) => (
+                        <li className="phase-record" key={stage}>
+                          {title(stage.replace(/_id$/, ""))} ·{" "}
+                          {item.metadata.model}
+                          {" · "}Prompt {item.metadata.prompt} · Schema{" "}
+                          {item.metadata.schema}
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </details>
+              )}
+              {!!history.data?.length && (
+                <details>
+                  <summary>Decision history</summary>
+                  <ul className="record-list">
+                    {history.data.map((item) => (
+                      <li className="phase-record" key={item.id}>
+                        <strong>{title(item.outcome)}</strong> ·{" "}
+                        {formatDate(item.created_at)}
+                        {item.result.score != null &&
+                          ` · ${item.result.score}% professional match`}
+                        {item.result.language &&
+                          ` · Language ${title(item.result.language.status)}`}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </details>
+          )}
+        </>
       )}
-      {employer && result?.outcome === "qualified" && <PrepareJobDocuments jobId={jobId} />}
-      <GateDetails name="Mandatory language eligibility" gate={result?.language} />
-      <GateDetails name="Additional mandatory gates" gate={result?.additional} />
-      {!!Object.keys(detail.data?.artifacts ?? {}).length && (
-        <details>
-          <summary>Assessment provenance</summary>
-          <ul className="record-list">
-            {Object.entries(detail.data?.artifacts ?? {}).map(([stage, item]) => (
-              <li className="phase-record" key={stage}>
-                {title(stage.replace(/_id$/, ""))} · {item.metadata.model}
-                {" · "}Prompt {item.metadata.prompt} · Schema {item.metadata.schema}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {!!history.data?.length && (
-        <details>
-          <summary>Decision history</summary>
-          <ul className="record-list">
-            {history.data.map((item) => (
-              <li className="phase-record" key={item.id}>
-                <strong>{title(item.outcome)}</strong> · {formatDate(item.created_at)}
-                {item.result.score != null && ` · ${item.result.score}% professional match`}
-                {item.result.language && ` · Language ${title(item.result.language.status)}`}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </SectionPanel>
+    </section>
   );
 }
 

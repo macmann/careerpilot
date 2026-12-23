@@ -85,9 +85,7 @@ def saved_state():
     # Only a synthetic continuity marker is allowed. No third-party credentials.
     return {
         "cookies": [],
-        "origins": [
-            {"origin": ORIGIN, "localStorage": [{"name": "checked", "value": "yes"}]}
-        ],
+        "origins": [{"origin": ORIGIN, "localStorage": [{"name": "checked", "value": "yes"}]}],
     }
 
 
@@ -134,6 +132,44 @@ async def launch(pw):
     )
 
 
+async def vacancy_read(browser, payload):
+    # No persistent profile, script execution, application controller or network.
+    context = await browser.new_context(
+        java_script_enabled=False, accept_downloads=False, service_workers="block"
+    )
+    page = await context.new_page()
+    markup = payload["html"]
+    if len(markup) > 524288:
+        raise HTTPException(413)
+    served = False
+
+    async def route(req):
+        nonlocal served
+        if served:
+            await req.abort()
+            return
+        served = True
+        await navigate(req, markup)
+
+    await context.route("**/*", route)
+    await page.goto(OFFLINE, timeout=5000)
+    root = page.locator('[itemtype="https://schema.org/JobPosting"]')
+    if await root.count() != 1:
+        raise HTTPException(422)
+
+    async def field(name):
+        return (await root.locator(f'[itemprop="{name}"]').inner_text(timeout=750)).strip()
+
+    return {
+        "fields": {
+            "title": await field("title"),
+            "employer": await field("hiringOrganization"),
+            "location": await field("jobLocation"),
+        },
+        "text": await field("description"),
+    }
+
+
 class Runtime:
     def __init__(self):
         self.lock = asyncio.Lock()
@@ -147,8 +183,7 @@ class Runtime:
 
     def owns(self, d):
         return self.claim and all(
-            self.claim[k] == d[k]
-            for k in ("workspace", "candidate", "login", "destination")
+            self.claim[k] == d[k] for k in ("workspace", "candidate", "login", "destination")
         )
 
     def matches(self, d):
@@ -208,8 +243,7 @@ class Runtime:
                 not DESTINATION
                 or not html
                 or len(html) > 2048
-                or hashlib.sha256(html.encode()).hexdigest()
-                != os.getenv("PRIVATE_BROWSER_SHA256")
+                or hashlib.sha256(html.encode()).hexdigest() != os.getenv("PRIVATE_BROWSER_SHA256")
             ):
                 raise HTTPException(403)
         state = load(path)
@@ -234,9 +268,7 @@ class Runtime:
                 await self.page.goto(DESTINATION, timeout=8000)
                 if not self.healthy():
                     raise RuntimeError
-                restored = await self.page.evaluate(
-                    "localStorage.getItem('checked') === 'yes'"
-                )
+                restored = await self.page.evaluate("localStorage.getItem('checked') === 'yes'")
                 await self.page.evaluate("localStorage.setItem('checked','yes')")
                 await self.page.locator("body").evaluate(
                     "(el,text)=>el.append(text)",
@@ -253,11 +285,7 @@ class Runtime:
             raise HTTPException(503) from None
 
     async def prepare(self, op, d, payload):
-        if (
-            DESTINATION != OFFLINE
-            or d.get("portal") not in REGISTRY
-            or not d.get("application")
-        ):
+        if DESTINATION != OFFLINE or d.get("portal") not in REGISTRY or not d.get("application"):
             raise HTTPException(403)
         if op == "form-open":
             if self.claim:
@@ -275,11 +303,7 @@ class Runtime:
         try:
             async with asyncio.timeout(12):
                 if op == "form-return":
-                    if (
-                        not self.human
-                        or self.viewer != self.human
-                        or not self.challenge()
-                    ):
+                    if not self.human or self.viewer != self.human or not self.challenge():
                         raise HTTPException(409)
                     owner = self.human
                     self.human = None
@@ -320,13 +344,15 @@ class Runtime:
             if d["expires"] <= time.time():
                 raise HTTPException(403)
             await self.reconcile()
-            if op == "applicant":
+            if op in {"applicant", "vacancy-read"}:
                 from applicant import prepare
 
                 if self.claim or DESTINATION != OFFLINE:
                     raise HTTPException(409)
                 browser = await launch(self.pw)
                 try:
+                    if op == "vacancy-read":
+                        return await asyncio.wait_for(vacancy_read(browser, payload), 9)
                     return await prepare(browser, payload)
                 except Exception:  # noqa: BLE001 - never disclose browser errors to the client
                     raise HTTPException(422) from None
@@ -370,9 +396,7 @@ class Runtime:
                     "saved": saved,
                 }
             return {
-                "state": "busy"
-                if self.claim
-                else self.last.get(profile(d), "available"),
+                "state": "busy" if self.claim else self.last.get(profile(d), "available"),
                 "saved": saved,
             }
 
@@ -430,9 +454,7 @@ async def lifespan(app):
                 probe = await launch(pw)
                 await probe.close()
             monitor = asyncio.create_task(runtime.monitor())
-            monitor.add_done_callback(
-                lambda task: None if task.cancelled() else os._exit(1)
-            )
+            monitor.add_done_callback(lambda task: None if task.cancelled() else os._exit(1))
             try:
                 yield
             finally:
@@ -460,7 +482,7 @@ def verify(headers, op):
 async def command(op: str, request: Request):
     claims = verify(request.headers, op)
     payload = None
-    if op in {"form-fill", "applicant"}:
+    if op in {"form-fill", "applicant", "vacancy-read"}:
         raw = bytearray()
         async for part in request.stream():
             if len(raw) + len(part) > MAX_BODY:

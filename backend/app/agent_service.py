@@ -319,16 +319,19 @@ def advance(db, actor, owner, agent):
         .order_by(vacancies.c.last_seen_at.desc(), vacancies.c.id)
         .limit(100)
     ).mappings()
+    profile = assessment_store.profile_inputs(db, owner)
     for job in rows:
-        result = assessment_store.view(db, owner, job)
+        inputs = assessment_store.current_inputs(db, owner, job, profile=profile)
+        result = assessment_store.view(db, owner, job, inputs)
         if not result["current"]:
-            settings = assessment_store.settings_for(db, owner)
+            settings = inputs["settings"]
             if (
                 len(assess) < assessment_limit
                 and settings.consent
+                and not result["method_changed"]
                 and not result["blocking_reason"]
             ):
-                key = assessment_store.current_inputs(db, owner, job)["policy_key"]
+                key = inputs["policy_key"]
                 key = stage_key(db, owner, key)
                 if not seen(db, owner, job.id, "assessment", key):
                     assess.append((job.id, key))

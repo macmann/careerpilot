@@ -6,7 +6,8 @@ import sqlalchemy as sa
 
 from app.candidate import fingerprint, scope
 from app.discovery import enqueue, settings_for
-from app.job_models import discovery_runs, job_events, listings
+from app.job_adapters import normalized_text
+from app.job_models import discovery_runs, job_events, listings, vacancies
 from app.job_store import event
 from app.models import runs
 
@@ -54,7 +55,60 @@ def targets(db, owner, ids):
                     "grant": fingerprint(board.model_dump(mode="json")),
                 },
             )
+    for job in db.execute(
+        sa.select(vacancies).where(
+            scope(vacancies, owner), vacancies.c.id.in_(ids), vacancies.c.state == "details_pending"
+        )
+    ).mappings():
+        if job.id in result:
+            continue
+        data = job.details
+        title = data.get("title")
+        employer = data.get("employer")
+        location = data.get("city") or data.get("location")
+        if not title or not employer or not location:
+            continue
+        options = [
+            b
+            for b in boards.values()
+            if normalized_text(b.employer).casefold() == normalized_text(employer).casefold()
+        ]
+        if len(options) == 1:
+            board = options[0]
+            result[job.id] = {
+                "adapter": board.adapter,
+                "account": board.account.casefold(),
+                "region": board.region,
+                "grant": fingerprint(board.model_dump(mode="json")),
+                "title": title,
+                "location": location,
+                "job": str(job.id),
+            }
     return result
+
+
+def select_postings(target, postings, complete):
+    if target.get("job"):
+
+        def key(text):
+            return normalized_text(text or "").casefold()
+
+        if not complete:
+            return []
+        rows = [
+            p
+            for p in postings
+            if key(p.title) == key(target["title"])
+            and key(target["location"]) in {key(p.location), key(p.city)}
+        ]
+    else:
+        rows = [
+            p
+            for p in postings
+            if (target.get("external_id") and target["external_id"] == p.external_id)
+            or target["url"] == p.source_url
+        ]
+    return rows if len(rows) == 1 else []
 
 
 def states(db, owner, jobs):
@@ -92,7 +146,9 @@ def states(db, owner, jobs):
         count = last.details["attempt"] if same else 0
         if not target:
             state = "retrieval_unavailable"
-            reason = "No authorized feed matches this listing. Paste the full description."
+            reason = (
+                "No permitted source could be matched safely. Add the job description to continue."
+            )
         elif last and last.status in {"running", "queued"}:
             state = "retrieving"
             reason = "Checking the authorized employer feed."
@@ -100,7 +156,11 @@ def states(db, owner, jobs):
             state = "input_required"
             reason = "The feed returned no complete description. Check the listing or paste the full text."
             for source in (last.report or {}).get("sources", {}).values():
-                if source.get("target_missing"):
+                if source.get("limited_listings") or source.get("malformed"):
+                    reason = (
+                        "The feed was incomplete. Confirm the original vacancy before continuing."
+                    )
+                elif source.get("target_missing"):
                     reason = "Listing absent from the authorized feed sample. Paste the full description."
                 elif source.get("status") == "failed":
                     reason = "Employer feed failed. Retry or paste the full description."

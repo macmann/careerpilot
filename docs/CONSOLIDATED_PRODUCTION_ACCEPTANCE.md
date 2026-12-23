@@ -106,3 +106,14 @@ Use the matching disposable PostgreSQL and Redis suites for the first twelve row
 - [ ] Follow the [bounded live model procedure](UX_06_UAT_REMEDIATION.md#live-verification-after-separate-deployment-approval). Record actual ID, spending and outcome for each authorized model. Do not waive evidence or language failures.
 - [ ] Confirm the Jobs view and inline result after reload, logout, a worker restart and a stale profile change. Check that failed runs expose a safe reference, missing employer prevents handoff and a recovered run clears the decision.
 - [ ] Review the deployment's own QA coverage and resource use. Approval requires separate live evidence and resolution of open mandatory checks.
+
+## UX-07 owner acceptance — pending
+
+- [ ] Record the deployed SHA, previous image digests, backup restore test, browser mode, enabled sources and permitted costs. Check the existing data and OAuth grants survived. Verify no application execution was enabled.
+- [ ] Reprocess an approved test CV. Compare each role, responsibility, project, date, skill and language with the source. Check exclusions, conflicting suggestions, replacement CV handling and cross-user isolation.
+- [ ] Use a permitted multi-job alert. Verify title, employer and location separation. Confirm the right board listing, retained source and description, a rejected ambiguous match and a manual fallback. Test a retry batch and edits during retrieval.
+- [ ] Check an approved static JobPosting fixture, denied destination, redirects, expired listing and the optional offline browser when both free and occupied. No employer contact without separate permission.
+- [ ] Compare an explicitly reassessed historical vacancy with its prior evidence. Confirm the upgrade alone did not start bulk inference. Check language, work permission, exclusions, budget stops, consent withdrawal, deduplication and recovery across worker restart.
+- [ ] Verify a strong match with German A1 against mandatory C1 stops. Confirm an unknown permit stays on hold and an incomplete profile is actionable. Review false negatives and false positives on permitted real examples with the owner.
+- [ ] Check English and German explanations, source quotes, current and historical decisions, Home, Jobs, Decisions, application workspace and permitted notifications. Check desktop, laptop and mobile in both themes. Confirm logout, refresh and inline description recovery.
+- [ ] Run authentication and Full QA, resolve blocked modules and measure deployed resource use, service time, cache reuse, actual tokens and cost. Record owner sign-off before closing acceptance.

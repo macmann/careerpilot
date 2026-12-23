@@ -349,7 +349,7 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
     link = "https://boards.greenhouse.io/agent-fixture/jobs/42"
 
     alert = (
-        f"Title: Finance Analyst\nEmployer: Controlled AG\n{link} {link}\n\nTitle: Controller\nEmployer: Other AG\nhttps://linkedin.com/jobs/view/456"
+        "Title: Finance Analyst\nEmployer: Controlled AG\nLocation: Berlin\nhttps://linkedin.com/jobs/view/123 https://linkedin.com/jobs/view/123\n\nTitle: Controller\nEmployer: Other AG\nhttps://linkedin.com/jobs/view/456"
         if uat
         else link + " " + link
     )
@@ -434,6 +434,7 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
                 {
                     "title": "Finance Analyst",
                     "id": 42,
+                    "location": {"name": "Berlin"},
                     "absolute_url": link,
                     "content": SKILL + " " + OPTIONAL + " Cover letter optional.",
                 }
@@ -449,7 +450,7 @@ def test_mail_to_prepared_after_logout(actors, monkeypatch, provider, uat):
     assert c.get(ROOT + "/jobs").json()["total"] == (2 if uat else 1)
     if uat:
         pending = c.get(ROOT + "/agent/action-required").text
-        assert "No authorized feed" in pending and "Other AG" in pending
+        assert "No permitted source" in pending and "Other AG" in pending
         jobs = c.get(ROOT + "/jobs").json()["items"]
         supported = next(j for j in jobs if j["details"]["employer"] == "Controlled AG")
         assert supported["assessment_summary"]["score"] == 95

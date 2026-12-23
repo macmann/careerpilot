@@ -68,7 +68,7 @@ const fields: Record<Provider, string[]> = {
   personio: [...common, "endpoint", "company", "country"],
   rest: [...common, ...rest, "country"], mcp: [...common, ...rest, "search_tool", "detail_tool", "detail_id_parameter", "max_detail_requests"],
   gmail: ["client_id", "mailbox_email", "monitor", "interval_minutes", "lookback_days", "included_labels",
-    "excluded_labels", "senders", "subject_keywords", "max_messages", "max_message_kb",
+    "excluded_labels", "senders", "allow_ai_alert_title_parsing", "subject_keywords", "max_messages", "max_message_kb",
     "recruitment_monitor", "recruitment_interval_minutes", "recruitment_lookback_days",
     "recruitment_max_messages", "recruitment_labels", "recruitment_excluded_labels",
     "recruitment_senders", "recruitment_subjects", "recruitment_automatic_matching", "recruitment_ai", "recruitment_subject_retention_days",
@@ -87,7 +87,7 @@ function IntegrationEditor({ model, provider, record, close, platform = false }:
   const allowedFields = platform
     ? provider === "gmail" ? ["client_id", "daily_limit", "monthly_limit"] : fields[provider]
     : provider === "gmail" ? fields.gmail.filter(key => key === "mailbox_email" || key.startsWith("recruitment_")
-      || ["monitor", "interval_minutes", "lookback_days", "included_labels", "excluded_labels", "senders", "subject_keywords"].includes(key))
+      || ["monitor", "interval_minutes", "lookback_days", "included_labels", "excluded_labels", "senders", "allow_ai_alert_title_parsing", "subject_keywords"].includes(key))
     : [];
   const filtered = { ...model, properties: Object.fromEntries(
     Object.entries(model.properties ?? {}).filter(([key]) => allowedFields.includes(key)),

@@ -84,7 +84,9 @@ def call(op, claims=None, identifier=None, *, payload=None):
                 "/v1/" + op,
                 headers={"x-grant": token},
                 content=raw,
-                timeout=30 if op in {"applicant", "start", "form-open", "form-fill"} else 7,
+                timeout=30
+                if op in {"vacancy-read", "applicant", "start", "form-open", "form-fill"}
+                else 7,
             )
             if response.status_code == 409:
                 raise HTTPException(409, "The browser is busy or the session has ended")

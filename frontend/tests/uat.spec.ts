@@ -128,7 +128,7 @@ test("UX-06 · CV confirmation, feed recovery and inline decisions", async ({
     if (!index) {
       await expect(
         page.getByText(
-          /Extracting job requirements|Checking language requirements|Evaluating professional compatibility/,
+          /Understanding the role|Checking language requirements|Comparing your experience/,
         ),
       ).toBeVisible({ timeout: 25000 });
       await capture("06-progress-dark");
@@ -145,7 +145,7 @@ test("UX-06 · CV confirmation, feed recovery and inline decisions", async ({
     else await expect(button("Retry assessment")).toBeVisible();
     if (index === 1)
       await expect(
-        page.locator("li").filter({ hasText: /^Skipped language$/ }),
+        page.getByText("A mandatory language requirement is not met."),
       ).toBeVisible();
     await capture("07-" + index + "-dark");
     await theme("Light");
@@ -153,5 +153,262 @@ test("UX-06 · CV confirmation, feed recovery and inline decisions", async ({
     await capture("08-" + index + "-light-mobile");
     await page.setViewportSize({ width: 1366, height: 900 });
     await theme("Dark");
+  }
+});
+
+test("UX-07 · synthetic vacancy visual contracts", async ({
+  page,
+  baseURL,
+}) => {
+  const email = process.env.UAT_TEST_EMAIL,
+    password = process.env.PRIVATE_TEST_PASSWORD,
+    folder = process.env.UX_SCREENSHOTS;
+  test.skip(
+    !email ||
+      !password ||
+      !baseURL?.startsWith("https://localhost:") ||
+      !folder,
+    "Local synthetic workspace only",
+  );
+  test.setTimeout(360000);
+  expect(
+    (
+      await page.request.post("/api/v1/auth/login", {
+        headers: { origin: baseURL! },
+        data: { email, password },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  const id = "30000000-0000-4000-8000-000000000007";
+  const stamp = "2026-03-16T08:00:00Z";
+  const original =
+    "About the role\nHelp industrial teams turn earth observation data into practical decisions. You will work with our Bremen team to launch services across Europe.\n\nResponsibilities\n• Own the product roadmap and measure customer outcomes.\n• Lead discovery with customers and engineering.\n• Deliver AI solutions with multidisciplinary teams.\n\nRequirements\n1. Five years in product management\n2. German C1 and professional English\n\nBenefits\nFlexible hours and a learning budget.";
+  const coverage = {
+    counts: {
+      employment: 3,
+      skills: 12,
+      projects: 2,
+      achievements: 4,
+      education: 1,
+    },
+    excluded: 0,
+    profile_version: 7,
+    cv_version: 2,
+    updated: stamp,
+  };
+  let state = "";
+  await page.route("**/api/v1/jobs/" + id + "**", async (route) => {
+    const before = ["waiting", "retrieving", "missing", "editing"].includes(
+      state,
+    );
+    const low = state === "low",
+      provisional = state === "provisional",
+      failed = state === "failure",
+      language = state === "language";
+    const outcome = low
+      ? "skipped_low_match"
+      : language
+        ? "skipped_language"
+        : provisional
+          ? "requires_review"
+          : "qualified";
+    const score = low ? 38 : provisional ? 50 : 92;
+    const active = state === "progress",
+      current = !before && !active && state !== "ready";
+    const job = {
+      id,
+      created_at: stamp,
+      last_seen_at: stamp,
+      state: before ? "details_pending" : "pending_assessment",
+      availability: "active",
+      automatic_retrieval: state === "waiting",
+      candidate_status: before
+        ? state === "retrieving"
+          ? "finding_job_details"
+          : state === "waiting"
+            ? "ready_for_retrieval"
+            : "job_description_needed"
+        : active
+          ? "assessing"
+          : failed
+            ? "assessment_failed"
+            : !current
+              ? "ready_for_assessment"
+              : low || language
+                ? "not_qualified"
+                : provisional
+                  ? "needs_confirmation"
+                  : "qualified",
+      details: {
+        title: "Product Manager – Satellite Monitoring Systems",
+        employer: "Orbit Systems",
+        location: "Bremen",
+        work_arrangement: "Hybrid",
+        employment_type: "Full-time",
+        posted: "2026-03-15",
+        country: "Germany",
+      },
+      sources: [
+        {
+          id,
+          source: "linkedin",
+          details: { source_url: "https://example.invalid/job" },
+          created_at: stamp,
+          last_seen_at: stamp,
+        },
+      ],
+      history: [],
+      versions: [],
+      decision: {},
+      enrichment: before
+        ? {
+            state:
+              state === "waiting"
+                ? "retrieval_available"
+                : state === "retrieving"
+                  ? "retrieving"
+                  : "input_required",
+            reason:
+              state === "retrieving"
+                ? "Checking the authorized employer feed."
+                : "The listing could not be verified. Add the full description to continue.",
+          }
+        : {},
+      description: before
+        ? null
+        : { id, original, metadata: { method: "feed", complete: true } },
+    };
+    const result = failed
+      ? { error: "The provider returned an incomplete response. Try again." }
+      : {
+          outcome,
+          score,
+          threshold: 75,
+          method: "ux07.1",
+          provisional,
+          coverage: provisional
+            ? { ...coverage, excluded: 11, incomplete: true }
+            : coverage,
+          professional_gate: low ? "fail" : provisional ? "review" : "pass",
+          language: {
+            status: language ? "fail" : "pass",
+            requirements: [
+              {
+                id: "L1",
+                language: "German",
+                level: "C1",
+                description: "German C1",
+                necessity: "mandatory",
+                result: language ? "fail" : "pass",
+              },
+            ],
+          },
+          additional: {
+            status: "pass",
+            requirements: [
+              {
+                id: "G1",
+                description: "Work authorization",
+                necessity: "mandatory",
+                result: "pass",
+              },
+            ],
+          },
+          categories: {
+            experience: {
+              score,
+              explanation:
+                "Product ownership and launch experience across three roles.",
+            },
+          },
+          configured_weights: { experience: 30 },
+          effective_weights: { experience: 100 },
+          matches: [
+            "Product roadmaps",
+            "Customer discovery",
+            "AI solution delivery",
+            "Satellite monitoring",
+          ].map((description, i) => ({
+            requirement: { id: String(i), description, necessity: "mandatory" },
+            status:
+              i === 3 || (provisional && i > 0)
+                ? "insufficient"
+                : low
+                  ? "partial"
+                  : "matched",
+            candidate_ids: [],
+            explanation: description,
+          })),
+        };
+    const detail = {
+      current,
+      coverage,
+      verified_languages: [{ name: "German", level: language ? "A1" : "C1" }],
+      artifacts: {},
+      run: active
+        ? { id, status: "running", stage: "professional-assessment" }
+        : null,
+      decision: current ? { id, result, created_at: stamp, outcome } : null,
+    };
+    await route.fulfill({
+      json: route.request().url().endsWith("/assessment-history")
+        ? []
+        : route.request().url().endsWith("/assessment")
+          ? detail
+          : job,
+    });
+  });
+  for (const key of [
+    "waiting",
+    "retrieving",
+    "missing",
+    "editing",
+    "ready",
+    "progress",
+    "eligible",
+    "language",
+    "low",
+    "provisional",
+    "failure",
+    "advanced",
+    "description",
+  ]) {
+    state = key;
+    await page.goto("/jobs/" + id);
+    await expect(page.locator(".vacancy-title")).toBeVisible({
+      timeout: 20000,
+    });
+    if (key === "editing")
+      await page.getByRole("button", { name: "Add job description" }).click();
+    if (!["waiting", "retrieving", "missing", "editing"].includes(key))
+      await expect(page.locator(".fit-panel h2")).toBeVisible();
+    if (key === "advanced")
+      await page.getByText("Assessment details", { exact: true }).click();
+    for (const theme of ["Light", "Dark"]) {
+      await page.getByLabel("Account menu", { exact: true }).click();
+      await page.getByRole("button", { name: theme, exact: true }).click();
+      await page.keyboard.press("Escape");
+      for (const width of [1440, 1280, 390]) {
+        await page.setViewportSize({
+          width,
+          height: width === 390 ? 844 : 920,
+        });
+        await page.evaluate(() => document.fonts.ready);
+        if (key === "description")
+          await page
+            .locator(".vacancy-copy")
+            .evaluate((node) => node.scrollIntoView());
+        else await page.evaluate(() => window.scrollTo(0, 0));
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          key,
+        ).toBeLessThanOrEqual(width);
+        await page.screenshot({
+          path: folder + "/ux07-" + key + "-" + theme + "-" + width + ".png",
+          fullPage: key !== "description",
+          animations: "disabled",
+        });
+      }
+    }
   }
 });

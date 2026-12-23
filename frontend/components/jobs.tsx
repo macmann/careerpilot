@@ -20,7 +20,7 @@ type JobFields = {language_requirements?:string;
   source_url?: string; application_url?: string; application_method?: string;
   requisition?: string; ats?: string; posted?: string; expires?: string;
 };
-type Vacancy = {retrieval?:string;processing?:string;
+type Vacancy = {candidate_status?:string;retrieval?:string;processing?:string;
   id: string; details: JobFields; state: string; availability: string; created_at: string;
   last_seen_at: string; platforms?: string[];
   assessment_summary?: { state: string; score: number | null; threshold: number | null; language: string | null }; decision: { reason?: string; application?: {
@@ -31,7 +31,7 @@ type Description = {
   id: string; original: string; checksum: string; created_at: string;
   metadata: { complete: boolean; language?: string; method: string };
 };
-type JobDetail = Vacancy & {enrichment?:{state:string;reason:string};
+type JobDetail = Vacancy & {automatic_retrieval?:boolean;execution?:{id:string;state:string};enrichment?:{state:string;reason:string};
   description: Description | null; threshold: number | null;
   versions: { id: string; created_at: string; metadata: Description["metadata"] }[];
   sources: { id: string; source: string; details: JobFields; created_at: string; last_seen_at: string }[];
@@ -213,6 +213,7 @@ function ImportJobs({ onImported }: { onImported: (id: string) => void }) {
 }
 
 function VacancyList({ onImport }: { onImport: () => void }) {
+  const batch=useWrite<{count:number}>();
   const [focus,setFocus]=useState("");
   const [filter, setFilter] = useState("");
   const [offset, setOffset] = useState(0);
@@ -267,12 +268,32 @@ function VacancyList({ onImport }: { onImport: () => void }) {
           <button type="button" className="button" onClick={onImport}>Import a vacancy</button></>}
     </div>}
     <label>Focus on this page<select value={focus} onChange={event=>setFocus(event.target.value)}><option value="">All vacancies</option><option value="qualified">Qualified</option><option value="actionable">Needs attention</option></select></label>
+      {list.data?.items.some(
+        (j) =>
+          j.retrieval &&
+          !["retrieval_unavailable", "retrieving"].includes(j.retrieval),
+      ) && (
+        <button
+          className="button"
+          disabled={batch.isPending}
+          onClick={() => batch.mutate({ path: "/jobs/retry-incomplete" })}
+        >
+          Retry incomplete vacancies · up to 10 from one source
+        </button>
+      )}
+      {batch.data && (
+        <p role="status">
+          Queued {batch.data.count} for retrieval. Check progress in discovery
+          history.
+        </p>
+      )}
+      <Feedback error={batch.error} />
     <ul className="record-list">{list.data?.items.filter(job=>!focus || (focus==="qualified"?job.assessment_summary?.state==="qualified":(!job.details.employer || ["retrieval_unavailable","input_required","assessment_failed","requires_review","preference_review"].includes(job.retrieval??job.assessment_summary?.state??job.state)))).map(job => <li className="phase-record job-card" key={job.id}>
       <Link className="text-link" href={`/jobs/${job.id}`}>{job.details.title || "Untitled vacancy"}</Link>
       <p>{[job.details.employer, job.details.location ?? job.details.city, job.details.employment_type,
         job.details.work_arrangement].filter(Boolean).join(" · ")}</p>
       <div className="job-signals">
-        <StatusBadge>{title(job.processing??job.retrieval??job.assessment_summary?.state ?? job.state)}</StatusBadge>
+        <StatusBadge>{title(job.candidate_status??job.processing??job.retrieval??job.assessment_summary?.state ?? job.state)}</StatusBadge>
         {!job.details.employer&&<StatusBadge>Employer missing</StatusBadge>}
         {job.assessment_summary?.score != null && <span className="match-signal">
           <span>{job.assessment_summary.score}% professional match</span>
@@ -419,11 +440,48 @@ export function DiscoveredJobs() {
   </div>;
 }
 
+function OriginalDescription({ text }: { text: string }) {
+  const blocks = text.split(/\r?\n/);
+  return (
+    <article className="vacancy-copy">
+      {blocks.map((raw, i) => {
+        const line = raw.trim();
+        if (!line) return null;
+        if (/^([•*–-]|\d+[.)])\s/.test(line))
+          return (
+            <div key={i} className="vacancy-point">
+              {line}
+            </div>
+          );
+        if (
+          line.length < 80 &&
+          (/:$/.test(line) ||
+            /^(responsibilities|requirements|qualifications|benefits|about (us|the role)|your profile|deine aufgaben|ihr profil|wir bieten|anforderungen)$/i.test(
+              line,
+            ))
+        )
+          return <h3 key={i}>{line}</h3>;
+        return <p key={i}>{line}</p>;
+      })}
+    </article>
+  );
+}
+
 export function VacancyDetails({ id }: { id: string }) {
-  const job = useRead<JobDetail>(`/jobs/${id}`,6000);
+  const locale = useQuery({
+    queryKey: ["/settings"],
+    queryFn: () => api<{ locale: string }>("/settings"),
+  });
+  const de = locale.data?.locale?.startsWith("de") ?? false;
+  const t = (en: string, german: string) => (de ? german : en);
+  const job = useRead<JobDetail>(`/jobs/${id}`, 6000);
   const write = useWrite<{ id?: string }>();
   const [selectedVersion, setSelectedVersion] = useState("");
-  const version = useRead<Description>(`/jobs/${id}/versions/${selectedVersion}`, undefined, !!selectedVersion);
+  const version = useRead<Description>(
+    `/jobs/${id}/versions/${selectedVersion}`,
+    undefined,
+    !!selectedVersion,
+  );
   const [editing, setEditing] = useState(false);
   const [markApplied, setMarkApplied] = useState(false);
   const router = useRouter();
@@ -431,94 +489,475 @@ export function VacancyDetails({ id }: { id: string }) {
   const description = selectedVersion ? version.data : data?.description;
   const destination = data?.details.application_url;
   const details = data?.details;
-  return <div className="phase-content">
-    <Link className="text-link" href="/jobs">Back to discovered jobs</Link>
-    <Feedback error={job.error ?? write.error} waiting={job.isPending} saved={write.isSuccess} />
-    {data && details && <>
-      <div className="page-heading"><div><h1>{details.title || "Untitled vacancy"}</h1>
-        <p>{[details.employer, details.location || details.city, title(data.state), title(data.availability)].filter(Boolean).join(" · ")}</p></div></div>
-      <SectionPanel title="Vacancy details"><dl className="job-stats">
-        <div><dt>First discovered</dt><dd>{date(data.created_at)}</dd></div>
-        <div><dt>Last seen</dt><dd>{date(data.last_seen_at)}</dd></div>
-        {Object.entries({ posted: details.posted, expires: details.expires, employment_type: details.employment_type,
-          language_requirements:details.language_requirements,work_arrangement: details.work_arrangement, country: details.country, requisition: details.requisition,
-          ats: details.ats, application_method: details.application_method, salary: details.salary_min !== undefined && details.salary_min !== null
-            ? [details.salary_min, details.salary_max, details.currency, details.salary_period].filter(Boolean).join(" · ") : null })
-          .filter(([, value]) => value).map(([field, value]) => <div key={field}><dt>{title(field)}</dt><dd>{value}</dd></div>)}
-      </dl>
-      {destination && <a className="text-link" href={destination} target="_blank" rel="noreferrer">Open application destination</a>}
-      {data.decision.application && <p>Previously applied on {data.decision.application.applied_on} · {title(data.decision.application.outcome)}
-        {data.decision.application.notes && ` · ${data.decision.application.notes}`}</p>}
-      {data.decision.reason && <p>{data.decision.reason}</p>}
-      </SectionPanel>
-      <JobAssessment jobId={id} employer={details.employer}/>
-      <SectionPanel title="Job description">
-        {data.enrichment?.reason&&<p role="status" className="notice">{title(data.enrichment.state)} · {data.enrichment.reason}</p>}
-        {!details.employer&&<p>Employer missing. You can match a complete description before confirming the employer.</p>}
-        {data.versions.length > 1 && <label>JD revision<select value={selectedVersion} onChange={event => setSelectedVersion(event.target.value)}>
-          <option value="">Selected for assessment</option>
-          {data.versions.map(row => <option key={row.id} value={row.id}>{date(row.created_at)} · {title(row.metadata.method)}</option>)}
-        </select></label>}
-        <Feedback error={version.error} waiting={!!selectedVersion && version.isPending} />
-        {description ? <><p>{description.metadata.complete ? "Complete" : "Incomplete"} · {title(description.metadata.method)}
-          {description.metadata.language && ` · ${description.metadata.language}`}</p>
-          <div className="job-description">{description.original}</div></> : <p className="muted">Add the vacancy description to prepare it for assessment.</p>}
-        <div className="phase-actions">
-          {data.sources.length > 0 && <button className="button" onClick={() => setEditing(!editing)}>Edit job details</button>}
-          {(data.enrichment?.state || data.sources.some(item => ["greenhouse", "lever"].includes(item.source))) &&
-            <button className="button" disabled={write.isPending||data.enrichment?.state==="retrieving"} onClick={() => data.enrichment?.state==="retrieval_unavailable"?setEditing(true):write.mutate({
-              path: `/jobs/${id}/refresh`,
-            })}>{data.enrichment?.state?"Retrieve job details":"Refresh from employer feed"}</button>}
-        </div>
-        {editing && <form className="form" onSubmit={event => {
-          event.preventDefault();
-          const fields = postingData(event.currentTarget);
-          write.mutate({ path: `/jobs/${id}/edit`, data: fields }, { onSuccess: () => setEditing(false) });
-        }}>
-          <p>Paste a complete description. Labeled details such as Company, Location and Employment type fill empty fields on save.</p>
-          <PostingFields initial={{ ...details, ...{ source_url: data.sources[0]?.details.source_url } }} jd={data.description} lockedSource />
-          <button className="button primary" disabled={write.isPending}>Save vacancy</button>
-        </form>}
-      </SectionPanel>
-      <SectionPanel title="Source listings">
-        <ul className="record-list">{data.sources.map(source => <li className="phase-record" key={source.id}>
-          <strong>{title(source.source)}</strong>{source.details.publisher && ` · ${source.details.publisher}`}
-          <p>First seen {date(source.created_at)} · Last seen {date(source.last_seen_at)}</p>
-          <div className="phase-actions">{source.details.source_url && <a className="text-link" href={source.details.source_url}
-            target="_blank" rel="noreferrer">Open original listing</a>}
-            {data.sources.length > 1 && <button className="button" disabled={write.isPending} onClick={() => write.mutate({
-              path: `/jobs/${id}/separate`, data: { listing_id: source.id },
-            }, { onSuccess: result => { if (result.id) router.push(`/jobs/${result.id}`); } })}>Separate listing</button>}
+  const source = data?.sources.find((s) => s.details.source_url)?.details
+    .source_url;
+  const info = data?.enrichment;
+  const available = ["retrieval_available", "retry_pending"].includes(
+    info?.state ?? "",
+  );
+  const automatic = available && data?.automatic_retrieval;
+  const retrieving = info?.state === "retrieving";
+  const refresh = () => write.mutate({ path: `/jobs/${id}/refresh` });
+  return (
+    <div className="phase-content vacancy-view">
+      <Link className="text-link" href="/jobs">
+        Back to discovered jobs
+      </Link>
+      <Feedback
+        error={job.error ?? write.error}
+        waiting={job.isPending}
+        saved={write.isSuccess}
+      />
+      {data && details && (
+        <>
+          <header className="vacancy-title">
+            <div>
+              <h1>
+                {details.title || t("Untitled vacancy", "Stelle ohne Titel")}
+              </h1>
+              <p>
+                {[
+                  details.employer,
+                  details.location || details.city,
+                  details.work_arrangement,
+                  details.employment_type,
+                ]
+                  .filter((v) => v && v !== "unknown")
+                  .join("  ·  ")}
+              </p>
+              {source && (
+                <a
+                  href={source}
+                  className="text-link"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t("Open original vacancy", "Originalanzeige öffnen")} ↗
+                </a>
+              )}
+            </div>
+            <StatusBadge>
+              {title(data.candidate_status ?? data.state)}
+            </StatusBadge>
+          </header>
+          <div className="vacancy-layout">
+            <div className="phase-content">
+              {data.execution && (
+                <Link
+                  className="button primary"
+                  href={`/applications?application=${data.execution.id}`}
+                >
+                  View application
+                </Link>
+              )}
+              {info?.state ? (
+                <section className="panel phase-panel">
+                  <div className="fit-intro" role="status">
+                    <Sparkles size={30} />
+                    <div>
+                      <small>
+                        JobRovo · {t("Vacancy discovered", "Stelle gefunden")}
+                      </small>
+                      <h2>
+                        {retrieving
+                          ? t(
+                              "Finding job details",
+                              "Stellendetails werden gesucht",
+                            )
+                          : automatic
+                            ? t(
+                                "Waiting for automatic retrieval",
+                                "Automatischer Abruf vorgemerkt",
+                              )
+                            : available
+                              ? t(
+                                  "Find the job description",
+                                  "Stellenbeschreibung abrufen",
+                                )
+                              : t(
+                                  "Job description needed",
+                                  "Stellenbeschreibung erforderlich",
+                                )}
+                      </h2>
+                      <p>
+                        {automatic
+                          ? t(
+                              "Your agent will check the employer feed on its next available run.",
+                              "Der Agent prüft die Quelle beim nächsten Lauf.",
+                            )
+                          : info.reason}
+                      </p>
+                    </div>
+                  </div>
+                  {!retrieving && !automatic && (
+                    <div className="phase-actions">
+                      {available && (
+                        <button
+                          className="button primary"
+                          disabled={write.isPending}
+                          onClick={refresh}
+                        >
+                          {t("Retrieve job details", "Details abrufen")}
+                        </button>
+                      )}
+                      <button
+                        className={available ? "button" : "button primary"}
+                        onClick={() => setEditing(!editing)}
+                      >
+                        {editing
+                          ? t("Cancel", "Abbrechen")
+                          : t(
+                              "Add job description",
+                              "Stellenbeschreibung hinzufügen",
+                            )}
+                      </button>
+                      {info.state === "input_required" && (
+                        <button
+                          className="button"
+                          disabled={write.isPending}
+                          onClick={refresh}
+                        >
+                          {t("Retry retrieval", "Erneut abrufen")}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+              ) : (
+                <JobAssessment jobId={id} employer={details.employer} de={de} />
+              )}
+              {editing && (
+                <form
+                  className="panel form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    write.mutate(
+                      {
+                        path: `/jobs/${id}/edit`,
+                        data: postingData(event.currentTarget),
+                      },
+                      { onSuccess: () => setEditing(false) },
+                    );
+                  }}
+                >
+                  {info?.state ? (
+                    <>
+                      <label>
+                        Job title
+                        <input
+                          required
+                          name="title"
+                          defaultValue={details.title}
+                        />
+                      </label>
+                      <label>
+                        Employer (optional)
+                        <input
+                          name="employer"
+                          defaultValue={details.employer}
+                        />
+                      </label>
+                      <label>
+                        Job description
+                        <textarea
+                          required
+                          autoFocus
+                          name="description"
+                          rows={10}
+                          minLength={40}
+                          maxLength={45000}
+                          defaultValue={data.description?.original}
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <PostingFields
+                      initial={{
+                        ...details,
+                        source_url: data.sources[0]?.details.source_url,
+                      }}
+                      jd={data.description}
+                      lockedSource
+                    />
+                  )}
+                  <button className="button primary" disabled={write.isPending}>
+                    Save vacancy
+                  </button>
+                </form>
+              )}
+              {description && !editing && (
+                <SectionPanel
+                  title={
+                    description.metadata.complete
+                      ? t("Job description", "Stellenbeschreibung")
+                      : t("Description excerpt", "Auszug")
+                  }
+                >
+                  {data.versions.length > 1 && (
+                    <label>
+                      JD revision
+                      <select
+                        value={selectedVersion}
+                        onChange={(event) =>
+                          setSelectedVersion(event.target.value)
+                        }
+                      >
+                        <option value="">Selected for assessment</option>
+                        {data.versions.map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {date(row.created_at)} ·{" "}
+                            {title(row.metadata.method)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <Feedback
+                    error={version.error}
+                    waiting={!!selectedVersion && version.isPending}
+                  />
+                  <OriginalDescription text={description.original} />
+                </SectionPanel>
+              )}
+            </div>
+            <aside className="phase-content">
+              {!details.employer && (
+                <p className="notice">
+                  You can assess this role now if the description is complete.
+                  Confirm the employer before preparing documents.
+                </p>
+              )}
+              <section className="panel">
+                <h3>{t("Vacancy details", "Stellendetails")}</h3>
+                <dl className="job-stats">
+                  <div>
+                    <dt>First discovered</dt>
+                    <dd>{date(data.created_at)}</dd>
+                  </div>
+                  <div>
+                    <dt>Last seen</dt>
+                    <dd>{date(data.last_seen_at)}</dd>
+                  </div>
+                  {Object.entries({
+                    posted: details.posted,
+                    expires: details.expires,
+                    language_requirements: details.language_requirements,
+                    country: details.country,
+                    requisition: details.requisition,
+                    ats: details.ats,
+                    application_method:
+                      details.application_method === "unknown"
+                        ? null
+                        : details.application_method,
+                    salary:
+                      details.salary_min !== undefined &&
+                      details.salary_min !== null
+                        ? [
+                            details.salary_min,
+                            details.salary_max,
+                            details.currency,
+                            details.salary_period,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : null,
+                  })
+                    .filter(([, value]) => value)
+                    .map(([field, value]) => (
+                      <div key={field}>
+                        <dt>{title(field)}</dt>
+                        <dd>{value}</dd>
+                      </div>
+                    ))}
+                </dl>
+                {destination && (
+                  <a
+                    className="text-link"
+                    href={destination}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open application destination
+                  </a>
+                )}
+                {data.decision.application && (
+                  <p>
+                    Previously applied on {data.decision.application.applied_on}{" "}
+                    · {title(data.decision.application.outcome)}
+                    {data.decision.application.notes &&
+                      ` · ${data.decision.application.notes}`}
+                  </p>
+                )}
+                {data.decision.reason && <p>{data.decision.reason}</p>}
+              </section>
+              <section className="panel phase-panel">
+                <details>
+                  <summary>{t("Vacancy actions", "Aktionen")}</summary>
+                  {!info?.state && data.sources.length > 0 && (
+                    <div className="phase-actions">
+                      <button
+                        className="button"
+                        onClick={() => setEditing(!editing)}
+                      >
+                        {editing ? "Cancel" : "Edit job details"}
+                      </button>
+                      {data.sources.some((item) =>
+                        ["greenhouse", "lever"].includes(item.source),
+                      ) && (
+                        <button
+                          className="button"
+                          disabled={write.isPending}
+                          onClick={refresh}
+                        >
+                          Refresh from employer feed
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!["applied", "requires_review"].includes(data.state) && (
+                    <div className="phase-actions">
+                      <button
+                        className="button"
+                        disabled={write.isPending}
+                        onClick={() => {
+                          const skipping = data.state !== "skipped_manual";
+                          const reason = skipping
+                            ? window.prompt("Optional reason for skipping", "")
+                            : "";
+                          if (reason !== null)
+                            write.mutate({
+                              path: `/jobs/${id}/${skipping ? "skip" : "restore"}`,
+                              data: { reason },
+                            });
+                        }}
+                      >
+                        {data.state === "skipped_manual"
+                          ? "Restore vacancy"
+                          : "Skip vacancy"}
+                      </button>
+                      {data.description?.metadata.complete ? (
+                        <button
+                          className="button"
+                          disabled={write.isPending}
+                          onClick={() =>
+                            write.mutate({
+                              path: `/jobs/${id}/request-assessment`,
+                              data: {},
+                            })
+                          }
+                        >
+                          Request future assessment
+                        </button>
+                      ) : null}
+                      <button
+                        className="button"
+                        onClick={() => setMarkApplied(!markApplied)}
+                      >
+                        Mark as previously applied
+                      </button>
+                    </div>
+                  )}
+                  {markApplied && (
+                    <form
+                      className="form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        write.mutate(
+                          {
+                            path: `/jobs/${id}/applied`,
+                            data: saveFields(event.currentTarget),
+                          },
+                          {
+                            onSuccess: () => setMarkApplied(false),
+                          },
+                        );
+                      }}
+                    >
+                      <label>
+                        Application date
+                        <input type="date" name="applied_on" required />
+                      </label>
+                      <label>
+                        Notes
+                        <textarea name="notes" rows={3} maxLength={2500} />
+                      </label>
+                      <button
+                        className="button primary"
+                        disabled={write.isPending}
+                      >
+                        Save previous application
+                      </button>
+                    </form>
+                  )}
+                </details>
+                <details>
+                  <summary>{t("Source listings", "Quellen")}</summary>
+                  <ul className="record-list">
+                    {data.sources.map((source) => (
+                      <li className="phase-record" key={source.id}>
+                        <strong>{title(source.source)}</strong>
+                        {source.details.publisher &&
+                          ` · ${source.details.publisher}`}
+                        <p>
+                          First seen {date(source.created_at)} · Last seen{" "}
+                          {date(source.last_seen_at)}
+                        </p>
+                        <div className="phase-actions">
+                          {source.details.source_url && (
+                            <a
+                              className="text-link"
+                              href={source.details.source_url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Open original listing
+                            </a>
+                          )}
+                          {data.sources.length > 1 && (
+                            <button
+                              className="button"
+                              disabled={write.isPending}
+                              onClick={() =>
+                                write.mutate(
+                                  {
+                                    path: `/jobs/${id}/separate`,
+                                    data: { listing_id: source.id },
+                                  },
+                                  {
+                                    onSuccess: (result) => {
+                                      if (result.id)
+                                        router.push(`/jobs/${result.id}`);
+                                    },
+                                  },
+                                )
+                              }
+                            >
+                              Separate listing
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+                <details>
+                  <summary>{t("Processing history", "Verlauf")}</summary>
+                  <ul className="record-list">
+                    {data.history.map((row) => (
+                      <li key={row.id} className="phase-record">
+                        <strong>{title(row.event)}</strong> ·{" "}
+                        {date(row.created_at)}
+                        {typeof row.details.reason === "string" &&
+                          row.details.reason && <p>{row.details.reason}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </section>
+            </aside>
           </div>
-        </li>)}</ul>
-      </SectionPanel>
-
-      <SectionPanel title="Vacancy actions">
-        {!["applied", "requires_review"].includes(data.state) && <div className="phase-actions">
-          <button className="button" disabled={write.isPending} onClick={() => {
-            const skipping = data.state !== "skipped_manual";
-            const reason = skipping ? window.prompt("Optional reason for skipping", "") : "";
-            if (reason !== null) write.mutate({ path: `/jobs/${id}/${skipping ? "skip" : "restore"}`, data: { reason } });
-          }}>{data.state === "skipped_manual" ? "Restore vacancy" : "Skip vacancy"}</button>
-          {data.description?.metadata.complete?<button className="button" disabled={write.isPending}
-            onClick={() => write.mutate({ path: `/jobs/${id}/request-assessment`, data: {} })}>Request future assessment</button>:<p>Complete the job details above to enable assessment.</p>}
-          <button className="button" onClick={() => setMarkApplied(!markApplied)}>Mark as previously applied</button>
-        </div>}
-        {markApplied && <form className="form" onSubmit={event => {
-          event.preventDefault();
-          write.mutate({ path: `/jobs/${id}/applied`, data: saveFields(event.currentTarget) }, {
-            onSuccess: () => setMarkApplied(false),
-          });
-        }}>
-          <label>Application date<input type="date" name="applied_on" required /></label>
-          <label>Notes<textarea name="notes" rows={3} maxLength={2500} /></label>
-          <button className="button primary" disabled={write.isPending}>Save previous application</button>
-        </form>}
-      </SectionPanel>
-      <SectionPanel title="Processing history"><ul className="record-list">{data.history.map(row => <li key={row.id} className="phase-record">
-        <strong>{title(row.event)}</strong> · {date(row.created_at)}
-        {typeof row.details.reason === "string" && row.details.reason && <p>{row.details.reason}</p>}
-      </li>)}</ul></SectionPanel>
-    </>}
-  </div>;
+        </>
+      )}
+    </div>
+  );
 }

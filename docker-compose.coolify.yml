@@ -10,6 +10,7 @@ x-backend: &backend
   init: true
   security_opt: ["no-new-privileges:true"]
   environment: &backend-env
+    JOBROVO_PUBLIC_LISTINGS: ${JOBROVO_PUBLIC_LISTINGS:-}
     LEVER_CONNECT: ${LEVER_CONNECT:-false}
     LEVER_VERIFIED: ${LEVER_VERIFIED:-false}
     LEVER_TRANSFER: ${LEVER_TRANSFER:-false}
