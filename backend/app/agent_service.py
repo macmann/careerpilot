@@ -320,6 +320,8 @@ def advance(db, actor, owner, agent):
         .limit(100)
     ).mappings()
     profile = assessment_store.profile_inputs(db, owner)
+    if profile["coverage"]["cv_analysis_pending"]:
+        return
     for job in rows:
         inputs = assessment_store.current_inputs(db, owner, job, profile=profile)
         result = assessment_store.view(db, owner, job, inputs)

@@ -246,6 +246,14 @@ def process(identifier):
         )
         if not run:
             return
+        log.info(
+            "assessment.started",
+            extra={
+                "execution_id": run.id,
+                "correlation_id": run.correlation_id,
+                "operation": run.run_type,
+            },
+        )
         row = (
             db.execute(
                 sa.select(assessment_runs).where(
@@ -394,6 +402,15 @@ def process(identifier):
         )
         if changed:
             audit(db, run.correlation_id, f"assessment.{status}", "execution", run, identifier)
+        log.info(
+            "assessment.finished",
+            extra={
+                "execution_id": run.id,
+                "correlation_id": run.correlation_id,
+                "stage": status,
+                "duration_ms": report["duration_ms"],
+            },
+        )
     if status in {"completed", "partially_completed"}:
         from app.document_worker import auto_prepare
 

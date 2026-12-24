@@ -1,4 +1,5 @@
 "use client";
+import { CVModelSettings, ProcessingDiagnostics } from "./processing-diagnostics";
 import { VacancySearch } from "./vacancy-search";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -419,6 +420,7 @@ function Administration() {
       { id: "policies", label: "Policies and limits", content: <PlatformPolicies /> },
       { id: "usage", label: "Usage and costs", content: <><PlatformOverview /><DomainSettings domain="ai-budgets" title="Global AI budgets and pricing" /></> },
       { id: "operations", label: "Operations", content: <><div className="section-row"><RunAction /><Link className="text-link" href="/executions">Activity history</Link></div><AdministrationHealth /><ScheduleEditor /><Panel title="Audit events"><AuditList /></Panel></> },
+      { id: "processing", label: "Processing failures", content: <ProcessingDiagnostics /> },
       { id: "debug", label: "Debug and QA", content: <QACenter /> },
     ]} />
   </>;
@@ -461,6 +463,7 @@ export function Section({ section }: { section: string }) {
         { id: "schedule", label: "Automation plan", content: <PreferencesEditor automation /> },
         { id: "notifications", label: "Notifications", content: <><p className="muted">Manage decision alerts, recruitment updates, summaries and quiet hours. Workspace notifications are in General.</p><TelegramSettings /></> },
         { id: "vacancy-search", label: "Job description search", content: <VacancySearch advanced /> },
+        { id: "cv-analysis", label: "CV analysis", content: <CVModelSettings /> },
         { id: "agent-policy", label: "Agent policy", description: "Choose an operating mode, schedule and workload limits for the agent.",
           content: <AgentPanel settings /> },
         { id: "job-preferences", label: "Job preferences", description: "Define the roles and conditions the agent should look for when reviewing jobs.",

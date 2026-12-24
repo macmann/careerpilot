@@ -43,6 +43,8 @@ WAIT = {
     "form_queued",
 }
 LABELS = {
+    "cv_fact_review": "Review CV suggestions",
+    "vacancy_descriptions": "Complete job descriptions",
     "search_budget": "Review search budget",
     "search_configuration": "Check search settings",
     "search_rate_limit": "Search temporarily limited",
@@ -121,9 +123,13 @@ def additional(db, actor, owner):
             "reason": "Your agent is handling this work in the background.",
             "href": "/agent",
         }
+    cv_facts = {}
     for row in db.execute(
         sa.select(facts).where(scope(facts, owner), facts.c.status == "pending")
     ).mappings():
+        if row.cv_id:
+            cv_facts[row.cv_id] = cv_facts.get(row.cv_id, 0) + 1
+            continue
         yield {
             "id": row.id,
             "state": "fact_review",
@@ -133,6 +139,15 @@ def additional(db, actor, owner):
             "section": row.section,
             "proposal": row.value,
             "_basis": str(row.updated_at),
+        }
+    for cv_id, count in cv_facts.items():
+        yield {
+            "id": cv_id,
+            "code": "cv_fact_review",
+            "state": "fact_review",
+            "title": "Review CV suggestions",
+            "reason": f"Review {count} suggested facts before they can support matching.",
+            "href": "/setup",
         }
     for row in db.execute(
         sa.select(fact_evidence, library_documents.c.title)
@@ -255,6 +270,22 @@ def project(db, actor, owner, items):
     items.extend(additional(db, actor, owner))
     saved = candidate_snapshot(db, owner, screening.DOMAIN)
     result = {}
+    missing = [
+        i for i in items if i.get("code") == "details_pending" and i["href"].startswith("/jobs/")
+    ]
+    if len(missing) > 1:
+        items = [i for i in items if i not in missing]
+        items.append(
+            {
+                "id": owner,
+                "code": "vacancy_descriptions",
+                "state": "details_pending",
+                "title": "Vacancies missing descriptions",
+                "reason": "Review a vacancy or retry approved sources from Jobs.",
+                "href": "/jobs",
+                "affected": missing,
+            }
+        )
     for item in items:
         state = item["state"]
         if state.startswith("form_"):
@@ -344,6 +375,12 @@ def project(db, actor, owner, items):
         if item.pop("_expired", False):
             item["status_label"] = "Authorization expired"
             item["reason"] = "Review the current details before authorizing this application again."
+        if "affected" in item:
+            item["affected_count"] = len(item["affected"])
+            item["affected"] = [
+                {k: v for k, v in vacancy.items() if k in {"id", "title", "employer", "href"}}
+                for vacancy in item["affected"]
+            ]
         item.setdefault("continue_elsewhere", True)
         item.setdefault("deduplication_key", f"{state}:{item['id']}")
         item["revision"] = fingerprint({k: str(v) for k, v in item.items()})

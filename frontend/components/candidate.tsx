@@ -20,7 +20,7 @@ export type Schema = {
 type Schemas = { facts: Record<string, Schema>; settings: Record<string, Schema> };
 type Fact = { id: string; cv_id?: string; value: Value; status: string; evidence: string | null; reconfirmation_required: boolean };
 type Cv = { id: string; file_id: string; filename: string; active: boolean; extracted: boolean };
-type Run = { run_type?:string; id: string; status: string; error_summary?: string; result?: { suggestions?:number; professional_threshold?: number; daily_document_limit?: number; proposal?: Value; ambiguities?: string[]; changed_confirmed_fields?: string[] } };
+type Run = { run_type?:string; id: string; status: string; correlation_id?: string; error_summary?: string; result?: { suggestions?:number; stage?:string; completed?:number; sections?:number; partial?:boolean; counts?:Record<string,number>; professional_threshold?: number; daily_document_limit?: number; proposal?: Value; ambiguities?: string[]; changed_confirmed_fields?: string[] } };
 type Provider = {
   name: string; kind: string; base_url: string; default_model: string | null;
   fallback_model: string | null; enabled: boolean; masked: string | null;
@@ -429,43 +429,59 @@ function PartialDate({
 export function MasterCv({ limit }: { limit?: number }) {
   const client = useQueryClient();
   const [picked, pick] = useState<File>();
-  const [uploaded, setUploaded] = useState("");
   const recent = useQuery({
-    ...read<{id: string; run_type: string; status: string}[]>("/profile/setup/processing"),
-    enabled: !!limit,
+    ...read<{id: string; cv_id: string; run_type: string; status: string}[]>("/profile/setup/processing"),
+    enabled: !!limit, refetchInterval: 5000,
   });
   const path = "/profile/cv";
   const list = useQuery({ ...read<Cv[]>(`${path}/versions`), refetchInterval: 5000 });
   const action = useWrite([`${path}/versions`, "/files","/profile/cv-review"]);
   const [job, setJob] = useState<string | null>(null);
-  const [parsing,setParsing]=useState(false);
+  const [replacement, setReplacement] = useState(false);
+  const active = list.data?.find(cv => cv.active);
   const [force, setForce] = useState(false);
   const [consent, setConsent] = useState(false);
-  const run = useRun(job ?? recent.data?.find(item => item.run_type.startsWith("cv-"))?.id ?? null);
+  const run = useRun(job ?? recent.data?.find(item => item.cv_id === active?.id && item.run_type.startsWith("cv-"))?.id ?? null);
   const processing = ["queued", "running"].includes(run.data?.status ?? "");
   useEffect(() => {
-    if (run.data?.status === "succeeded") {
-      void client.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/profile/") && q.queryKey[0] !== "/profile/setup/processing" });
+    if (["succeeded","failed"].includes(run.data?.status ?? "")) {
+      void client.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/profile/") && q.queryKey[0] !== "/profile/setup/processing" || q.queryKey[0]==="agent-inbox" });
     }
   }, [run.data?.id, run.data?.status, client]);
   function mutate(route: string, method: string, data?: unknown) {
     action.mutate({ path: route, method, data }, { onSuccess: result => {
       const receipt = result as Run | undefined;
-      if (receipt?.status && receipt.id) {setParsing(route.endsWith("/parse"));setJob(receipt.id);}
+      if(route.endsWith("/stop")) void client.invalidateQueries({queryKey:["/executions",run.data?.id]});
+      if (receipt?.status && receipt.id) {setJob(receipt.id);}
     } });
   }
-  return <SectionPanel title="Master CV">
-    <form className="form" data-unsaved={picked ? true : undefined} onSubmit={event => {
+  const parse = (cv: Cv) => mutate(path + "/" + cv.id + "/parse", "POST", {consent, force: force || !!run.data?.result?.partial});
+  const interpretConsent = <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
+    I agree to send extracted CV text to my selected AI service for profile suggestions.
+  </label>;
+  return <SectionPanel title={limit ? "Start with your CV" : "Master CV"}>
+    {limit && !active && <p>Upload your CV to bring your experience, skills and education into your profile.</p>}
+    {limit && (!active || replacement) && interpretConsent}
+    {(!limit || (!active || replacement) && !processing) && <form className="form" data-unsaved={picked ? true : undefined} onSubmit={event => {
       event.preventDefault();
       if (!picked || action.isPending) return;
       const form = event.currentTarget;
       const data = new FormData();
       data.set("file", picked);
       action.mutate({ path, method: "POST", data }, { onSuccess: result => {
-        setUploaded(picked.name);
+        setReplacement(false);
         pick(undefined);
         form.reset();
-        if (limit) mutate(`${path}/${(result as Cv).id}/extract`, "POST");
+        if (limit) {
+          const cv = result as Cv;
+          const start = () => {
+            if (consent) parse(cv);
+            else mutate(path + "/" + cv.id + "/extract", "POST");
+          };
+          setJob(null);
+          if (cv.active) start();
+          else action.mutate({path:path + "/" + cv.id + "/activate",method:"POST"}, {onSuccess:start});
+        }
       } });
     }}>
       <label className="file-drop" onDragOver={event => event.preventDefault()} onDrop={event => {
@@ -481,31 +497,43 @@ export function MasterCv({ limit }: { limit?: number }) {
       <button className="button primary" disabled={!picked || processing || action.isPending}>
         {action.isPending && picked ? "Uploading…" : "Upload master CV"}</button>
       {picked && <button className="button" type="reset" disabled={action.isPending} onClick={() => pick(undefined)}>Clear selection</button>}
-    </form>
-    {uploaded && <p className="notice success" role="status">{uploaded} uploaded.</p>}
+    </form>}
     {list.data?.length ? <>
-      <label className="check"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
-        I agree to send extracted CV text to your selected AI service for profile suggestions.
-      </label>
-      <p>Text extraction is local. For profile suggestions, give consent and select Parse with AI. <Link className="text-link" href="/settings?mode=easy">Set up AI in Easy Configuration</Link>, then return to your saved CV.</p>
+      {(!limit || !replacement) && !processing && (!run.data || run.data.run_type !== "cv-parsing" || run.data.status !== "succeeded" || run.data.result?.partial) && interpretConsent}
+      {!processing && <p><Link className="text-link" href="/settings?mode=easy">Manage your AI connection</Link></p>}
       {!limit && <label className="check"><input type="checkbox" checked={force} onChange={event => setForce(event.target.checked)} />
         Parse again even if a result already exists
       </label>}
     </> : null}
     <Feedback error={list.error ?? action.error ?? run.error} waiting={list.isPending} />
-    {processing && <p role="status">Processing your CV · {parsing || run.data?.run_type==="cv-parsing" ? "AI analysis running" : "Extracting text"}. You can return later.</p>}
-    {run.data?.status==="failed" && <p>Processing failed. Check the file and your AI connection, then retry.</p>}
-    <RunFeedback run={run.data} />
-    <ul className="record-list">{list.data?.map(cv => <li className="phase-record" key={cv.id}>
+    {processing && <div className="cv-progress" role="status">
+      <strong>{run.data?.status === "queued" ? "Waiting for the worker" : run.data?.result?.stage === "interpreting" ? "Understanding your career history" : run.data?.run_type ? "Reading your document" : "Processing your CV"}</strong>
+      {run.data?.result?.sections && <span>{run.data.result.completed ?? 0} of {run.data.result.sections} sections reviewed</span>}
+      <span>You can leave and return later.</span>
+      {active && run.data?.run_type === "cv-parsing" && <button className="button" disabled={action.isPending} onClick={() => mutate(path + "/" + active.id + "/stop", "POST")}>Stop analysis</button>}
+    </div>}
+    {run.data?.status === "failed" && <div className="notice error" role="status">
+      <strong>{run.data.error_summary ?? "Analysis was interrupted. Retry to continue."}</strong>
+      <p>Your original CV is still saved.</p>
+      {run.data.correlation_id && <small>Support reference <code>{run.data.correlation_id}</code></small>}
+    </div>}
+    {run.data?.result?.partial && <p className="notice warn">Some career history may be missing. Review the suggestions and reprocess the saved CV if needed.</p>}
+    {run.data?.result?.counts && <ul className="cv-counts" aria-label="Information found">
+      {Object.entries(run.data.result.counts).map(([section,count]) => <li key={section}><strong>{count}</strong> {labelFor(section)}</li>)}
+    </ul>}
+    <ul className="record-list">{list.data?.filter(cv => !limit || cv.active).map(cv => <li className="phase-record" key={cv.id}>
       <strong>{cv.filename}</strong> · {cv.active ? "Active" : "Inactive"} · {cv.extracted ? "Text extracted" : "Awaiting extraction"}
       <div className="phase-actions">
         <a className="button" href={`/api/v1/files/${cv.file_id}`}>Download</a>
         {!cv.active && <button className="button" disabled={action.isPending} onClick={() =>
           mutate(`${path}/${cv.id}/activate`, "POST")}>Activate</button>}
-        {!cv.extracted && <button className="button" disabled={action.isPending || processing} onClick={() =>
+        {!cv.extracted && (!limit || !processing) && <button className="button" disabled={action.isPending || processing} onClick={() =>
           mutate(`${path}/${cv.id}/extract`, "POST")}>Extract text</button>}
-        <button className="button" disabled={action.isPending || processing || !cv.extracted || !consent} onClick={() =>
-          mutate(`${path}/${cv.id}/parse`, "POST", { consent, force })}>Parse with AI</button>
+        {(!limit || !processing && (run.data?.run_type !== "cv-parsing" || run.data.status !== "succeeded" || run.data.result?.partial)) &&
+          <button className={limit ? "button primary" : "button"} disabled={action.isPending || processing || !consent} onClick={() => parse(cv)}>
+            {run.data?.status==="failed" || run.data?.result?.partial ? "Retry CV analysis" : "Parse with AI"}
+          </button>}
+        {limit && !processing && <button className="button" onClick={() => setReplacement(!replacement)}>{replacement ? "Keep current CV" : "Replace CV"}</button>}
         {!cv.active && <button className="button" disabled={action.isPending} onClick={() => {
           if (window.confirm("Delete the original file for this CV version?")) mutate(`${path}/${cv.id}`, "DELETE");
         }}>Delete version</button>}

@@ -84,6 +84,9 @@ def professional_facts(all_facts):
 
 
 def coverage_for(db, owner, professional):
+    from app.candidate import cv_analysis
+
+    analysis = cv_analysis(db, owner)
     cv = snapshot(db, owner, "active-master-cv")
     profile = snapshot(db, owner, "professional-profile")
     size = db.scalar(
@@ -112,6 +115,7 @@ def coverage_for(db, owner, professional):
     )
     missing = total - len(professional)
     return {
+        "cv_analysis_pending": bool(analysis and analysis["status"] != "succeeded"),
         "cv_version": cv.version if cv and cv.value.get("id") else None,
         "profile_version": profile.version if profile else None,
         "updated": updated.isoformat() if updated else None,
@@ -119,7 +123,8 @@ def coverage_for(db, owner, professional):
         "excluded": missing,
         "limited": not rich and len(professional) < 2,
         "incomplete": bool(
-            (missing and (missing >= len(professional) or not rich))
+            (analysis and analysis["status"] != "succeeded")
+            or (missing and (missing >= len(professional) or not rich))
             or (size and size >= 1000 and not rich)
         ),
     }

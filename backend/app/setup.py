@@ -39,7 +39,9 @@ def position(profile, configured):
         return 4
     checks = profile["checks"]
     if not all(checks[k] for k in ("personal_details", "professional_history", "languages")) or (
-        profile["pending_count"] or profile["reconfirmation_count"]
+        profile["pending_count"]
+        or profile["reconfirmation_count"]
+        or (profile["cv_analysis"] and profile["cv_analysis"]["status"] != "succeeded")
     ):
         return 1
     if not checks["target_roles"] or not checks["professional_threshold"]:
@@ -148,7 +150,9 @@ def processing(actor: Actor, db: DB):
     return [
         dict(row)
         for row in db.execute(
-            sa.select(runs.c.id, runs.c.run_type, runs.c.status, ai_jobs.c.cv_id)
+            sa.select(
+                runs.c.id, runs.c.run_type, runs.c.status, runs.c.correlation_id, ai_jobs.c.cv_id
+            )
             .join(ai_jobs)
             .where(
                 owned(runs, actor),
@@ -256,6 +260,7 @@ def save(data: GuidedSave, request: Request, actor: Actor, db: DB):
         not all(checks[k] for k in ("personal_details", "professional_history", "languages"))
         or profile["pending_count"]
         or profile["reconfirmation_count"]
+        or (profile["cv_analysis"] and profile["cv_analysis"]["status"] != "succeeded")
     ):
         raise HTTPException(
             409,

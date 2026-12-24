@@ -1,10 +1,26 @@
 import { dashboardJourney } from "./dashboard";
-import { expect, test, type BrowserContext } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 const email = process.env.INITIAL_ADMIN_EMAIL;
 const temporaryPassword = process.env.INITIAL_ADMIN_PASSWORD;
 const testPassword = process.env.CAREERPILOT_TEST_NEW_PASSWORD;
 let documentReviewSession: Awaited<ReturnType<BrowserContext["cookies"]>> = [];
+
+let workspaceSession: Awaited<ReturnType<BrowserContext["cookies"]>> = [];
+
+async function signInWorkspace(page: Page) {
+  if (workspaceSession.length) {
+    await page.context().addCookies(workspaceSession);
+    await page.goto("/");
+    return;
+  }
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill(email!);
+  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL(/\/$/);
+  workspaceSession = await page.context().cookies();
+}
 
 test("redirects signed-out workspace requests to sign-in", async ({ page }) => {
   await page.goto("/profile");
@@ -182,10 +198,7 @@ test("supports onboarding, configuration, file storage and real diagnostics", as
 
 test("persists Phase 02 onboarding and edits verified candidate facts", async ({ page }) => {
   test.skip(!email || !testPassword, "Configure the disposable test account");
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email!);
-  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWorkspace(page);
   await page.getByRole("link", { name: "My profile", exact: true }).click();
   await page.getByRole("link", { name: "Open onboarding" }).click();
   await page.locator(".setup-group > summary").filter({hasText:"Languages"}).click();
@@ -209,10 +222,7 @@ test("persists Phase 02 onboarding and edits verified candidate facts", async ({
 
 test("imports a vacancy, preserves both sources, and restores a skipped job", async ({ page }) => {
   test.skip(!email || !testPassword, "Configure the disposable test account");
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email!);
-  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWorkspace(page);
   await page.getByRole("link", { name: "Jobs", exact: true }).click();
   await page.getByRole("link", { name: "Import jobs", exact: true }).click();
   await page.getByLabel("Job posting URL").fill("https://www.linkedin.com/jobs/view/101010");
@@ -272,10 +282,7 @@ test("imports a vacancy, preserves both sources, and restores a skipped job", as
 
 test("configures assessment permission and explains a blocked vacancy", async ({ page }) => {
   test.skip(!email || !testPassword, "Configure the disposable test account");
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email!);
-  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWorkspace(page);
   await page.getByRole("link", { name: "Jobs", exact: true }).click();
   await page.getByRole("link", { name: "Assessments", exact: true }).click();
   await page.getByRole("link", { name: "Assessment settings", exact: true }).click();
@@ -300,10 +307,7 @@ test("configures assessment permission and explains a blocked vacancy", async ({
 
 test("configures a discovery integration and multiple geographic targets", async ({ page }) => {
   test.skip(!email || !testPassword, "Configure the disposable test account");
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email!);
-  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWorkspace(page);
   await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   await page.goto("/administration?tab=discovery");
   const source = page.locator("section.panel").filter({ has: page.getByRole("heading", { name: "Arbeitnow", exact: true }) });
@@ -332,10 +336,7 @@ test("configures a discovery integration and multiple geographic targets", async
 
 test("shows document preparation and saves writing preferences on mobile", async ({ page }) => {
   test.skip(!email || !testPassword, "Configure the disposable test account");
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email!);
-  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWorkspace(page);
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Applications", exact: true }).click();
   await page.getByRole("navigation", { name: "Applications pages" }).getByRole("link", { name: "Documents", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Application packages" })).toBeVisible();
@@ -383,10 +384,7 @@ test("reviews package evidence, opens downloads, and updates readiness", async (
     await route.fulfill({ status: 202, json: { status: "queued" } });
   });
 
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill(email!);
-  await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWorkspace(page);
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Applications", exact: true }).click();
   await page.getByRole("navigation", { name: "Applications pages" }).getByRole("link", { name: "Documents", exact: true }).click();
   await expect(page.getByText("awaiting approval", { exact: true })).toBeVisible();
@@ -430,10 +428,7 @@ test("authorizes a manual application and records its confirmation on mobile", a
     await page.context().addCookies(documentReviewSession);
     await page.goto("/");
   } else {
-    await page.goto("/login");
-    await page.getByLabel("Email address").fill(email!);
-    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await signInWorkspace(page);
   }
   await page.getByRole("link", { name: "Applications", exact: true }).click();
   await page.getByText("Review exact documents").click();
@@ -457,10 +452,7 @@ test("persists agent mode and scheduling controls in the workspace", async ({ pa
     await page.context().addCookies(documentReviewSession);
     await page.goto("/settings#agent");
   } else {
-    await page.goto("/login");
-    await page.getByLabel("Email address").fill(email!);
-    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await signInWorkspace(page);
     await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Agent activity", exact: true }).click();
     await expect(page.getByRole("heading", { name: "JobRovo agent", exact: true })).toBeVisible();
@@ -488,10 +480,7 @@ test("opens recruitment views and separates fixture analytics", async ({ page })
     await page.context().addCookies(documentReviewSession);
     await page.goto("/");
   } else {
-    await page.goto("/login");
-    await page.getByLabel("Email address").fill(email!);
-    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await signInWorkspace(page);
   }
   await page.getByRole("link", { name: "Recruitment", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Recruitment inbox", exact: true })).toBeVisible();
@@ -514,10 +503,7 @@ test("opens compatible section links and pauses inactive QA polling", async ({ p
     await page.context().addCookies(documentReviewSession);
     await page.goto("/");
   } else {
-    await page.goto("/login");
-    await page.getByLabel("Email address").fill(email!);
-    await page.getByLabel("Password", { exact: true }).fill(testPassword!);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await signInWorkspace(page);
   }
   await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
 

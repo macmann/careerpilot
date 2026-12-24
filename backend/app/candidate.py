@@ -156,6 +156,29 @@ def reconfirmation(candidate_id, active):
     )
 
 
+def cv_analysis(db, owner, active=None):
+    """One current interpretation for the active CV, including legacy failed attempts."""
+    from app.models import ai_jobs, runs
+
+    query = (
+        sa.select(runs.c.id, runs.c.status, runs.c.result)
+        .join_from(runs, ai_jobs, ai_jobs.c.execution_id == runs.c.id)
+        .where(scope(ai_jobs, owner), runs.c.run_type == "cv-parsing")
+    )
+    if active:
+        query = query.where(ai_jobs.c.cv_id == active)
+    else:
+        query = query.join(cv_versions, cv_versions.c.id == ai_jobs.c.cv_id).where(
+            scope(cv_versions, owner), cv_versions.c.active
+        )
+    row = db.execute(
+        query.order_by(runs.c.created_at.desc(), runs.c.id.desc()).limit(1)
+    ).one_or_none()
+    if not row:
+        return None
+    return {"id": row.id, "status": "partial" if (row.result or {}).get("partial") else row.status}
+
+
 def summary(db, candidate_id):
     rows = db.execute(
         sa.select(
@@ -174,6 +197,7 @@ def summary(db, candidate_id):
             cv_versions.c.active,
         )
     )
+    analysis = cv_analysis(db, candidate_id, active) if active else None
     active_revision = snapshot(db, candidate_id, "active-master-cv")
     needs_reconfirmation = db.scalar(
         sa.select(sa.func.count())
@@ -202,8 +226,12 @@ def summary(db, candidate_id):
         "pending_count": pending,
         "reconfirmation_count": needs_reconfirmation,
         "active_cv": active,
+        "cv_analysis": analysis,
         "onboarding": configuration(db, candidate_id, "onboarding"),
-        "ready_for_assessment": all(checks.values()) and not pending and not needs_reconfirmation,
+        "ready_for_assessment": all(checks.values())
+        and not pending
+        and not needs_reconfirmation
+        and (not analysis or analysis["status"] == "succeeded"),
         "personal_ai": bool(connection and connection.version < 0),
         "provider_status": connection.value["status"]
         if provider["enabled"] and connection

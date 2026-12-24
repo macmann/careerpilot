@@ -51,6 +51,8 @@ export type Intervention = {
   state: string;
   title?: string;
   employer?: string;
+  affected_count?:number;
+  affected?: {id:string;title?:string;employer?:string;href:string}[];
   reason: string;
   href: string;
   message_href?: string;
