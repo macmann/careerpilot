@@ -554,7 +554,7 @@ input::file-selector-button { color: var(--accent); font-weight: 600; margin-rig
 .setup-options input { width: 18px; height: 18px; flex: none; margin-top: 2px; accent-color: var(--primary); }
 .setup-options small { display: block; color: var(--muted); margin-top: 5px; }
 .setup-options strong { margin-right: 8px; }
-.setup-footer { position: sticky; bottom: 0; z-index: 4; background: var(--canvas); border-top: 1px solid var(--border); padding-block: var(--space); margin-top: var(--space); }
+.setup-footer { background: var(--canvas); border-top: 1px solid var(--border); padding-block: var(--space); margin-top: var(--space); }
 .setup-footer .phase-actions { align-items: center; }
 .setup-footer [role="status"] { color: var(--muted); font-size: var(--caption); }
 .setup-footer .primary { margin-left: auto; }
@@ -568,7 +568,6 @@ input::file-selector-button { color: var(--accent); font-weight: 600; margin-rig
   .setup-footer .button svg { display: none; }
   .guided .file-drop { padding: 12px; }
 }
-@media (max-height: 530px) { .setup-footer { position: static; } }
 
 /* Candidate Home and ongoing preferences */
 .home-view { --section-gap: clamp(14px, 2vw, 22px); }
@@ -721,3 +720,19 @@ input::file-selector-button { color: var(--accent); font-weight: 600; margin-rig
 .vacancy-search .phase-actions { align-items:center; gap:16px; }
 .vacancy-search .check { display:flex; align-items:center; gap:10px; }
 .easy-settings .vacancy-search > * + *:not(:empty) { margin-top:0; }
+
+.cv-progress { display:grid; gap:8px; padding:16px; background:var(--surface-alt,var(--surface)); border-radius:12px; }
+.cv-progress button { justify-self:start; }
+.cv-counts { display:flex; flex-wrap:wrap; padding:0; gap:8px; list-style:none; }
+.cv-counts li { padding:5px 10px; background:var(--surface-alt,var(--surface)); border:1px solid var(--border); border-radius:8px; }
+.cv-counts strong { color:var(--accent); }
+.guided .notice code { overflow-wrap:anywhere; }
+.decision-tools { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-block:12px; }
+.decision-tools label { display:grid; gap:4px; min-width:min(100%,180px); }
+.decision-tools label:first-child { flex:1; }
+.decision-inbox { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); gap:12px; align-items:start; }
+.decision-inbox summary { cursor:pointer; padding:12px; min-width:0; }
+.decision-inbox .decision-row { margin:0; min-width:0; overflow-wrap:anywhere; }
+.decision-affected { max-height:330px; overflow:auto; padding-inline:12px; }
+.decision-pages { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-block:12px; }
+.diagnostic-details pre { white-space:pre-wrap; overflow-wrap:anywhere; }

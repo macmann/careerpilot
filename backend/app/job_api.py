@@ -5,11 +5,13 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import Field
 from sqlalchemy.dialects.postgresql import insert
 
 from app import enrichment, personal_ai, vacancy_search
 from app.application_models import applications
 from app.candidate import candidate, configuration, fingerprint, scope, validated, version
+from app.candidate_schemas import Strict
 from app.db import audit, config, engine, now, owned
 from app.discovery import CONFIGS, TASK, enqueue, next_discovery, publish, query_view, settings_for
 from app.job_adapters import CAPABILITIES, FeedError, alert_items, discover
@@ -1190,8 +1192,12 @@ def edit_job(job_id: UUID, data: Posting, request: Request, actor: Actor, db: DB
     return result
 
 
+class RetryVacancies(Strict):
+    jobs: list[UUID] = Field(min_length=1, max_length=10)
+
+
 @router.post("/jobs/retry-incomplete", status_code=202)
-def retry_incomplete(request: Request, actor: Actor):
+def retry_incomplete(request: Request, actor: Actor, data: RetryVacancies | None = None):
     rate_limit(f"discovery-run:{actor.user_id}", 30, 3600)
     with engine.begin() as db:
         owner = candidate(db, actor, lock=True)
@@ -1202,6 +1208,7 @@ def retry_incomplete(request: Request, actor: Actor):
                     scope(vacancies, owner),
                     vacancies.c.merged_into.is_(None),
                     vacancies.c.state == "details_pending",
+                    vacancies.c.id.in_(data.jobs) if data else sa.true(),
                 )
                 .order_by(vacancies.c.last_seen_at.desc(), vacancies.c.id)
                 .limit(100)

@@ -380,27 +380,41 @@ def interventions(db: DB, actor: Actor):
     from app.job_store import record
 
     busy = processing_jobs(db, owner)
-    profile_requested = False
-    for review in pending_reviews(actor, db, limit=None, offset=0):
+    profile_issue = None
+    from app.assessment_store import profile_inputs
+
+    reviews = pending_reviews(actor, db, limit=None, offset=0)
+    profile = profile_inputs(db, owner) if reviews else None
+    for review in reviews:
         job_id = review["job_id"]
         if str(job_id) in busy:
             continue
-        live = assessment_view(db, owner, record(db, owner, job_id))
+        job = record(db, owner, job_id)
+        from app.assessment_store import current_inputs
+
+        live = assessment_view(db, owner, job, current_inputs(db, owner, job, profile=profile))
         if not live["current"] or live["decision"]["id"] != review["decision_id"]:
             continue
         if review["assessment"].get("provisional") and live["coverage"]["incomplete"]:
-            if not profile_requested:
-                items.append(
-                    {
-                        "id": owner,
-                        "state": "profile",
-                        "code": "profile",
-                        "title": "Review your professional experience",
-                        "reason": "Confirm missing experience once to update affected vacancy assessments.",
-                        "href": "/profile",
-                    }
-                )
-                profile_requested = True
+            if not profile_issue:
+                profile_issue = {
+                    "id": owner,
+                    "state": "profile",
+                    "code": "profile",
+                    "title": "Review your professional experience",
+                    "reason": "Confirm missing experience once to update affected vacancy assessments.",
+                    "href": "/profile",
+                    "affected": [],
+                }
+                items.append(profile_issue)
+            profile_issue["affected"].append(
+                {
+                    "id": job_id,
+                    "title": job.details.get("title"),
+                    "employer": job.details.get("employer"),
+                    "href": f"/jobs/{job_id}",
+                }
+            )
             continue
         items.append(
             {
@@ -421,7 +435,7 @@ def interventions(db: DB, actor: Actor):
     from app.models import ai_jobs, cv_versions, runs
 
     last_cv = db.execute(
-        sa.select(runs.c.id, runs.c.status)
+        sa.select(runs.c.id, runs.c.status, runs.c.result)
         .join(ai_jobs, ai_jobs.c.execution_id == runs.c.id)
         .join(cv_versions, cv_versions.c.id == ai_jobs.c.cv_id)
         .where(
@@ -432,13 +446,42 @@ def interventions(db: DB, actor: Actor):
         .order_by(runs.c.created_at.desc(), runs.c.id.desc())
         .limit(1)
     ).first()
-    if last_cv and last_cv.status == "failed":
+    if last_cv and (last_cv.status == "failed" or (last_cv.result or {}).get("partial")):
+        related = db.execute(
+            sa.select(vacancies.c.id, vacancies.c.details)
+            .where(
+                scope(vacancies, owner),
+                vacancies.c.merged_into.is_(None),
+                vacancies.c.state == "pending_assessment",
+            )
+            .order_by(vacancies.c.last_seen_at.desc(), vacancies.c.id)
+        ).all()
         items.append(
             {
-                "id": last_cv.id,
+                "id": owner,
                 "state": "cv_failed",
                 "title": "Review your CV",
-                "reason": "CV processing failed. Check your file or AI connection and retry.",
+                "reason": "Review the saved CV and retry incomplete analysis.",
+                "affected": [
+                    {
+                        "id": j.id,
+                        "title": j.details.get("title"),
+                        "employer": j.details.get("employer"),
+                        "href": f"/jobs/{j.id}",
+                    }
+                    for j in related
+                ],
+                "href": "/setup",
+            }
+        )
+    elif last_cv and last_cv.status in {"running", "queued"}:
+        items.append(
+            {
+                "id": owner,
+                "code": "agent_work",
+                "state": last_cv.status,
+                "title": "Reviewing your CV",
+                "reason": "Your career history is being prepared for review.",
                 "href": "/setup",
             }
         )
@@ -463,22 +506,29 @@ def interventions(db: DB, actor: Actor):
     )
     retrieval = enrichment.states(db, owner, jobs)
     auto = bool(retrieval) and permits(db, owner, "discovery")
-    shared_search = set()
+    shared_search = {}
     for job in jobs:
         info = retrieval.get(job.id)
         if info and info.get("shared"):
             if info["shared"] not in shared_search:
-                shared_search.add(info["shared"])
-                items.append(
-                    {
-                        "id": owner,
-                        "code": "search_" + info["shared"],
-                        "state": "details_pending",
-                        "title": "Automatic job search",
-                        "reason": info["reason"],
-                        "href": "/settings?tab=vacancy-search",
-                    }
-                )
+                shared_search[info["shared"]] = {
+                    "id": owner,
+                    "code": "search_" + info["shared"],
+                    "state": "details_pending",
+                    "title": "Automatic job search",
+                    "reason": info["reason"],
+                    "href": "/settings?tab=vacancy-search",
+                    "affected": [],
+                }
+                items.append(shared_search[info["shared"]])
+            shared_search[info["shared"]]["affected"].append(
+                {
+                    "id": job.id,
+                    "title": job.details.get("title"),
+                    "employer": job.details.get("employer"),
+                    "href": f"/jobs/{job.id}",
+                }
+            )
             continue
         if info and (
             info["state"] == "retrieving"

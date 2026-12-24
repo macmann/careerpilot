@@ -94,7 +94,9 @@ def decode(result, validate):
 
 
 def category(error):
-    if isinstance(error, OutputError):
+    from app.ai_provider import TransportTimeout
+
+    if isinstance(error, (OutputError, TransportTimeout)):
         return error.category
     for part, name in (
         ("unavailable. Check access", "model_unavailable"),

@@ -467,11 +467,43 @@ function Card({
   );
 }
 
+function AffectedVacancies({item, notify}:{item:Intervention;notify:(message:string)=>void}){
+  const [picked,setPicked]=useState<string[]>([]);
+  const {csrf}=useIdentity();
+  const client=useQueryClient();
+  const retry=useMutation({mutationFn:()=>api<{id:string;count:number}>("/jobs/retry-incomplete",{
+    method:"POST",headers:{"x-csrf-token":csrf},body:JSON.stringify({jobs:picked}),
+  }),onSuccess:result=>{
+    setPicked([]);
+    notify(result.count+" vacancies queued for retrieval.");
+    void client.invalidateQueries({queryKey:["agent-inbox"]});
+  }});
+  const eligible=item.code==="vacancy_descriptions";
+  return <>
+    <ul className="record-list">{item.affected?.map(v=><li key={v.id}>
+      {eligible && <label className="check"><input type="checkbox" checked={picked.includes(v.id)}
+        disabled={retry.isPending || (picked.length>=10 && !picked.includes(v.id))}
+        aria-label={"Retry " + (v.title ?? "vacancy")} onChange={event=>setPicked(event.target.checked?[...picked,v.id]:picked.filter(id=>id!==v.id))} /></label>}
+      <Link className="text-link" href={v.href}>{v.title ?? "Open vacancy"}{v.employer && " · " + v.employer}</Link>
+    </li>)}</ul>
+    {eligible && <div className="phase-actions">
+      <button className="button primary" disabled={!picked.length || retry.isPending}
+        onClick={()=>retry.mutate()}>Retry selected{picked.length ? " ("+picked.length+")" : ""}</button>
+      <small>Only selected vacancies with approved sources can be queued. Search limits apply.</small>
+    </div>}
+    <ErrorMessage error={retry.error}/>
+  </>;
+}
+
 export function ActionRequiredPage() {
   const target = useSearchParams().get("decision");
   const [notice, setNotice] = useState("");
   const [selected, setView] = useState<string>();
   const inbox = useActionRequired(true, true, true);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState("priority");
+  const [page, setPage] = useState(0);
   const rows = inbox.data ?? [];
   const attention = rows.filter((i) => i.lane !== "waiting");
   const waiting = rows.filter((i) => i.lane === "waiting");
@@ -482,8 +514,13 @@ export function ActionRequiredPage() {
   const list = (
     view === "attention" ? attention : view === "waiting" ? waiting : []
   )
-    .filter((i) => !pinned.includes(i))
-    .sort((a, b) => Number(b.key === target) - Number(a.key === target));
+    .filter(i => !pinned.includes(i) && (!filter || i.code===filter))
+    .filter(i => [i.title,i.employer,i.label,i.reason,...(i.affected ?? []).map(v=>[v.title,v.employer].join(" "))].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a,b) => Number(b.key===target)-Number(a.key===target) ||
+      (sort==="affected" ? (b.affected_count??1)-(a.affected_count??1) : 0));
+  const types = [...new Map((view==="waiting"?waiting:attention).map(i=>[i.code,i.label])).entries()];
+  const lastPage=Math.max(0,Math.ceil(list.length/12)-1);
+  const currentPage=Math.min(page,lastPage);
   return (
     <div className="decision-centre">
       <Heading
@@ -498,6 +535,8 @@ export function ActionRequiredPage() {
             onClick={() => {
               setNotice("");
               setView(key);
+              setFilter("");
+              setPage(0);
             }}
           >
             <Icon size={18} />
@@ -530,20 +569,42 @@ export function ActionRequiredPage() {
               updates.
             </p>
           )}
-          {[...pinned, ...list].map((i) => (
-            <Card
-              key={i.revision}
-              item={i}
-              focused={target === i.key}
-              notify={setNotice}
-            />
-          ))}
+          {pinned.map(i => <Card key={i.revision} item={i} focused={target===i.key} notify={setNotice} />)}
+          {view!=="history" && !!(view==="attention"?attention:waiting).length &&
+            <div className="decision-tools">
+              <label>Find a decision<input type="search" value={search} onChange={event=>{setSearch(event.target.value); setPage(0);}} /></label>
+              <label>Category<select value={filter} onChange={event=>{setFilter(event.target.value); setPage(0);}}>
+                <option value="">All categories</option>{types.map(([code,label])=><option key={code} value={code}>{label}</option>)}
+              </select></label>
+              <label>Sort<select value={sort} onChange={event=>{setSort(event.target.value);setPage(0);}}>
+                <option value="priority">Priority</option><option value="affected">Most affected vacancies</option>
+              </select></label>
+            </div>}
+          <div className="decision-inbox">
+            {list.slice(currentPage*12,currentPage*12+12).map(i => !i.affected && i.code !== "details_pending" ? (
+              <Card key={i.revision} item={i} focused={target===i.key} notify={setNotice} />
+            ) : (
+              <details key={i.key} className="panel decision-row" open={target===i.key || undefined}>
+                <summary><strong>{i.title ?? i.label}</strong> · {i.affected_count ? i.affected_count + " affected vacancies" : i.status_label}</summary>
+                <div className="decision-affected">
+                  <p>{i.reason}</p>
+                  {i.affected && <AffectedVacancies item={i} notify={setNotice} />}
+                  <Link className="button" href={context(i)}>{i.href.startsWith("/settings") ? "Review settings" : i.href.startsWith("/setup") ? "Review your profile" : i.href==="/jobs" ? "Review and retry vacancies" : "Open details"}</Link>
+                </div>
+              </details>
+            ))}
+          </div>
+          {lastPage>0 && <div className="decision-pages">
+            <button className="button" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button>
+            <span>Page {currentPage+1} of {lastPage+1}</span>
+            <button className="button" disabled={currentPage===lastPage} onClick={()=>setPage(currentPage+1)}>Next</button>
+          </div>}
           {view === "history" ? (
             <Resolved />
           ) : !list.length && (!pinned.length || view === "waiting") ? (
             <div className="panel compact-empty" role="status">
               <CheckCircle2 size={20} />
-              {view === "attention"
+              {search || filter ? "No decisions match these filters." : view === "attention"
                 ? "You’re all caught up."
                 : "No work waiting right now."}
             </div>

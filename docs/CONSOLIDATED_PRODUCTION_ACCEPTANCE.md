@@ -127,3 +127,11 @@ Follow [the controlled and live procedure](UX_07_01_AUTONOMOUS_CROSS_SOURCE_VACA
 - [ ] Compare unique posting identities independently, review all failures, calculate the live resolution and false association rates and reconcile charges against provider billing.
 - [ ] Check browser isolation, retries, revocation, paused and interrupted jobs, cache TTL, resource use on the target VPS and backup and rollback. Ensure no external submissions.
 - [ ] Resolve Full QA blockers, inspect responsive UI in both themes and record owner sign-off before closing.
+
+## UX-08 owner acceptance
+
+- [ ] Verify consented upload and profile review against representative PDF and DOCX facts, including employment dates, responsibilities and languages.
+- [ ] Match a recoverable failure reference across API, worker and Platform administration. Confirm stage, elapsed time, authorization and safe retry.
+- [ ] Compare live assessment outcomes after confirming richer evidence. Verify missing evidence and mandatory language gates.
+- [ ] Review scoped retry, action counts, notifications and individual approvals in a populated workspace.
+- [ ] Capture actual provider cost and latency, VPS worker memory and owner sign-off.

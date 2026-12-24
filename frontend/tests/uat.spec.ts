@@ -37,26 +37,39 @@ test("UX-06 · CV confirmation, feed recovery and inline decisions", async ({
     await button(name).click();
     await page.keyboard.press("Escape");
   };
+  const captureMatrix = async (label: string) => {
+    for (const mode of ["Light","Dark"]) {
+      await theme(mode);
+      for (const width of [1440,1280,390]) {
+        await page.setViewportSize({width,height:width===390?844:920});
+        await capture("ux08-"+label+"-"+mode+"-"+width);
+      }
+    }
+    await page.setViewportSize({width:1366,height:900});
+  };
   await page.goto("/setup");
   await expect(page.getByLabel("Drop your CV")).toBeVisible({ timeout: 20000 });
-  await theme("Light");
-  await capture("01-missing");
-  await page
-    .getByLabel("Drop your CV")
-    .setInputFiles("tests/fixtures/analyst.pdf");
+  await captureMatrix("initial");
+  await page.getByLabel(/I agree to send extracted/).check();
+  await page.getByLabel("Drop your CV").setInputFiles("tests/fixtures/analyst.pdf");
   await capture("02-upload");
   await button("Upload master CV").click();
-  await expect(page.getByText(/Active · Text extracted/)).toBeVisible({
-    timeout: 40000,
-  });
-  await page.getByLabel(/I agree to send extracted/).check();
-  await button("Parse with AI").click();
+  if (process.env.UX08_CONTROLLED_TIMEOUT) {
+    await expect(page.getByRole("status").filter({hasText:"You can leave and return later."})).toBeVisible({timeout:20000});
+    await capture("ux08-processing");
+    await expect(page.getByText("Support reference")).toBeVisible({timeout:45000});
+    await captureMatrix("failure");
+    await page.reload();
+    await expect(button("Retry CV analysis")).toBeVisible({timeout:20000});
+    await page.getByLabel(/I agree to send extracted/).check();
+    await button("Retry CV analysis").click();
+  }
   await expect(button("Confirm personal details")).toBeVisible({
     timeout: 30000,
   });
   await page.reload();
   await expect(button("Confirm languages")).toBeVisible({ timeout: 15000 });
-  await capture("03-review");
+  await captureMatrix("review");
   await page.setViewportSize({ width: 390, height: 844 });
   await theme("Dark");
   await capture("04-review-dark-mobile");
@@ -69,6 +82,7 @@ test("UX-06 · CV confirmation, feed recovery and inline decisions", async ({
     await expect(button(name)).toHaveCount(0, { timeout: 15000 });
   }
   await expect(page.getByText("Confirmed profile")).toBeVisible();
+  await captureMatrix("confirmed");
   await page.setViewportSize({ width: 1366, height: 900 });
   const source = await page.request.put(
     "/api/v1/discovery/configuration/job-sources",
@@ -507,6 +521,23 @@ test("UX-07.01 • controlled recovery and progress visuals", async ({
       await expect(page.getByText(/Kundenprojekte/).first()).toBeVisible({
         timeout: 18000,
       });
+      const second = await page.request.post("/api/v1/jobs/import-url", {
+        headers,
+        data: {
+          title: "Enterprise Product Manager",
+          employer: "Synthetic Analytics",
+          location: "Hamburg",
+          source_url: "https://linkedin.com/jobs/view/91702",
+        },
+      });
+      expect(second.ok()).toBeTruthy();
+      await page.reload();
+      const group = page.locator("summary").filter({hasText:"Vacancies missing descriptions"});
+      await expect(group).toBeVisible({timeout:18000});
+      await group.click();
+      await expect(page.getByRole("link",{name:/Enterprise Product Manager/})).toBeVisible();
+      await page.getByRole("checkbox",{name:"Retry Enterprise Product Manager"}).check();
+      await expect(page.getByRole("button",{name:"Retry selected (1)"})).toBeEnabled();
     } else {
       await page.goto("/jobs/" + id);
       await expect(page.locator(".vacancy-title")).toBeVisible({

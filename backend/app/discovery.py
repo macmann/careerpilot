@@ -344,6 +344,15 @@ def finish(db, run, report, started):
     )
     if changed:
         audit(db, run.correlation_id, f"discovery.{report['status']}", "execution", run, run.id)
+        log.info(
+            "discovery.finished",
+            extra={
+                "execution_id": run.id,
+                "correlation_id": run.correlation_id,
+                "stage": report["status"],
+                "duration_ms": report["duration_ms"],
+            },
+        )
 
 
 def eligible_owner(db, run):
@@ -644,6 +653,14 @@ def process(execution):
                 )
                 .values(last_run_at=now())
             )
+    log.info(
+        "discovery.started",
+        extra={
+            "execution_id": run.id,
+            "correlation_id": run.correlation_id,
+            "operation": run.run_type,
+        },
+    )
     from app.agent_policy import get_agent, permits
 
     with engine.connect() as db:

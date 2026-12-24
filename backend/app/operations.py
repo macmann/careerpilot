@@ -17,6 +17,7 @@ from app.service_health import SERVICE_TTL, WORKER_KEY, mark_ready
 from app.storage import storage
 
 log = service_logger("worker")
+scheduler_log = service_logger("scheduler")
 app = Celery(
     "careerpilot",
     broker=(config.celery_broker_url or config.redis_url).get_secret_value(),
@@ -43,7 +44,7 @@ app.conf.update(
     task_soft_time_limit=config.task_timeout_seconds - 5,
     task_time_limit=config.task_timeout_seconds,
     broker_connection_retry_on_startup=True,
-    broker_transport_options={"visibility_timeout": max(120, config.task_timeout_seconds + 30)},
+    broker_transport_options={"visibility_timeout": max(240, config.task_timeout_seconds + 30)},
     beat_schedule={"diagnostic-dispatch": {"task": "careerpilot.dispatch", "schedule": 10.0}}
     if config.scheduler_enabled
     else {},
@@ -205,6 +206,15 @@ def dispatch():
             .returning(runs)
         ).mappings()
         for row in stale_rows:
+            scheduler_log.warning(
+                "scheduler.worker_interrupted",
+                extra={
+                    "correlation_id": row.correlation_id,
+                    "execution_id": row.id,
+                    "operation": row.run_type,
+                    "error_category": "interrupted",
+                },
+            )
             audit(db, row.correlation_id, f"{row.run_type}.failed", "execution", row, row.id)
         due = (
             db.execute(

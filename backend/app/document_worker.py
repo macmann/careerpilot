@@ -105,6 +105,14 @@ def process(identifier):
         )
         if not run:
             return
+        log.info(
+            "documents.started",
+            extra={
+                "execution_id": run.id,
+                "correlation_id": run.correlation_id,
+                "operation": run.run_type,
+            },
+        )
         row = db.execute(sa.select(document_runs).where(run_filter)).mappings().one()
         report = {**row.report, "status": "running"}
         db.execute(document_runs.update().where(run_filter).values(report=report))
@@ -182,6 +190,15 @@ def process(identifier):
             )
         )
         audit(db, run.correlation_id, f"documents.{status}", "execution", run, identifier)
+        log.info(
+            "documents.finished",
+            extra={
+                "execution_id": run.id,
+                "correlation_id": run.correlation_id,
+                "stage": status,
+                "duration_ms": report["duration_ms"],
+            },
+        )
 
 
 def auto_prepare(run, owner, items):

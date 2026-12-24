@@ -79,6 +79,7 @@ export type Data = {
     reconfirmation_count: number;
     active_cv: string | null;
     ready_for_assessment: boolean;
+    cv_analysis?: {status:string} | null;
   };
   issues: { message: string; severity: string }[];
 };
@@ -118,10 +119,12 @@ function FactGroup({ section, data }: { section: keyof typeof sections; data: Da
 
 function ProfileStep({ data }: { data: Data }) {
   const p = data.profile;
+  const incompleteAnalysis = p.cv_analysis && p.cv_analysis.status !== "succeeded";
   const missing = [
     !p.checks.personal_details && "your name in Personal Details",
     !p.checks.professional_history && "a skill or professional entry",
     !p.checks.languages && "a language",
+    incompleteAnalysis && "complete your CV analysis",
   ].filter(Boolean);
   return (
     <>
@@ -154,9 +157,13 @@ function ProfileStep({ data }: { data: Data }) {
             "achievements",
             "screening-answers",
           ] as const
-        ).map((section) => (
+        ).filter(section => ["personal","employment","skills","languages"].includes(section) || !!data.groups[section]).map((section) => (
           <FactGroup key={section} data={data} section={section} />
         ))}
+        <details className="setup-more"><summary>Add information manually</summary>
+          {(["work-authorization","education","certifications","projects","achievements","screening-answers"] as const)
+            .filter(section => !data.groups[section]).map(section => <FactGroup key={section} data={data} section={section} />)}
+        </details>
         <p className="muted">
           For work authorization, specify the employment country and whether you need sponsorship. An unknown status
           or language level cannot prove eligibility. Living in Germany does not establish either.
@@ -947,6 +954,10 @@ function Wizard({ data }: { data: Data }) {
     warn("");
     if (document.querySelector(".guided form[data-unsaved]")) {
       warn("Save or discard your edited facts and upload selected files before leaving.");
+      return;
+    }
+    if (complete && step === 1 && data.profile.cv_analysis && data.profile.cv_analysis.status !== "succeeded") {
+      warn("Finish your CV analysis and review your information before continuing.");
       return;
     }
     if (complete && step === 1 && (data.profile.pending_count || data.profile.reconfirmation_count)) {

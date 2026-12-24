@@ -5,6 +5,8 @@ import ipaddress
 import json
 import re
 import socket
+from contextvars import ContextVar
+from time import monotonic
 from urllib.parse import urlsplit
 
 import sqlalchemy as sa
@@ -21,10 +23,17 @@ from app.vault import cipher
 router = APIRouter(prefix="/integrations/ai")
 KEY_PROVIDER = "candidate-ai"
 OPENAI_URL = "https://api.openai.com/v1"
+transport_observation = ContextVar("ai_transport_observation", default=None)
 
 
 class ProviderError(Exception):
     pass
+
+
+class TransportTimeout(ProviderError):
+    def __init__(self, phase):
+        self.category = phase + "_timeout"
+        super().__init__("The provider request timed out")
 
 
 class AccessError(ProviderError):
@@ -66,27 +75,65 @@ def public_addresses(host):
 
 def provider_request(url, key, path, timeout=15, payload=None):
     host, prefix = endpoint(url)
-    connection = http.client.HTTPSConnection(host, timeout=timeout)
+    deadline = monotonic() + timeout
+    connection = http.client.HTTPSConnection(host, timeout=min(8, timeout))
+    phase = "connection"
+
+    def remaining():
+        seconds = deadline - monotonic()
+        if seconds <= 0:
+            raise TimeoutError
+        return seconds
+
     try:
-        # Keep TLS hostname verification while pinning the TCP destination to a checked address.
+        # Keep hostname verification and the validated public TCP destination.
         addresses = public_addresses(host)
 
         def connect(_address, timeout, source_address):
             for address in addresses:
                 try:
-                    return socket.create_connection((address, 443), timeout, source_address)
+                    return socket.create_connection(
+                        (address, 443), min(timeout, remaining()), source_address
+                    )
+                except TimeoutError:
+                    raise
                 except OSError:
                     continue
             raise OSError("No provider address was reachable")
 
         connection._create_connection = connect
+        connection.connect()
+        transport = connection.sock
+        phase = "request"
+        transport.settimeout(remaining())
         connection.request(
             "POST" if payload is not None else "GET",
             prefix + path,
             body=json.dumps(payload).encode() if payload is not None else None,
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         )
+        phase = "response"
+        transport.settimeout(remaining())
         response = connection.getresponse()
+        observation = transport_observation.get()
+        if observation is not None:
+            observation["http_status"] = response.status
+            headers = getattr(response, "headers", None)
+            request_id = headers.get("x-request-id", "") if headers is not None else ""
+            if url == OPENAI_URL and re.fullmatch(r"req_[a-zA-Z0-9]{6,80}", request_id):
+                observation["provider_request_id"] = request_id
+        phase = "read"
+
+        def bounded_body(limit):
+            body = bytearray()
+            while len(body) < limit:
+                transport.settimeout(remaining())
+                block = response.read1(min(65536, limit - len(body)))
+                if not block:
+                    break
+                body.extend(block)
+            return bytes(body)
+
         if response.status in (401, 403):
             raise AccessError("The provider rejected the API key or model access")
         if response.status == 400 and path == "/chat/completions" and url == OPENAI_URL:
@@ -94,7 +141,7 @@ def provider_request(url, key, path, timeout=15, payload=None):
                 "OpenAI rejected this request. Check model compatibility or try another model"
             )
         if response.status == 402 or (
-            response.status == 429 and b"insufficient_quota" in response.read(8192)
+            response.status == 429 and b"insufficient_quota" in bounded_body(8192)
         ):
             raise AccessError("Check billing and available quota with your AI provider")
         if response.status == 429:
@@ -107,7 +154,7 @@ def provider_request(url, key, path, timeout=15, payload=None):
             return None
         if response.status != 200:
             raise ProviderError(f"The provider returned HTTP {response.status}")
-        body = response.read(2_000_001)
+        body = bounded_body(2_000_001)
         if len(body) > 2_000_000:
             raise ProviderError("Provider response exceeded the size limit")
         result = json.loads(body)
@@ -115,7 +162,7 @@ def provider_request(url, key, path, timeout=15, payload=None):
             raise ProviderError("Provider returned an unexpected response")
         return result
     except TimeoutError:
-        raise ProviderError("The provider request timed out") from None
+        raise TransportTimeout(phase) from None
     except (OSError, ValueError, UnicodeError, http.client.HTTPException):
         raise ProviderError("The provider connection or response was invalid") from None
     finally:
